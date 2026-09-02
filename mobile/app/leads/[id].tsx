@@ -69,7 +69,12 @@ export default function LeadDetail() {
   const setStatus = async (status: Lead["status"]) => {
     if (!lead) return;
     setBusy(true);
-    await supabase.from("leads").update({ status }).eq("id", lead.id);
+    const { error } = await supabase.from("leads").update({ status }).eq("id", lead.id);
+    if (error) {
+      Alert.alert("Couldn't update status", error.message);
+      setBusy(false);
+      return;
+    }
     setLead({ ...lead, status });
     setBusy(false);
   };
@@ -96,7 +101,9 @@ export default function LeadDetail() {
         })
         .select("id").single();
       if (error) throw error;
-      await supabase.from("leads").update({ status: "won", converted_at: new Date().toISOString() }).eq("id", lead.id);
+      const { error: leadError } = await supabase
+        .from("leads").update({ status: "won", converted_at: new Date().toISOString() }).eq("id", lead.id);
+      if (leadError) throw leadError;
       Alert.alert("Customer created", `${lead.name} added to your customer list.`);
       router.replace(`/customers/${(created as { id: string }).id}` as never);
     } catch (e) {
@@ -165,7 +172,8 @@ export default function LeadDetail() {
         .select("id").single();
       if (qErr) throw qErr;
 
-      await supabase.from("leads").update({ status: "quoted" }).eq("id", lead.id);
+      const { error: leadError } = await supabase.from("leads").update({ status: "quoted" }).eq("id", lead.id);
+      if (leadError) throw leadError;
       Alert.alert("Quote drafted", `${number} created — add line items next.`);
       router.replace(`/quotes/${(quote as { id: string }).id}` as never);
     } catch (e) {

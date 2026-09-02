@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Pressable, Text, View, ActivityIndicator } from "react-native";
+import { Alert, Pressable, Text, View, ActivityIndicator } from "react-native";
 import { Columns3, Check, Clock } from "lucide-react-native";
 import { supabase } from "@/lib/supabase";
 import { colors, radius, space } from "@/lib/theme";
@@ -41,7 +41,13 @@ export function TasksWidget({ businessId }: { businessId: string }) {
 
   const complete = async (id: string) => {
     setBusyId(id);
-    await supabase.from("tasks").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", id);
+    const { error } = await supabase
+      .from("tasks").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", id);
+    if (error) {
+      Alert.alert("Couldn't complete task", error.message);
+      setBusyId(null);
+      return;
+    }
     await refresh();
     setBusyId(null);
   };

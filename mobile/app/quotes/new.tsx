@@ -33,13 +33,14 @@ export default function NewQuote() {
 
     setBusy(true);
     try {
-      const { data: biz } = await supabase
-        .from("businesses").select("quote_prefix, quote_next_number")
-        .eq("id", active.id).single();
-      const prefix = (biz as { quote_prefix?: string; quote_next_number?: number })?.quote_prefix ?? "QT";
-      const nextNum = (biz as { quote_prefix?: string; quote_next_number?: number })?.quote_next_number ?? 1;
-      const number = `${prefix}-${String(nextNum).padStart(4, "0")}`;
-      await supabase.from("businesses").update({ quote_next_number: nextNum + 1 }).eq("id", active.id);
+      // Mint atomically via the same RPC the web/MCP paths use — a
+      // one-statement UPDATE...RETURNING on the server, race-safe under
+      // concurrency. The old client-side read-then-increment
+      // (SELECT quote_next_number, format, UPDATE +1) let two phones
+      // creating quotes in the same window mint the same number.
+      const { data: number, error: mintError } = await supabase
+        .rpc("next_quote_number", { p_business_id: active.id });
+      if (mintError || !number) throw mintError ?? new Error("Couldn't mint a quote number");
 
       const { data: { user } } = await supabase.auth.getUser();
       const today = new Date().toISOString().split("T")[0];

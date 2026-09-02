@@ -73,7 +73,12 @@ export default function QuoteDetail() {
   const setStatus = async (status: QuoteFull["status"]) => {
     if (!quote) return;
     setBusy(true);
-    await supabase.from("quotes").update({ status }).eq("id", quote.id);
+    const { error } = await supabase.from("quotes").update({ status }).eq("id", quote.id);
+    if (error) {
+      Alert.alert("Couldn't update status", error.message);
+      setBusy(false);
+      return;
+    }
     setQuote({ ...quote, status });
     setBusy(false);
   };

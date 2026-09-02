@@ -57,7 +57,11 @@ export default function ProductsList() {
       {
         text: "Remove", style: "destructive",
         onPress: async () => {
-          await supabase.from("products").update({ archived: true }).eq("id", p.id);
+          const { error } = await supabase.from("products").update({ archived: true }).eq("id", p.id);
+          if (error) {
+            Alert.alert("Couldn't remove", error.message);
+            return;
+          }
           load();
         },
       },

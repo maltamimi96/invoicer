@@ -6,6 +6,7 @@ import { ArrowLeft, Send, Copy, MessageSquare, Mail, RotateCcw, DollarSign, Chec
 import { LinearGradient } from "expo-linear-gradient";
 import { supabase } from "@/lib/supabase";
 import { useActiveBusiness } from "@/lib/active-business";
+import { recomputeInvoicePaid, recomputeParentPaid, settleInvoiceToPaid } from "@/lib/payments-ledger";
 import { colors, gradients, radius, space } from "@/lib/theme";
 import { useResponsive } from "@/lib/responsive";
 import { StatusPill } from "@/components/StatusPill";
@@ -32,6 +33,7 @@ interface InvoiceFull {
   amount_paid: unknown;
   notes: string | null;
   terms: string | null;
+  parent_invoice_id: string | null;
   customers: { id: string; name: string; email: string | null; phone: string | null } | null;
 }
 
@@ -77,31 +79,65 @@ export default function InvoiceDetail() {
 
   useEffect(() => { load(); }, [id, active?.id]);
 
+  /** Status chip row. "paid" settles through the payments ledger (mirrors
+   *  the web/MCP fix — write a balancing `payments` row for whatever's
+   *  outstanding, then derive `amount_paid`/status from the ledger) so the
+   *  balance-due figure and a deposit child's contribution to its parent
+   *  are never left stale. Every other transition is a plain column write,
+   *  but its error is now checked and surfaced rather than assumed. */
   const setStatus = async (status: InvoiceFull["status"]) => {
-    if (!invoice) return;
+    if (!invoice || !active) return;
     const wasPaid = invoice.status === "paid";
     setBusy(true);
-    await supabase.from("invoices").update({ status }).eq("id", invoice.id);
-    setInvoice({ ...invoice, status });
-    if (status === "paid" && !wasPaid) setConfettiKey((k) => k + 1);
-    setBusy(false);
+    try {
+      if (status === "paid") {
+        const { data: { user } } = await supabase.auth.getUser();
+        const result = await settleInvoiceToPaid(supabase, {
+          businessId: active.id, invoiceId: invoice.id, userId: user?.id,
+        });
+        if (invoice.parent_invoice_id) {
+          await recomputeParentPaid(supabase, active.id, invoice.parent_invoice_id);
+        }
+        setInvoice({ ...invoice, status: "paid", amount_paid: result.amountPaid });
+        if (!wasPaid) setConfettiKey((k) => k + 1);
+      } else {
+        const { error } = await supabase
+          .from("invoices").update({ status }).eq("id", invoice.id).eq("business_id", active.id);
+        if (error) throw error;
+        setInvoice({ ...invoice, status });
+      }
+    } catch (e) {
+      Alert.alert("Couldn't update status", e instanceof Error ? e.message : "Unknown error");
+    } finally {
+      setBusy(false);
+    }
   };
 
+  /** Record a partial/full payment. `amount_paid` is never incremented from
+   *  the client's stale copy of the invoice — it's recomputed from the
+   *  payments ledger after the insert lands, so two concurrent payments (two
+   *  people on the same job, or a retried call that already succeeded) both
+   *  land instead of the higher write silently discarding the other's
+   *  dollar amount. Every write's error is checked; nothing is reported as
+   *  "recorded" unless the database actually agreed. */
   const recordPayment = async (amount: number, method: string) => {
     if (!invoice || !active || amount <= 0) return;
     setBusy(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
-      const newAmountPaid = num(invoice.amount_paid) + amount;
-      const newStatus = newAmountPaid >= num(invoice.total) - 0.01 ? "paid" : "partial";
 
-      await supabase.from("payments").insert({
+      const { error: insertError } = await supabase.from("payments").insert({
         invoice_id: invoice.id, user_id: user?.id, business_id: active.id,
         amount, date: new Date().toISOString().split("T")[0], method,
       });
-      await supabase.from("invoices").update({ amount_paid: newAmountPaid, status: newStatus }).eq("id", invoice.id);
+      if (insertError) throw insertError;
 
-      if (newStatus === "paid" && invoice.status !== "paid") setConfettiKey((k) => k + 1);
+      const result = await recomputeInvoicePaid(supabase, active.id, invoice.id, num(invoice.total));
+      if (invoice.parent_invoice_id) {
+        await recomputeParentPaid(supabase, active.id, invoice.parent_invoice_id);
+      }
+
+      if (result.status === "paid" && invoice.status !== "paid") setConfettiKey((k) => k + 1);
       Alert.alert("Payment recorded", `${fmtMoney(amount, currency)} marked as ${method}`);
       setPaymentOpen(false);
       load();

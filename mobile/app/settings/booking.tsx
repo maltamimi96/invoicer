@@ -89,7 +89,11 @@ export default function BookingSettings() {
     if (error) { Alert.alert("Couldn't add", error.message); return; }
     setTypes((arr) => [...arr, data as ApptType]); setNewType({ name: "", minutes: "60" });
   };
-  const delType = async (id: string) => { await supabase.from("appointment_types").delete().eq("id", id); setTypes((a) => a.filter((x) => x.id !== id)); };
+  const delType = async (id: string) => {
+    const { error } = await supabase.from("appointment_types").delete().eq("id", id);
+    if (error) { Alert.alert("Couldn't delete", error.message); return; }
+    setTypes((a) => a.filter((x) => x.id !== id));
+  };
 
   const addResource = async () => {
     if (!active || !newResource.trim()) return;
@@ -99,12 +103,17 @@ export default function BookingSettings() {
     if (error) { Alert.alert("Couldn't add", error.message); return; }
     setResources((arr) => [...arr, data as Resource]); setNewResource("");
   };
-  const delResource = async (id: string) => { await supabase.from("booking_resources").delete().eq("id", id); setResources((a) => a.filter((x) => x.id !== id)); };
+  const delResource = async (id: string) => {
+    const { error } = await supabase.from("booking_resources").delete().eq("id", id);
+    if (error) { Alert.alert("Couldn't delete", error.message); return; }
+    setResources((a) => a.filter((x) => x.id !== id));
+  };
 
   const setApptStatus = async (id: string, status: string) => {
     const p: Record<string, unknown> = { status };
     if (status === "cancelled") p.cancelled_at = new Date().toISOString();
-    await supabase.from("appointments").update(p).eq("id", id);
+    const { error } = await supabase.from("appointments").update(p).eq("id", id);
+    if (error) { Alert.alert("Couldn't update booking", error.message); return; }
     if (status === "cancelled") setAppts((a) => a.filter((x) => x.id !== id));
     else setAppts((a) => a.map((x) => x.id === id ? { ...x, status } : x));
   };
@@ -291,7 +300,8 @@ function ResourceRow({ resource, businessId, canEdit, onDelete }: { resource: Re
   };
 
   const saveHours = async () => {
-    await supabase.from("booking_working_hours").delete().eq("resource_id", resource.id);
+    const { error: deleteError } = await supabase.from("booking_working_hours").delete().eq("resource_id", resource.id);
+    if (deleteError) { Alert.alert("Couldn't save hours", deleteError.message); return; }
     const rows = hours.map((h, wd) => h.enabled ? { business_id: businessId, resource_id: resource.id, weekday: wd, start_time: h.start, end_time: h.end } : null).filter(Boolean);
     if (rows.length) {
       const { error } = await supabase.from("booking_working_hours").insert(rows as object[]);

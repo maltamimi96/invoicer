@@ -89,6 +89,24 @@ export default function WorkOrderPortfolio() {
     if (!wo || !canEdit) return;
     setBusy(true);
     if (next) {
+      // TODO(security): this mints the public share token with Math.random(),
+      // which is not cryptographically secure and is predictable to anyone
+      // who can observe enough outputs (Math.random()'s internal state is a
+      // small, non-cryptographic PRNG). The two other minters in this
+      // codebase use crypto.randomUUID() (src/lib/actions/work-orders.ts)
+      // and randomBytes(16)+randomBytes(4) (src/lib/mcp/register-tools.ts) —
+      // both server-side APIs unavailable on-device. `expo-crypto`, which
+      // exposes `Crypto.randomUUID()` / `Crypto.getRandomBytesAsync()`, is
+      // NOT currently a dependency of mobile/package.json, and adding a
+      // dependency is out of scope for this change per the brief. Once
+      // `expo-crypto` is added (a one-line package.json change + an
+      // explicitly-approved install), replace the line below with:
+      //   import * as Crypto from "expo-crypto";
+      //   const token = wo.share_token ?? "wo_" + Crypto.randomUUID().replace(/-/g, "");
+      // Any token minted before that fix should be treated as guessable and
+      // rotated once the anon-policy probe referenced in the mobile audit is
+      // approved (coordinate rotation with database-tenancy-engineer/backend
+      // — it invalidates live customer links).
       const token = wo.share_token ?? "wo_" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
       await supabase.from("work_orders").update({ share_token: token, share_enabled_at: new Date().toISOString() }).eq("id", wo.id);
     } else {

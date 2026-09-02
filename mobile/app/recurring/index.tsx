@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, Switch, Text, View } from "react-native";
+import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, Switch, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Stack, useRouter } from "expo-router";
 import { ArrowLeft, Repeat } from "lucide-react-native";
@@ -35,7 +35,11 @@ export default function RecurringList() {
   useEffect(() => { load(); }, [active?.id]);
 
   const toggleActive = async (id: string, newActive: boolean) => {
-    await supabase.from("recurring_jobs").update({ active: newActive }).eq("id", id);
+    const { error } = await supabase.from("recurring_jobs").update({ active: newActive }).eq("id", id);
+    if (error) {
+      Alert.alert("Couldn't update", error.message);
+      return;
+    }
     setItems((prev) => prev?.map((r) => r.id === id ? { ...r, active: newActive } : r) ?? null);
   };
 
