@@ -504,7 +504,17 @@ export async function invoiceUnbilledForWorkOrder(
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
 
-  const hourlyRate = Math.max(0, options.hourly_rate ?? 0);
+  // Defaulting an unsupplied rate to 0 silently billed labour at nothing: the
+  // invoice raised fine, looked right, and simply left the hours out of the
+  // total. Nobody was told. Fall back to the business's configured default
+  // instead, and refuse outright if there is no rate anywhere rather than
+  // inventing one or quietly billing zero.
+  let hourlyRate = Math.max(0, options.hourly_rate ?? 0);
+  if (hourlyRate === 0) {
+    const { data: qSettings } = await tbl(supabase, "quoting_agent_settings")
+      .select("default_hourly_rate").eq("business_id", businessId).maybeSingle();
+    hourlyRate = Math.max(0, Number(qSettings?.default_hourly_rate ?? 0));
+  }
   const includeTravel = options.include_travel ?? false;
   const dueInDays = options.due_in_days ?? 14;
 
@@ -542,6 +552,15 @@ export async function invoiceUnbilledForWorkOrder(
   const lineItems: LI[] = [];
 
   if (totalHours > 0) {
+    // Refuse rather than bill logged hours at nothing. Silently invoicing £0
+    // of labour is indistinguishable from a correct invoice until someone
+    // reconciles the job, by which point it has been sent to the customer.
+    if (hourlyRate <= 0) {
+      throw new Error(
+        `This job has ${totalHours.toFixed(2)} unbilled hours but no hourly rate. ` +
+        `Set one on this invoice, or set a default in Settings, before invoicing.`,
+      );
+    }
     const qty = Math.round(totalHours * 100) / 100;
     const subtotal = Math.round(qty * hourlyRate * 100) / 100;
     lineItems.push({

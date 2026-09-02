@@ -55,6 +55,42 @@ export interface LeadContactResult {
  * explicit convert, which is how one person could end up as both a lead and a
  * separate client.
  */
+/**
+ * Copy contact details a lead has and its linked customer is missing.
+ *
+ * Deliberately one-directional and gap-filling only: it writes a field only
+ * when the customer's copy is NULL or blank. The customer record is the one
+ * every sender reads, so it stays authoritative once a human has put something
+ * there — this exists to stop it being permanently empty, not to make the lead
+ * win.
+ *
+ * Best-effort: a failure here must not fail the quote/invoice/form that
+ * triggered it. The caller's own work is more important than a tidy-up.
+ */
+async function backfillContactFromLead(
+  sb: Sb, businessId: string, customerId: string, lead: LeadForContact,
+): Promise<void> {
+  try {
+    const { data: contact } = await tbl(sb, "customers")
+      .select("email, phone, address, city")
+      .eq("id", customerId).eq("business_id", businessId).maybeSingle();
+    if (!contact) return;
+
+    const blank = (v: unknown) => v == null || String(v).trim() === "";
+    const patch: Record<string, string> = {};
+    if (blank(contact.email)   && !blank(lead.email))   patch.email   = String(lead.email).trim();
+    if (blank(contact.phone)   && !blank(lead.phone))   patch.phone   = String(lead.phone).trim();
+    if (blank(contact.address) && !blank(lead.address)) patch.address = String(lead.address).trim();
+    // leads.suburb is the city-level field; customers calls it `city`.
+    if (blank(contact.city)    && !blank(lead.suburb))  patch.city    = String(lead.suburb).trim();
+    if (Object.keys(patch).length === 0) return;
+
+    await tbl(sb, "customers").update(patch).eq("id", customerId).eq("business_id", businessId);
+  } catch (err) {
+    console.warn("[promote] couldn't backfill contact from lead", customerId, err);
+  }
+}
+
 export async function ensureContactForLead(
   sb: Sb, businessId: string, leadId: string,
 ): Promise<LeadContactResult> {
@@ -65,7 +101,21 @@ export async function ensureContactForLead(
   if (!data) throw new Error("Lead not found");
   const lead = data as LeadForContact;
 
-  if (lead.customer_id) return { customerId: lead.customer_id, created: false };
+  if (lead.customer_id) {
+    // The contact row is minted ONCE, from whatever the lead knew at that
+    // instant. Editing the lead afterwards writes `leads.email` only, and
+    // every sender — onboarding forms, quotes, invoices, contracts — reads
+    // `customers.email`. So a lead first captured without an email (the normal
+    // case: Google Places sourcing returns no addresses) stayed permanently
+    // un-emailable, and correcting the lead could never unstick it. Returning
+    // here without looking was the whole bug.
+    //
+    // Fill gaps on the way past. Only ever fills a NULL — an address someone
+    // deliberately corrected on the contact is never overwritten by a staler
+    // one on the lead.
+    await backfillContactFromLead(sb, businessId, lead.customer_id, lead);
+    return { customerId: lead.customer_id, created: false };
+  }
 
   // Reuse an existing contact with the same email before creating one. A lead
   // captured from a form and a client typed in by hand are regularly the same

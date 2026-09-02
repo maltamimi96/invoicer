@@ -149,6 +149,24 @@ export async function updateLead(id: string, updates: Partial<Lead>): Promise<vo
     .eq("business_id", businessId);
 
   if (error) throw error;
+
+  // Editing a lead used to write `leads` and stop there — but every sender
+  // (onboarding forms, quotes, invoices, contracts) reads the linked CUSTOMER's
+  // email. So adding a missing email here changed nothing the user could see:
+  // sending still refused, with no way to fix it from this screen. If the lead
+  // is linked and the contact has a gap this edit can fill, fill it now rather
+  // than waiting for the next document to trigger a backfill.
+  const touchesContact = ["email", "phone", "address", "suburb"].some((k) => k in updates);
+  if (touchesContact) {
+    const { data: lead } = await tbl(supabase, "leads")
+      .select("id, name, email, phone, address, suburb, customer_id, notes")
+      .eq("id", id).eq("business_id", businessId).maybeSingle();
+    if (lead?.customer_id) {
+      await backfillCustomerFromLead(supabase, businessId, lead.customer_id, lead as Lead);
+      revalidatePath(`/customers/${lead.customer_id}`);
+    }
+  }
+
   revalidatePath("/leads");
   revalidatePath(`/leads/${id}`);
 }
@@ -304,12 +322,57 @@ function normalisePhone(v: string | null | undefined): string {
  * name — two different Smiths are common, and wrongly merging them is worse
  * than the duplicate this prevents.
  */
-async function ensureCustomerForLead(lead: Lead): Promise<string> {
-  if (lead.customer_id) return lead.customer_id;
+/**
+ * Fill contact details the linked customer is missing from the lead.
+ *
+ * Gap-filling only — writes a field solely when the customer's copy is null or
+ * blank, so a corrected contact is never clobbered by a staler lead. Mirrors
+ * `backfillContactFromLead` in `src/lib/leads/promote.ts`; both exist because
+ * this codebase has two independent lead→customer paths. Consolidating them is
+ * a separate change.
+ *
+ * Best-effort: never fail the caller's real work over a tidy-up.
+ */
+async function backfillCustomerFromLead(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any, businessId: string, customerId: string, lead: Lead,
+): Promise<void> {
+  try {
+    const { data: customer } = await tbl(supabase, "customers")
+      .select("email, phone, address, city")
+      .eq("id", customerId).eq("business_id", businessId).maybeSingle();
+    if (!customer) return;
 
+    const blank = (v: unknown) => v == null || String(v).trim() === "";
+    const patch: Record<string, string> = {};
+    if (blank(customer.email)   && !blank(lead.email))   patch.email   = String(lead.email).trim();
+    if (blank(customer.phone)   && !blank(lead.phone))   patch.phone   = String(lead.phone).trim();
+    if (blank(customer.address) && !blank(lead.address)) patch.address = String(lead.address).trim();
+    if (blank(customer.city)    && !blank(lead.suburb))  patch.city    = String(lead.suburb).trim();
+    if (Object.keys(patch).length === 0) return;
+
+    await tbl(supabase, "customers").update(patch).eq("id", customerId).eq("business_id", businessId);
+  } catch (err) {
+    console.warn("[leads] couldn't backfill customer from lead", customerId, err);
+  }
+}
+
+async function ensureCustomerForLead(lead: Lead): Promise<string> {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+
+  if (lead.customer_id) {
+    // Same defect as ensureContactForLead: the contact was minted once from
+    // whatever the lead knew then, and every sender reads the CONTACT's email,
+    // not the lead's. Returning here without looking left a lead first captured
+    // without an email permanently un-emailable — no form, no quote, no
+    // invoice — with no way to correct it from the lead.
+    //
+    // Gap-fill only: never overwrites a value a human put on the contact.
+    await backfillCustomerFromLead(supabase, businessId, lead.customer_id, lead);
+    return lead.customer_id;
+  }
 
   const email = (lead.email ?? "").trim();
   if (email) {
