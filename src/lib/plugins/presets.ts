@@ -41,7 +41,7 @@ export const INDUSTRY_PRESETS: IndustryPreset[] = [
      * Deliberately OUT (all reachable from the Plugins store if wanted):
      *   seo-production, content-studio, outreach, prospects  - agency work
      *   client-onboarding, form-builder, contracts           - agency workflow
-     *   payroll, inventory, assets, telephony, vault         - bigger-operation
+     *   payroll, inventory, assets, vault                     - bigger-operation
      *                                                          tools, opt in
      *                                                          when you need them
      */

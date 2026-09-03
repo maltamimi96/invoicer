@@ -7,7 +7,6 @@
  *   client-onboarding  ↔ onboarding_settings.enabled
  *   form-builder       ↔ form_builder_settings.enabled
  *   quoting-agent      ↔ quoting_agent_settings.enabled
- *   telephony          ↔ telephony_settings.enabled
  *   automations        ↔ automations_settings.enabled
  */
 import { revalidateTag } from "next/cache";

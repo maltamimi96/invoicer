@@ -105,7 +105,6 @@ export const PLUGIN_REGISTRY: PluginDefinition[] = [
   { id: "products", icon: "package",   name: "Products",      description: "Price list used across quotes and invoices.", kind: "module", category: "catalog", defaultEnabled: true, routePrefixes: ["/products"] },
   { id: "materials", icon: "package",  name: "Materials",     description: "Cost-price catalog of materials, used as an internal reference when pricing jobs.", kind: "module", category: "catalog", defaultEnabled: false, routePrefixes: ["/materials"] },
   { id: "inventory", icon: "boxes", name: "Inventory", description: "Track stock on hand, reorder points and usage per job.", kind: "module", category: "catalog", defaultEnabled: false, dependencies: ["products"], routePrefixes: ["/inventory"] },
-  { id: "telephony", icon: "phone", name: "Phone system (VoIPcloud)", description: "Log every call against the customer, turn missed calls and voicemail into follow-ups.", kind: "module", category: "clients", defaultEnabled: false, routePrefixes: ["/calls"] },
   { id: "messages", icon: "message-square",   name: "Messages",      description: "Customer conversations in one inbox.",   kind: "module", category: "clients", defaultEnabled: true, routePrefixes: ["/messages"] },
   { id: "analytics", icon: "trending-up",  name: "Analytics",     description: "Revenue and pipeline insight.",          kind: "module", category: "grow", defaultEnabled: true, routePrefixes: ["/analytics"] },
 
@@ -114,7 +113,6 @@ export const PLUGIN_REGISTRY: PluginDefinition[] = [
   { id: "client-onboarding", icon: "clipboard-list", name: "Client Onboarding", description: "Custom intake forms customers fill in via the portal.", kind: "module", category: "clients", defaultEnabled: false, settingsTable: "onboarding_settings", routePrefixes: ["/onboarding-forms"] },
   { id: "form-builder", icon: "list-checks",      name: "Form Builder",      description: "Public lead-capture forms to share or embed.", kind: "module", category: "win-work", defaultEnabled: false, settingsTable: "form_builder_settings", routePrefixes: ["/forms"] },
 
-  { id: "agency-console", icon: "building-2", name: "Client accounts", description: "Every business you run on one screen — who is overdue, what is booked, who has gone quiet.", kind: "module", category: "clients", defaultEnabled: false, routePrefixes: ["/agency"] },
   { id: "vault", icon: "lock", name: "Password vault", description: "Store the account logins you hold for clients — encrypted, owner/admin only, every reveal logged.", kind: "module", category: "clients", defaultEnabled: false, settingsTable: "vault_settings", routePrefixes: ["/vault"] },
   { id: "automations", icon: "zap", name: "Automations", description: "When something happens, do something: email a new client their onboarding form, text a customer when a job is done.", kind: "module", category: "automate", defaultEnabled: false, settingsTable: "automations_settings", routePrefixes: ["/automations"] },
 

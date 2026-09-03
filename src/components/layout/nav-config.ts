@@ -1,7 +1,7 @@
 import {
-  Zap, Lock, Building2,
+  Zap, Lock,
   LayoutDashboard, FileText, FileCheck, Users,
-  Package, FileStack, ClipboardList, Wrench, Users2, UserPlus, CalendarDays, MessageSquare, Bot, Repeat, HelpCircle, Columns3, TrendingUp, Sparkles, ListChecks, Search, Receipt, Boxes, Clock, Hammer, Target, Megaphone, DollarSign, Send, Phone,
+  Package, FileStack, ClipboardList, Wrench, Users2, UserPlus, CalendarDays, MessageSquare, Bot, Repeat, HelpCircle, Columns3, TrendingUp, Sparkles, ListChecks, Search, Receipt, Boxes, Clock, Hammer, Target, Megaphone, DollarSign, Send,
 } from "@/components/ui/icons";
 import { applyOrder, isHidden, type NavConfig } from "@/lib/nav/config";
 
@@ -32,7 +32,6 @@ export const navSections: NavSection[] = [
     { label: "Dashboard",  href: "/dashboard",  icon: LayoutDashboard, worker: true },
     { label: "Assistant",  href: "/assistant",  icon: Sparkles                      },
     { label: "Messages",   href: "/messages",   icon: MessageSquare,   plugin: "messages" },
-    { label: "Calls",      href: "/calls",      icon: Phone,           plugin: "telephony" },
     { label: "Tasks",      href: "/tasks",      icon: Columns3                      },
   ]},
   { section: "Win work", items: [
@@ -62,7 +61,6 @@ export const navSections: NavSection[] = [
   { section: "People", items: [
     { label: "Customers",       href: "/customers",        icon: Users                          },
     { label: "Contacts",        href: "/contacts",         icon: Users2                         },
-    { label: "Client accounts", href: "/agency",           icon: Building2,     plugin: "agency-console" },
     { label: "Onboarding",      href: "/onboarding-forms", icon: ClipboardList, plugin: "client-onboarding" },
     { label: "Passwords",       href: "/vault",            icon: Lock,          plugin: "vault" },
     { label: "Team",            href: "/team",             icon: Users2                         },
