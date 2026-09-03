@@ -4,14 +4,20 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
-  Phone, Mail, MapPin, Clock, MessageSquare, UserPlus, FileCheck, Wrench, Trash2, User,
+  Phone, Mail, MapPin, Clock, MessageSquare, UserPlus, FileCheck, Wrench, Trash2, User, Edit,
 } from "@/components/ui/icons";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
-  updateLeadStatus, deleteLead,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import {
+  updateLeadStatus, updateLead, deleteLead,
   convertLeadToCustomer, convertLeadToQuote, convertLeadToWorkOrder,
 } from "@/lib/actions/leads";
 import {
@@ -65,6 +71,38 @@ export function LeadDetailClient({ lead: initial, onboarding, billing, currency 
   const [lead, setLead] = useState<Lead>(initial);
   const [pending, startTransition] = useTransition();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editingContact, setEditingContact] = useState(false);
+  const [contactForm, setContactForm] = useState({ email: "", phone: "" });
+  const [savingContact, setSavingContact] = useState(false);
+
+  /**
+   * The screen where the failure is felt.
+   *
+   * A lead captured without an email (the normal case: Google Places sourcing
+   * returns no address) used to have no way to add one from here — you found
+   * out it was missing only when a send failed, on a different screen. Small
+   * and scoped to the two fields senders actually read; the full "Edit lead"
+   * form lives on the leads list.
+   */
+  const openContactEdit = () => {
+    setContactForm({ email: lead.email ?? "", phone: lead.phone ?? "" });
+    setEditingContact(true);
+  };
+
+  const saveContact = async () => {
+    setSavingContact(true);
+    try {
+      const updates = { email: contactForm.email.trim() || null, phone: contactForm.phone.trim() || null };
+      await updateLead(lead.id, updates);
+      setLead((prev) => ({ ...prev, ...updates }));
+      setEditingContact(false);
+      toast.success("Contact updated");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't update contact");
+    } finally {
+      setSavingContact(false);
+    }
+  };
 
   const setStatus = (status: LeadStatus) => {
     startTransition(async () => {
@@ -218,7 +256,15 @@ export function LeadDetailClient({ lead: initial, onboarding, billing, currency 
       {/* Details */}
       <FadeIn delay={140}>
         <div>
-          <p className="text-[11px] uppercase tracking-wide font-bold text-muted-foreground mb-2.5">Details</p>
+          <div className="flex items-center justify-between mb-2.5">
+            <p className="text-[11px] uppercase tracking-wide font-bold text-muted-foreground">Details</p>
+            <button
+              onClick={openContactEdit}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+            >
+              <Edit className="w-3.5 h-3.5" /> {lead.email || lead.phone ? "Edit contact" : "Add email or phone"}
+            </button>
+          </div>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {lead.service       && <FactCard gradient="primary" icon={<Wrench    className="w-4 h-4" />} label="Service"  value={lead.service} />}
             {lead.property_type && <FactCard gradient="blue"    icon={<MapPin    className="w-4 h-4" />} label="Property" value={lead.property_type} />}
@@ -301,6 +347,35 @@ export function LeadDetailClient({ lead: initial, onboarding, billing, currency 
           <Trash2 className="w-4 h-4" /> Delete lead
         </button>
       </div>
+
+      <Dialog open={editingContact} onOpenChange={(o) => { if (!o) setEditingContact(false); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader><DialogTitle>Edit contact</DialogTitle></DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label>Email</Label>
+              <Input
+                type="email"
+                placeholder="name@example.com"
+                value={contactForm.email}
+                onChange={(e) => setContactForm((f) => ({ ...f, email: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Phone</Label>
+              <Input
+                placeholder="+61 400 000 000"
+                value={contactForm.phone}
+                onChange={(e) => setContactForm((f) => ({ ...f, phone: e.target.value }))}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditingContact(false)}>Cancel</Button>
+            <Button onClick={saveContact} disabled={savingContact}>{savingContact ? "Saving…" : "Save"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent>

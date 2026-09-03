@@ -20,7 +20,7 @@ const tbl = (sb: Sb, name: string) => sb.from(name);
 
 export type SendOnboardingResult =
   | { ok: true; request_id: string; url: string }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code?: "no_email" | "invalid_email" };
 
 /**
  * Is this an address a mail provider will actually accept?
@@ -110,12 +110,13 @@ export async function sendOnboardingFormFor(
   // sender's side that reads as the button doing nothing at all.
   if (opts.email !== false) {
     if (!customer.email) {
-      return { ok: false, error: "This customer has no email address — use Copy link instead" };
+      return { ok: false, error: "This customer has no email address — use Copy link instead", code: "no_email" };
     }
     if (!looksLikeEmail(customer.email)) {
       return {
         ok: false,
         error: `"${customer.email}" doesn't look like a valid email address — fix it on the customer, or use Copy link instead.`,
+        code: "invalid_email",
       };
     }
   }
@@ -201,5 +202,32 @@ export async function sendOnboardingFormToLead(
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Could not prepare this lead" };
   }
-  return sendOnboardingFormFor(sb, businessId, formId, customerId, opts);
+
+  const res = await sendOnboardingFormFor(sb, businessId, formId, customerId, opts);
+  if (res.ok || !res.code) return res;
+
+  // sendOnboardingFormFor speaks about "the customer" and points at a "Copy
+  // link" button that only exists on the customer profile screen — not here.
+  // Re-word for where this is actually shown: the lead detail page, which now
+  // has its own inline "Edit contact" affordance for exactly this.
+  //
+  // `ensureContactForLead` above already copied the lead's own email onto the
+  // linked contact if the contact was missing one. So reaching "no_email"
+  // here — after that backfill has already run — means the lead genuinely has
+  // no email anywhere, not merely a contact record lagging behind it; the
+  // "lead has an email but the contact doesn't" case self-heals before this
+  // point and never produces this error.
+  if (res.code === "no_email") {
+    return {
+      ok: false,
+      code: res.code,
+      error: "This lead has no email address anywhere — add one on the lead (Details → Edit contact), then send again.",
+    };
+  }
+  return {
+    ok: false,
+    code: res.code,
+    error: "The saved email address doesn't look valid — fix it on the lead (Details → Edit contact) or its linked "
+      + "contact, then send again.",
+  };
 }
