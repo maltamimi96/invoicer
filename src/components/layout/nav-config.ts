@@ -1,7 +1,7 @@
 import {
   Zap, Lock,
   LayoutDashboard, FileText, FileCheck, Users,
-  Package, FileStack, ClipboardList, Wrench, Users2, UserPlus, CalendarDays, MessageSquare, Bot, Repeat, HelpCircle, Columns3, TrendingUp, Sparkles, ListChecks, Search, Receipt, Boxes, Clock, Hammer, Target, Megaphone, DollarSign, Send,
+  Package, FileStack, ClipboardList, Wrench, Users2, UserPlus, CalendarDays, MessageSquare, Bot, Repeat, HelpCircle, Columns3, TrendingUp, Sparkles, ListChecks, Receipt, Boxes, Clock, Hammer, Target, Megaphone, DollarSign, Send,
 } from "@/components/ui/icons";
 import { applyOrder, isHidden, type NavConfig } from "@/lib/nav/config";
 
@@ -75,7 +75,6 @@ export const navSections: NavSection[] = [
     { label: "Timesheets",     href: "/timesheets",    icon: Clock,      plugin: "timesheets" },
     { label: "Automations",    href: "/automations",   icon: Zap,        plugin: "automations" },
     { label: "Analytics",      href: "/analytics",     icon: TrendingUp, plugin: "analytics" },
-    { label: "SEO Production", href: "/seo",           icon: Search,     plugin: "seo-production" },
     { label: "Content Studio", href: "/content",       icon: Megaphone,  plugin: "content-studio" },
     { label: "Quoting Agent",  href: "/quoting-agent", icon: Sparkles,   plugin: "quoting-agent" },
     { label: "Plugins",        href: "/agents",        icon: Bot                              },

@@ -39,7 +39,7 @@ export const INDUSTRY_PRESETS: IndustryPreset[] = [
      * complicated" problem, and it was the default.
      *
      * Deliberately OUT (all reachable from the Plugins store if wanted):
-     *   seo-production, content-studio, outreach, prospects  - agency work
+     *   content-studio, outreach, prospects              - agency work
      *   client-onboarding, form-builder, contracts           - agency workflow
      *   payroll, inventory, assets, vault                     - bigger-operation
      *                                                          tools, opt in
@@ -82,21 +82,6 @@ export const INDUSTRY_PRESETS: IndustryPreset[] = [
       "/work-orders": "Projects",
       "/quotes": "Proposals",
       "/customers": "Clients",
-    },
-  },
-  {
-    id: "seo-agency-local",
-    label: "SEO agency (local services)",
-    description: "Local-business SEO: client sites, GSC connector, opportunity queue, content pipeline and white-label reporting.",
-    // Agency operating layer + the SEO production engine. Field-ops modules off.
-    plugins: [
-      "prospects", "leads", "quotes", "invoicing", "recurring-billing", "contracts",
-      "messages", "analytics", "client-onboarding", "form-builder",
-      "seo-production",
-    ],
-    vocab: {
-      "/customers": "Clients",
-      "/quotes": "Proposals",
     },
   },
 ];

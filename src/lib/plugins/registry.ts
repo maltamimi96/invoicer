@@ -117,7 +117,6 @@ export const PLUGIN_REGISTRY: PluginDefinition[] = [
   { id: "automations", icon: "zap", name: "Automations", description: "When something happens, do something: email a new client their onboarding form, text a customer when a job is done.", kind: "module", category: "automate", defaultEnabled: false, settingsTable: "automations_settings", routePrefixes: ["/automations"] },
 
   // ── SEO vertical (docs/SEO_AGENCY_PLAN.md, Phase 2) ─────────────────────────
-  { id: "seo-production", icon: "trending-up", name: "SEO Production", description: "Manage client sites: connectors, opportunity queue, content pipeline and reporting.", kind: "module", category: "grow", defaultEnabled: false, routePrefixes: ["/seo"] },
 
   // ── Content Studio — social/marketing content for clients ───────────────────
   { id: "content-studio", icon: "megaphone", name: "Content Studio", description: "Research a client's niche, then generate video scripts, posts, hooks and campaigns — multiple angles, rendered per platform.", kind: "module", category: "grow", defaultEnabled: false, routePrefixes: ["/content"] },

@@ -48,24 +48,8 @@
       "schedule": "*/2 * * * *"
     },
     {
-      "path": "/api/cron/seo-jobs",
-      "schedule": "*/2 * * * *"
-    },
-    {
       "path": "/api/cron/content-jobs",
       "schedule": "*/2 * * * *"
-    },
-    {
-      "path": "/api/cron/seo-reports",
-      "schedule": "0 7 1 * *"
-    },
-    {
-      "path": "/api/cron/seo-audits",
-      "schedule": "*/3 * * * *"
-    },
-    {
-      "path": "/api/cron/seo-gsc-sync",
-      "schedule": "0 4 * * *"
     },
     {
       "path": "/api/cron/outreach",

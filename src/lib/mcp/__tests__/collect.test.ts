@@ -24,12 +24,12 @@ describe("tool registry", () => {
   });
 
   it("still registers known tools from every sub-registrar", () => {
-    // One per registrar: core, plugin-forms, seo, expenses, inventory,
+    // One per registrar: core, plugin-forms, content, expenses, inventory,
     // timesheets, assets, prospects, assistant.
     for (const name of [
       "list_customers",
       "list_public_forms",
-      "list_seo_sites",
+      "list_content_brands",
       "list_expenses",
       "list_inventory",
       "get_timesheet",
