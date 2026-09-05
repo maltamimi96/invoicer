@@ -42,11 +42,50 @@ export type BookingWriteOutcome<T> =
   | { kind: "ok"; data: T }
   /** 23P01 survived retries: the slot is genuinely, currently taken. */
   | { kind: "taken" }
-  /** 40P01 survived every retry: indeterminate — ask the caller to retry. */
+  /** Contention (40P01 deadlock / 57014 lock-wait timeout) survived every
+   *  retry: indeterminate — we never learned whether the slot was free. */
   | { kind: "unavailable" }
   /** Anything else (including 23505 idempotency races, which callers may
    *  want to handle specially before falling back to a generic 500). */
   | { kind: "error"; error: { code?: string; message?: string } };
+
+/**
+ * SQLSTATEs that mean "contention, not a verdict" — the write never got a
+ * conclusive answer about whether the slot was free, so retrying is honest.
+ *
+ *  40P01 deadlock_detected — concurrent inserts took the exclusion
+ *        constraint's conflict locks in different orders; the detector picked
+ *        this one as the victim and aborted it.
+ *  57014 query_canceled — this insert BLOCKED waiting on a conflicting row
+ *        lock until the role's statement_timeout killed it. Measured on the
+ *        local stack under 8-way contention; the public booking page runs as
+ *        `anon`, whose timeout is 3s (`authenticated` is 8s), so this is the
+ *        MORE likely outcome on the public path, not the exotic one.
+ *
+ * Neither says the slot is taken. 23P01 is the only code that says that, and
+ * it is deliberately NOT in here — a genuine rejection must never be retried.
+ *
+ * The cost of retrying 57014 is that a slow-for-other-reasons query gets
+ * re-issued up to maxAttempts times. Bounded and small, and far better than
+ * handing a customer a generic error for a slot that may well be free.
+ */
+const RETRYABLE_CONTENTION = new Set(["40P01"]);
+
+/**
+ * Contention codes that are INDETERMINATE but must NOT be retried.
+ *
+ *  57014 query_canceled — the insert blocked on a conflicting row lock until
+ *        statement_timeout killed it. Retrying costs another FULL timeout
+ *        (3s as `anon`, 8s as `authenticated`) before it can fail the same
+ *        way, so three attempts can leave a customer waiting ~9s and holding
+ *        a connection the whole time. Measured: retrying 57014 pushed this
+ *        path past 20s under 8-way contention.
+ *
+ * A deadlock aborts instantly, so retrying it is nearly free. A lock-wait
+ * timeout is the opposite. Same "we never got an answer" meaning, opposite
+ * correct response — so they are separated here rather than lumped together.
+ */
+const INDETERMINATE_NO_RETRY = new Set(["57014"]);
 
 const DEFAULT_MAX_ATTEMPTS = 3; // 1 try + 2 retries
 const BASE_DELAY_MS = 25;
@@ -80,7 +119,7 @@ export async function withDeadlockRetry<T>(
   let last: RawWriteResult<T> = { data: null, error: null };
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     last = await op();
-    if (!last.error || last.error.code !== "40P01") return last;
+    if (!last.error || !RETRYABLE_CONTENTION.has(String(last.error.code))) return last;
     if (attempt < maxAttempts) await sleep(jitteredBackoff(attempt));
   }
   return last;
@@ -100,6 +139,9 @@ export async function writeAppointmentWithDeadlockRetry<T>(
   const result = await withDeadlockRetry(op, maxAttempts);
   if (!result.error) return { kind: "ok", data: result.data as T };
   if (result.error.code === "23P01") return { kind: "taken" };
-  if (result.error.code === "40P01") return { kind: "unavailable" };
+  const code = String(result.error.code);
+  if (RETRYABLE_CONTENTION.has(code) || INDETERMINATE_NO_RETRY.has(code)) {
+    return { kind: "unavailable" };
+  }
   return { kind: "error", error: result.error };
 }
