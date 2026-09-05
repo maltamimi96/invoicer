@@ -17,6 +17,7 @@ import {
   honeypotTripped, verifyCaptcha,
 } from "@/lib/booking/public";
 import { notifyBookingCreated, fireBookingWebhook } from "@/lib/booking/notify";
+import { writeAppointmentWithDeadlockRetry } from "@/lib/booking/concurrency";
 import type { Appointment } from "@/types/database";
 
 export const dynamic = "force-dynamic";
@@ -97,25 +98,41 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
   }
 
   // Insert — the exclusion constraint guards concurrency. 23P01 = overlap.
-  const { data: appt, error } = await sb.from("appointments").insert({
-    business_id: businessId,
-    form_id: formId,
-    appointment_type_id: typeId,
-    resource_id: resourceId,
-    customer_name: customerName,
-    customer_phone: customerPhone,
-    customer_email: customerEmail,
-    customer_address: customerAddress,
-    notes: String(body.notes ?? "").trim() || null,
-    starts_at: start.toISOString(),
-    ends_at: end.toISOString(),
-    status: "confirmed",
-    source: (body.source as string) === "embed" ? "embed" : "web",
-    idempotency_key: idempotencyKey,
-  }).select("*").single();
+  // Wrapped in the shared deadlock-retry helper: under concurrent inserts at
+  // the same slot, most losers actually die of 40P01 (deadlock detected),
+  // not 23P01 — see src/lib/booking/concurrency.ts for the reproduced
+  // evidence and the reasoning behind retrying and the "unavailable" branch
+  // below.
+  const outcome = await writeAppointmentWithDeadlockRetry<Appointment>(() =>
+    sb.from("appointments").insert({
+      business_id: businessId,
+      form_id: formId,
+      appointment_type_id: typeId,
+      resource_id: resourceId,
+      customer_name: customerName,
+      customer_phone: customerPhone,
+      customer_email: customerEmail,
+      customer_address: customerAddress,
+      notes: String(body.notes ?? "").trim() || null,
+      starts_at: start.toISOString(),
+      ends_at: end.toISOString(),
+      status: "confirmed",
+      source: (body.source as string) === "embed" ? "embed" : "web",
+      idempotency_key: idempotencyKey,
+    }).select("*").single(),
+  );
 
-  if (error) {
-    if (error.code === "23P01") return publicError("That time was just taken — please pick another", 409);
+  if (outcome.kind === "taken") {
+    return publicError("That time was just taken — please pick another", 409);
+  }
+  if (outcome.kind === "unavailable") {
+    // Every retry still deadlocked. This is NOT "taken" (we never got a
+    // conclusive answer) and NOT a platform fault, so it gets its own
+    // retryable status rather than being mapped to either 409 or 500.
+    return publicError("We couldn't confirm that booking in time — please try again", 503);
+  }
+  if (outcome.kind === "error") {
+    const error = outcome.error;
     if (error.code === "23505") {
       // idempotency race — fetch and return the winner
       const { data: dup } = await sb.from("appointments")
@@ -126,6 +143,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
     console.error("Booking insert error:", error);
     return publicError("Could not complete booking", 500);
   }
+  const appt = outcome.data;
 
   // Consume the hold (best-effort).
   if (holdToken) await sb.from("booking_holds").delete().eq("hold_token", holdToken);

@@ -10,6 +10,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { json, publicError, preflight, rateLimit, clientIp } from "@/lib/booking/public";
 import { fireBookingWebhook, notifyBookingCancelled, notifyBookingRescheduled } from "@/lib/booking/notify";
 import { isSlotBookable, workOrderTimesFor } from "@/lib/booking/validate";
+import { writeAppointmentWithDeadlockRetry } from "@/lib/booking/concurrency";
 import type { Appointment, BookingSettings } from "@/types/database";
 
 export const dynamic = "force-dynamic";
@@ -130,14 +131,25 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ ma
   });
   if (conflict) return publicError("That time is not available", 409);
 
-  const { data: updated, error } = await sb.from("appointments").update({
-    starts_at: newStart.toISOString(), ends_at: newEnd.toISOString(),
-    resource_id: resourceId, status: "confirmed",
-  }).eq("id", appt.id).select("*").single();
-  if (error) {
-    if (error.code === "23P01") return publicError("That time was just taken", 409);
-    return publicError("Could not reschedule", 500);
+  // Wrapped in the shared deadlock-retry helper — see
+  // src/lib/booking/concurrency.ts. Concurrent reschedules onto overlapping
+  // slots hit the same exclusion constraint the initial-booking insert does,
+  // and the same 40P01-instead-of-23P01 failure mode reproduced there.
+  const outcome = await writeAppointmentWithDeadlockRetry<Appointment>(() =>
+    sb.from("appointments").update({
+      starts_at: newStart.toISOString(), ends_at: newEnd.toISOString(),
+      resource_id: resourceId, status: "confirmed",
+    }).eq("id", appt.id).select("*").single(),
+  );
+  if (outcome.kind === "taken") return publicError("That time was just taken", 409);
+  if (outcome.kind === "unavailable") {
+    // Every retry still deadlocked — indeterminate, not a confirmed conflict
+    // and not a platform fault. See the POST booking route for the same
+    // reasoning; kept consistent across both writers of this table.
+    return publicError("We couldn't confirm that change in time — please try again", 503);
   }
+  if (outcome.kind === "error") return publicError("Could not reschedule", 500);
+  const updated = outcome.data;
 
   // Move the generated job with the booking. It used to stay at the old time,
   // so the crew's schedule still showed the original slot — and the stale row

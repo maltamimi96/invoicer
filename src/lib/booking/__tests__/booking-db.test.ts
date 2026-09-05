@@ -194,6 +194,55 @@ describe.skipIf(!optedIn || !hasEnv)("booking DB guarantees", () => {
     expect(backToBack).toBeNull();
   });
 
+  it("app-facing contract: the shared deadlock-retry helper turns N concurrent writers into exactly 1 success, with no raw deadlock ever surfacing to a caller", async () => {
+    // This is the assertion that would have caught the original bug: the raw
+    // test above proves the DB-level guarantee (one winner, and the
+    // constraint really does fire), but it explicitly tolerates 40P01 as a
+    // valid loser reason AT THAT LEVEL. This test proves the layer the public
+    // routes actually depend on — src/lib/booking/concurrency.ts's
+    // writeAppointmentWithDeadlockRetry — never lets that raw 40P01 reach a
+    // caller unresolved-and-unlabelled.
+    const { writeAppointmentWithDeadlockRetry } = await import("../concurrency");
+    const N = 8;
+    const START = "2099-06-01T03:00:00.000Z";
+    const END = "2099-06-01T04:00:00.000Z";
+
+    const attempts = Array.from({ length: N }, (_, i) =>
+      writeAppointmentWithDeadlockRetry<{ id: string }>(() =>
+        admin.from("appointments").insert({
+          business_id: businessId, resource_id: resourceId,
+          customer_name: `HelperRacer ${i}`, starts_at: START, ends_at: END,
+        }).select("id").single(),
+      ),
+    );
+    const outcomes = await Promise.all(attempts);
+
+    const oks = outcomes.filter((o) => o.kind === "ok");
+    const errors = outcomes.filter((o) => o.kind === "error");
+    const taken = outcomes.filter((o) => o.kind === "taken");
+    const unavailable = outcomes.filter((o) => o.kind === "unavailable");
+
+    // Exactly one winner — same guarantee as the raw test, now observed
+    // through the helper every route actually calls.
+    expect(oks.length).toBe(1);
+
+    // THE bug this closes: no caller-visible outcome may be a raw, unmapped
+    // Postgres error. Every loser must resolve to a labelled, honest kind.
+    expect(errors).toEqual([]);
+    expect(taken.length + unavailable.length).toBe(N - 1);
+
+    // The retry is what turns a deadlocked attempt into a conclusive answer:
+    // by the time a retry lands, the winning row has committed, so a retried
+    // loser gets a real 23P01 (genuinely taken), not another 40P01. Observed
+    // locally (no network jitter to blame): retrying resolves every loser to
+    // "taken". Asserted as an upper bound rather than a hard zero so this
+    // doesn't become flaky if Postgres's deadlock detector is ever slower
+    // than the retry backoff — but if this ever starts failing, the retry
+    // count or backoff needs revisiting, not this assertion.
+    expect(unavailable.length).toBeLessThanOrEqual(1);
+    expect(taken.length).toBeGreaterThanOrEqual(N - 2);
+  });
+
   it("blocks unauthenticated (anon) reads + writes via RLS", async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const anon: any = createClient(URL!, ANON!, { auth: { persistSession: false } });

@@ -298,6 +298,44 @@ describe.skipIf(!RUN_DB_TESTS)("prospect -> lead -> onboarding, against real Pos
     expect(contacts).toHaveLength(1);
   });
 
+  it("updateLead (the REAL server action, not the fake) backfills the linked customer's email — closes the coverage gap the fake-based journey test left open", async () => {
+    // The sibling journey test above (step 4) deliberately used a direct
+    // RLS-scoped update to isolate ensureContactForLead's own backfill,
+    // explicitly leaving updateLead's own backfillCustomerFromLead call
+    // covered only by the fake-based `.test.ts` file. This drives the REAL,
+    // unmodified updateLead from src/lib/actions/leads.ts — the one that
+    // actually fires when the owner edits a lead in the UI — against real
+    // Postgres, mocking only its session plumbing (createClient / getUser /
+    // getActiveBizId — all already mocked at module level above to point at
+    // this suite's real, signed-in Supabase client and business).
+    const { data: lead, error: leadErr } = await userClient.from("leads").insert({
+      business_id: businessId, user_id: userId, name: "updateLead Coverage Test",
+      email: null, status: "new", source: "manual",
+    }).select("id").single();
+    if (leadErr || !lead) throw new Error(`lead insert failed: ${leadErr?.message}`);
+
+    const { data: contact, error: custErr } = await userClient.from("customers").insert({
+      business_id: businessId, user_id: userId, name: "updateLead Coverage Test",
+      email: null, lifecycle_stage: "lead",
+    }).select("id").single();
+    if (custErr || !contact) throw new Error(`customer insert failed: ${custErr?.message}`);
+
+    await userClient.from("leads").update({ customer_id: contact.id }).eq("id", lead.id);
+
+    const { updateLead } = await import("@/lib/actions/leads");
+    await updateLead(lead.id, { email: "roofer-updatelead@example.com" });
+
+    // The lead itself carries the edit.
+    const { data: leadAfter } = await userClient.from("leads").select("email").eq("id", lead.id).single();
+    expect(leadAfter!.email).toBe("roofer-updatelead@example.com");
+
+    // The assertion that matters: updateLead's own backfillCustomerFromLead
+    // path reached the linked customers row IN THE DATABASE, not just in
+    // some in-memory fake.
+    const { data: contactAfter } = await userClient.from("customers").select("email").eq("id", contact.id).single();
+    expect(contactAfter!.email).toBe("roofer-updatelead@example.com");
+  });
+
   it("an email a human set on the CONTACT is never overwritten by a staler one on the LEAD", async () => {
     const { data: lead, error: leadErr } = await userClient.from("leads").insert({
       business_id: businessId, user_id: userId, name: "Stale Email Test", email: "stale@example.com",
