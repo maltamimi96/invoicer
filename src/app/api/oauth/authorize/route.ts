@@ -12,6 +12,7 @@
  * endpoint.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { randomBytes } from "crypto";
@@ -75,6 +76,22 @@ function errorRedirect(redirectUri: string, state: string, error: string, desc: 
   return NextResponse.redirect(u.toString());
 }
 
+/**
+ * Which business should the consent screen pre-select?
+ *
+ * Returns "" for "select nothing and make them choose". Exported so the three
+ * branches can be tested directly — the deciding input is an httpOnly cookie,
+ * which a browser test cannot set.
+ */
+export function chooseDefaultBusiness(
+  businesses: Array<{ id: string }>,
+  activeId: string,
+): string {
+  if (businesses.some((b) => b.id === activeId)) return activeId;
+  if (businesses.length === 1) return businesses[0]!.id;
+  return "";
+}
+
 export async function GET(req: NextRequest) {
   const p = readParams(req.nextUrl.searchParams);
   const sb = createAdminClient();
@@ -102,10 +119,45 @@ export async function GET(req: NextRequest) {
     return new NextResponse("Your account has no businesses to connect.", { status: 400 });
   }
 
+  /**
+   * Which business is the user actually looking at?
+   *
+   * This screen used to pre-select `businesses[0]` — the first row of a
+   * Map built owned-first, which has nothing to do with the workspace the
+   * user has open. For anyone with more than one business that meant clicking
+   * Allow could mint an ADMIN token over the wrong tenant, and because
+   * Settings -> API lists only the active business's keys, the connection then
+   * appeared nowhere: invisible, and so un-revokable from the UI.
+   *
+   * `active_business_id` is the same cookie the app itself uses (see
+   * lib/active-business.ts). It is only ever used here to choose a default —
+   * the POST below independently re-checks that the submitted business really
+   * belongs to this user, so a tampered cookie cannot widen access.
+   */
+  const cookieStore = await cookies();
+  const activeId = cookieStore.get("active_business_id")?.value ?? "";
+
+  /**
+   * Auto-select only when the answer is genuinely known: the business they
+   * have open, or the only one they have. Otherwise select NOTHING and make
+   * them choose. Guessing here grants admin access to the wrong business's
+   * customers, invoices and email — a deliberate extra click is the cheaper
+   * side of that trade.
+   */
+  const preselect = chooseDefaultBusiness(businesses, activeId);
+
   // Consent screen — pick a business + Allow. POSTs back to this same endpoint.
-  const options = businesses.map((b, i) =>
-    `<label class="biz"><input type="radio" name="business_id" value="${esc(b.id)}" ${i === 0 ? "checked" : ""}/> <span>${esc(b.name)}</span></label>`
-  ).join("");
+  const options = businesses.map((b) => {
+    const checked = b.id === preselect ? "checked" : "";
+    const marker = b.id === activeId ? ` <em class="cur">currently open</em>` : "";
+    return `<label class="biz"><input type="radio" name="business_id" value="${esc(b.id)}" required ${checked}/> <span>${esc(b.name)}${marker}</span></label>`;
+  }).join("");
+
+  // Only shown when we refused to guess, so it reads as an instruction rather
+  // than decoration.
+  const chooseHint = preselect === ""
+    ? `<div class="hint">You have more than one business. Choose which one Claude should get access to.</div>`
+    : "";
 
   const hidden = Object.entries({
     client_id: p.client_id, redirect_uri: p.redirect_uri, code_challenge: p.code_challenge,
@@ -127,7 +179,7 @@ export async function GET(req: NextRequest) {
   button{flex:1;padding:12px;border-radius:10px;border:0;font-size:15px;font-weight:600;cursor:pointer}
   .allow{background:linear-gradient(135deg,#3a847e,#1f4f4a);color:#fff}
   .deny{background:#f0efe9;color:#1a1a17}
-  .scope{font-size:12px;color:#9a9a90;margin-top:16px}
+  .scope{font-size:12px;color:#9a9a90;margin-top:16px}\n  .cur{font-style:normal;font-size:12px;color:#3a847e;background:#eaf4f3;border-radius:999px;padding:2px 8px;margin-left:6px}\n  .hint{font-size:13px;color:#8a6d3b;background:#fdf6e3;border:1px solid #f0e2bf;border-radius:8px;padding:10px 12px;margin-bottom:10px}
 </style></head>
 <body><div class="card">
   <div class="logo">K</div>
@@ -135,6 +187,7 @@ export async function GET(req: NextRequest) {
   <p>Claude is requesting access to operate one of your Kirei businesses — read &amp; create customers, quotes, invoices, tasks, send emails and edit settings.</p>
   <form method="POST">
     ${hidden}
+    ${chooseHint}
     ${options}
     <div class="actions">
       <button class="deny" type="submit" name="decision" value="deny">Cancel</button>
