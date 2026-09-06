@@ -11,6 +11,7 @@
 import { z } from "zod";
 import type { ApiScope } from "@/types/database";
 import { TOOL_SPECS_BY_NAME } from "./collect";
+import { coerceArgs } from "./coerce";
 
 export interface InvokeContext {
   /** Resolved server-side from the session — never accepted from a client. */
@@ -118,7 +119,13 @@ export async function invokeTool(
 
   // The MCP server validates against the shape before dispatch; nothing else
   // does, so handlers would otherwise receive raw model output.
-  const parsed = z.object(spec.shape).safeParse(input ?? {});
+  //
+  // Same tolerance the MCP transport applies (lib/mcp/coerce.ts): a model that
+  // stringifies a well-formed array or number gets it parsed back before
+  // validation, rather than a "Expected array, received string" it cannot act
+  // on. Shared rather than reimplemented so the two surfaces cannot drift —
+  // this path never goes through /api/mcp, so it had the identical bug.
+  const parsed = z.object(spec.shape).safeParse(coerceArgs(spec.shape, input ?? {}));
   if (!parsed.success) {
     const detail = parsed.error.issues
       .map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)
