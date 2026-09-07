@@ -73,8 +73,13 @@ const RUN_DB_TESTS = process.env.RUN_DB_TESTS === "1";
 
 // ─── Safety guard — copy/adapt this idiom, do not weaken it ────────────────
 const SUPABASE_URL = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
-const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "REDACTED_LOCAL_KEY";
-const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH";
+// Credentials come from the environment ONLY. They were previously inlined as
+// fallback defaults — keys from a local `supabase start`, but still
+// secret-shaped material in version control, and GitHub push protection was
+// right to block it. A hardcoded fallback is also the wrong behaviour: running
+// with no env should fail loudly, not quietly reach for someone else's stack.
+const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
+const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
 
 /** Hard-fail unless the target is unambiguously local. No exceptions. */
 function assertSafeTarget(url: string) {
@@ -127,6 +132,13 @@ describe.skipIf(!RUN_DB_TESTS)("prospect -> lead -> onboarding, against real Pos
 
   beforeAll(async () => {
     assertSafeTarget(SUPABASE_URL);
+    // No silent fallback: without credentials this must stop, not half-run.
+    if (!SERVICE_KEY || !ANON_KEY) {
+      throw new Error(
+        "RUN_DB_TESTS=1 but SUPABASE_SERVICE_ROLE_KEY / NEXT_PUBLIC_SUPABASE_ANON_KEY are unset. " +
+        "Start the local stack and export the keys it prints.",
+      );
+    }
 
     admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 
