@@ -115,6 +115,7 @@ type InvoiceData = z.infer<typeof invoiceSchema>;
 interface SettingsClientProps {
   business: Business;
   apiKeys: Omit<BusinessApiKey, "key_hash">[];
+  apiKeysElsewhere?: Array<{ businessId: string; businessName: string; keys: Omit<BusinessApiKey, "key_hash">[] }>;
   emailConfig: (Omit<BusinessEmailConfig, "imap_pass"> & { imap_pass_masked: string }) | null;
   webhooks: BusinessWebhook[];
   stripeStatus: StripeAccountStatus;
@@ -122,7 +123,7 @@ interface SettingsClientProps {
   userRole: Role;
 }
 
-export function SettingsClient({ business: initial, apiKeys, emailConfig, webhooks, stripeStatus, revolutStatus, userRole }: SettingsClientProps) {
+export function SettingsClient({ business: initial, apiKeys, apiKeysElsewhere, emailConfig, webhooks, stripeStatus, revolutStatus, userRole }: SettingsClientProps) {
   const [business, setBusiness] = useState(initial);
   const [logoPreview, setLogoPreview] = useState<string | null>(initial.logo_url);
   const [uploadingLogo, setUploadingLogo] = useState(false);
@@ -530,7 +531,7 @@ export function SettingsClient({ business: initial, apiKeys, emailConfig, webhoo
 
         {/* ── API tab ── */}
         <TabsContent value="api" className="mt-6">
-          <ApiKeysSettings apiKeys={apiKeys} />
+          <ApiKeysSettings apiKeys={apiKeys} elsewhere={apiKeysElsewhere} />
         </TabsContent>
 
         {/* ── Email tab ── */}

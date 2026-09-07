@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getBusiness } from "@/lib/actions/business";
-import { listApiKeys } from "@/lib/actions/api-keys";
+import { listApiKeys, listApiKeysElsewhere } from "@/lib/actions/api-keys";
 import { getEmailConfig } from "@/lib/actions/email-config";
 import { listWebhooks } from "@/lib/actions/webhooks";
 import { getStripeAccountStatus } from "@/lib/actions/stripe";
@@ -35,9 +35,10 @@ export default async function SettingsPage() {
 
   if (!canManageSettings(userRole)) redirect("/dashboard");
 
-  const [business, apiKeys, emailConfig, webhooks, stripeStatus, revolutStatus] = await Promise.all([
+  const [business, apiKeys, apiKeysElsewhere, emailConfig, webhooks, stripeStatus, revolutStatus] = await Promise.all([
     getBusiness(),
     listApiKeys(),
+    listApiKeysElsewhere(),
     getEmailConfig(),
     listWebhooks(),
     getStripeAccountStatus(),
@@ -48,6 +49,7 @@ export default async function SettingsPage() {
     <SettingsClient
       business={business}
       apiKeys={apiKeys}
+      apiKeysElsewhere={apiKeysElsewhere}
       emailConfig={emailConfig}
       webhooks={webhooks}
       stripeStatus={stripeStatus}

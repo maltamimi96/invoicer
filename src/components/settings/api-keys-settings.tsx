@@ -43,6 +43,19 @@ import { ALL_API_SCOPES } from "@/types/database";
 
 interface ApiKeysSettingsProps {
   apiKeys: Omit<BusinessApiKey, "key_hash">[];
+  /**
+   * Live keys belonging to the user's OTHER businesses.
+   *
+   * A Claude/MCP connection mints its key against whichever business was picked
+   * on the consent screen, which is not necessarily the one open here. Those
+   * keys used to be rendered nowhere at all — an admin credential you cannot
+   * see is one you cannot revoke, so they are surfaced rather than filtered.
+   */
+  elsewhere?: Array<{
+    businessId: string;
+    businessName: string;
+    keys: Omit<BusinessApiKey, "key_hash">[];
+  }>;
 }
 
 function timeAgo(dateStr: string): string {
@@ -57,8 +70,9 @@ function timeAgo(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString();
 }
 
-export function ApiKeysSettings({ apiKeys: initialKeys }: ApiKeysSettingsProps) {
+export function ApiKeysSettings({ apiKeys: initialKeys, elsewhere = [] }: ApiKeysSettingsProps) {
   const [keys, setKeys] = useState(initialKeys);
+  const [otherGroups, setOtherGroups] = useState(elsewhere);
   const [showCreate, setShowCreate] = useState(false);
   const [newKeyValue, setNewKeyValue] = useState<string | null>(null);
   const [revokeId, setRevokeId] = useState<string | null>(null);
@@ -92,6 +106,12 @@ export function ApiKeysSettings({ apiKeys: initialKeys }: ApiKeysSettingsProps) 
       try {
         await revokeApiKey(id);
         setKeys((prev) => prev.filter((k) => k.id !== id));
+        // The row may belong to another business's group, not the active list.
+        setOtherGroups((prev) =>
+          prev
+            .map((g) => ({ ...g, keys: g.keys.filter((k) => k.id !== id) }))
+            .filter((g) => g.keys.length > 0),
+        );
         setRevokeId(null);
         toast.success("API key revoked");
       } catch {
@@ -205,6 +225,74 @@ export function ApiKeysSettings({ apiKeys: initialKeys }: ApiKeysSettingsProps) 
           </div>
         </CardContent>
       </Card>
+
+      {/* ── Connections in the user's other businesses ──────────────────────
+          Without this, a key minted against a business you do not currently
+          have open is invisible here, and therefore un-revokable. */}
+      {otherGroups.length > 0 && (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Shield className="w-4 h-4" />
+              Keys in your other businesses
+            </CardTitle>
+            <p className="text-sm text-muted-foreground">
+              These belong to a different business, so they are not listed above — but they
+              are live, and you can revoke them from here.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            {otherGroups.map((group) => (
+              <div key={group.businessId}>
+                <div className="mb-2 text-sm font-medium">{group.businessName}</div>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Label</TableHead>
+                      <TableHead>Key</TableHead>
+                      <TableHead>Scopes</TableHead>
+                      <TableHead>Created</TableHead>
+                      <TableHead className="w-10" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {group.keys.map((k) => (
+                      <TableRow key={k.id}>
+                        <TableCell className="font-medium">{k.label}</TableCell>
+                        <TableCell className="font-mono text-xs text-muted-foreground">
+                          inv_{k.key_prefix}…
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {k.scopes.map((sc) => (
+                              <Badge key={sc} variant="secondary" className="text-xs">{sc}</Badge>
+                            ))}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground text-sm">
+                          {timeAgo(k.created_at)}
+                        </TableCell>
+                        <TableCell>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Revoke ${k.label}`}
+                            disabled={isPending}
+                            onClick={() => setRevokeId(k.id)}
+                          >
+                            <Trash2 className="w-4 h-4 text-destructive" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
 
       {/* ── Create dialog ── */}
       <Dialog open={showCreate} onOpenChange={setShowCreate}>
