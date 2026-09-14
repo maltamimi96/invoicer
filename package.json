@@ -4,14 +4,17 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:local": "node scripts/with-local-supabase.mjs dev",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:db": "RUN_DB_TESTS=1 vitest run",
+    "test:db": "node scripts/with-local-supabase.mjs test-db",
+    "db:local": "supabase start",
+    "db:local:reset": "supabase db reset --local",
+    "db:local:stop": "supabase stop",
     "bundle:check": "node scripts/check-bundle-size.mjs",
-    "env:pull": "vercel env pull .env.local --environment=production --yes",
     "prebuild": "node scripts/build-content-prompts.mjs"
   },
   "dependencies": {

@@ -35,6 +35,15 @@ function assertSafeTarget(url: string): void {
   }
 }
 
+if (RUN_DB_TESTS) {
+  assertSafeTarget(URL_);
+  if (!SERVICE) {
+    throw new Error(
+      "RUN_DB_TESTS=1 but SUPABASE_SERVICE_ROLE_KEY is unset. Start the local stack and use npm run test:db.",
+    );
+  }
+}
+
 const sessionSlot = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sb: null as any,
@@ -54,6 +63,7 @@ describe.skipIf(!RUN_DB_TESTS)("revokeApiKey across businesses (RUN_DB_TESTS=1)"
   let activeBiz = "";
   let otherBiz = "";
   let strangerBiz = "";
+  let strangerUserId = "";
   const email = `apikeys-${Date.now()}@local.test`;
 
   beforeAll(async () => {
@@ -76,10 +86,12 @@ describe.skipIf(!RUN_DB_TESTS)("revokeApiKey across businesses (RUN_DB_TESTS=1)"
     otherBiz = await mk("VITEST Other Co", userId);
 
     // A business this user has nothing to do with.
-    const { data: stranger } = await admin.auth.admin.createUser({
+    const { data: stranger, error: strangerError } = await admin.auth.admin.createUser({
       email: `stranger-${Date.now()}@local.test`, password: "Passw0rd!local", email_confirm: true,
     });
-    strangerBiz = await mk("VITEST Stranger Co", stranger.user.id);
+    if (strangerError) throw strangerError;
+    strangerUserId = stranger.user.id;
+    strangerBiz = await mk("VITEST Stranger Co", strangerUserId);
 
     sessionSlot.sb = createSbClient(URL_, SERVICE, { auth: { persistSession: false } });
     sessionSlot.userId = userId;
@@ -92,6 +104,7 @@ describe.skipIf(!RUN_DB_TESTS)("revokeApiKey across businesses (RUN_DB_TESTS=1)"
       if (b) await admin.from("business_api_keys").delete().eq("business_id", b);
     }
     if (userId) await admin.auth.admin.deleteUser(userId);
+    if (strangerUserId) await admin.auth.admin.deleteUser(strangerUserId);
   });
 
   const mintKey = async (businessId: string, owner: string, label: string) => {

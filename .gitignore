@@ -30,6 +30,12 @@ yarn-error.log*
 # vercel
 .vercel
 
+# Supabase CLI runtime and link metadata. These are machine-specific and may
+# point at a hosted project; the reproducible local source is config.toml +
+# migrations + seed.sql.
+/supabase/.branches/
+/supabase/.temp/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

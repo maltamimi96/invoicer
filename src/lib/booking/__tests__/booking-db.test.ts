@@ -84,6 +84,15 @@ function assertSafeTarget(): void {
   }
 }
 
+if (optedIn) {
+  assertSafeTarget();
+  if (!hasEnv) {
+    throw new Error(
+      "RUN_DB_TESTS=1 but the local Supabase URL, anon key, or service-role key is unset.",
+    );
+  }
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let admin: any = null;
 
@@ -93,7 +102,7 @@ let resourceId = "";
 const SLOT_START = "2099-03-01T03:00:00.000Z";
 const SLOT_END = "2099-03-01T04:00:00.000Z";
 
-describe.skipIf(!optedIn || !hasEnv)("booking DB guarantees", () => {
+describe.skipIf(!optedIn)("booking DB guarantees", () => {
   beforeAll(async () => {
     // Throws loudly if we are aimed at production or an unconfirmed remote.
     assertSafeTarget();

@@ -1,0 +1,7 @@
+-- Local seed for `supabase db reset`. Runs ONLY against the local stack
+-- (project_id = "kirei-local"); it is never applied to a hosted project.
+--
+-- Deliberately empty for now. The migrations create the schema; tests create
+-- the rows they need and own their own cleanup, which keeps a failing test's
+-- mess out of the next test's fixtures. Add shared reference data here only if
+-- every test would otherwise have to recreate it.

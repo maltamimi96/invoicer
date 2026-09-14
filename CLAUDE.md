@@ -18,9 +18,13 @@ Web app (root):
 
 ```bash
 npm run dev      # Next dev server on :3000 (Turbopack)
+npm run dev:local # Next dev server forced onto local Supabase
 npm run build    # Production build — runs tsc across the repo
 npm run lint     # next lint
 npx tsc --noEmit # Standalone typecheck — what production build runs
+npm run db:local       # start the local Supabase Docker stack
+npm run db:local:reset # rebuild only the local database from migrations + seed
+npm run test:db        # DB-backed tests, forced to loopback Supabase
 ```
 
 Mobile app (`mobile/`):
@@ -34,21 +38,19 @@ npx expo start --lan               # phone must share wifi
 
 Mobile reads `.env` (copy from `.env.example`). Use the same `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` as the web app's `.env.local`.
 
-Database migrations (Supabase CLI is linked to project `huwlasrvbtbyxvmmfpwm`):
+Local database work:
 
 ```bash
-supabase db push                                          # apply pending migrations (often drifts; prefer the next one)
-supabase db query --linked --file <path-to-migration>     # one-off SQL execution
-supabase migration list                                   # local vs remote diff
+npm run db:local
+npm run db:local:reset
+npm run test:db
+supabase migration list --local
 ```
 
-The migrations table drifts because not every PR's migrations get pushed cleanly. The reliable workflow: write the migration file, apply it with `supabase db query --linked --file`, then **manually record** it in the tracking table:
-
-```sql
-INSERT INTO supabase_migrations.schema_migrations (version, name)
-VALUES ('YYYYMMDDHHMMSS', 'description')
-ON CONFLICT (version) DO NOTHING;
-```
+The CLI may still be linked to production through machine-local metadata. Never
+use `--linked`, `supabase db push`, or a hosted database URL during development.
+Production migration execution is an approval-gated release operation, only
+after local verification and a confirmed backup/restore point.
 
 Vercel:
 
@@ -56,8 +58,8 @@ Vercel:
 vercel logs                                               # tail prod logs (errors land as serverless 500s with Postgres codes)
 vercel ls                                                 # latest deployment statuses
 vercel inspect <url> --logs                               # build log of a specific deploy
-vercel env pull --environment=production --yes /tmp/env   # check what's set
-vercel --prod --yes                                       # force a fresh production deploy (occasionally needed when a merge to main doesn't auto-trigger)
+# Production env pulls, deploys, promotion and rollback are release actions,
+# not development commands. They require explicit owner approval.
 ```
 
 ## Big-picture architecture
@@ -96,7 +98,7 @@ Conventions:
   const uid = (v) => v && UUID_RE.test(v.trim()) ? v.trim() : null;
   ```
 - After mutations: `revalidatePath()` the affected page(s)
-- New columns: write the migration in `supabase/migrations/`, apply via `supabase db query --linked --file`, update `src/types/database.ts`
+- New columns: write the migration in `supabase/migrations/`, verify it with `npm run db:local:reset`, and update `src/types/database.ts`. Production application is a separate approved release step.
 - **Expose it over MCP**: any new capability also gets a tool in `src/lib/mcp/register-tools.ts` (see the MCP section). This is a hard rule, not optional.
 
 ### Mobile app talks to the same Postgres
@@ -330,18 +332,24 @@ The big perf overhaul landed in May 2026 — context for anyone tempted to rever
    npm run lint         # advisory
    npm run build        # full production build
    ```
-3. **Push the branch → open a PR.** CI (`.github/workflows/ci.yml`) runs typecheck + test + build and **must pass** — branch protection on `main` blocks merge otherwise. Each branch also gets its own **Vercel preview URL**; test the feature there like a real user.
-4. **Squash-merge** the PR → Vercel auto-deploys production. (If a merge doesn't trigger a deploy, `vercel --prod --yes` from root forces it.)
+3. **Keep the branch local until preview isolation is confirmed.** A pushed branch may create a Vercel preview, and Preview is not yet proven to use a non-production database.
+4. **After preview isolation exists, push the branch and open a PR.** CI (`.github/workflows/ci.yml`) runs typecheck + test + build and must pass.
+5. **Merge only with explicit deployment approval.** Merging to `main` may auto-deploy production.
 
 - **CI is the gate.** `main` requires the `build` check + a PR (no direct pushes). Don't bypass it; if CI fails, fix the cause.
-- For DB changes: ship the migration in the same PR. **Migrations still apply to the LIVE Supabase project** (see Staging database below) — apply via `supabase db query --linked --file <path>` and record in `schema_migrations`. Treat schema changes as production changes until a staging DB exists.
+- For DB changes: ship the migration in the same PR, but verify it locally first. Applying it to the hosted database is a separate production action requiring a confirmed backup/restore point and explicit approval.
 
-### Staging database (the remaining direct-to-live exposure)
+### Database environment safety
 
-Code is gated by CI + previews, but there is **one Supabase project** (`huwlasrvbtbyxvmmfpwm`) and local `.env.local` + previews all point at it — so local dev reads/writes **prod data** and migrations hit prod immediately. To close this:
-- **Local-only dev (free):** add `supabase/config.toml` + run `supabase start` (Docker) so local dev uses a throwaway local Postgres; test migrations there first.
-- **Per-PR ephemeral DBs (paid):** enable **Supabase branching** (Pro plan + GitHub integration) so each PR gets an isolated database, or stand up a separate **staging project** that local + preview point at, promoting migrations prod-ward only after they pass on staging.
-- Until one of these is in place, **a migration = a production change** — review it with the same care as a prod deploy.
+Local development now has a disposable Supabase Docker stack defined by
+`supabase/config.toml`. Use `npm run dev:local` and `npm run test:db`; both
+resolve the running local credentials internally and refuse non-loopback hosts.
+See `docs/LOCAL_DEVELOPMENT_SAFETY.md`.
+
+Vercel previews are **not** confirmed isolated and may still point at production.
+Do not push a branch for preview testing until Preview has a separate Supabase
+project. A production migration remains an approval-gated production change,
+and no such migration runs until backups/PITR and restore steps are verified.
 
 ## Known traps (each cost a production fire to learn)
 
@@ -356,7 +364,7 @@ Code is gated by CI + previews, but there is **one Supabase project** (`huwlasrv
 - **Don't add per-page `max-w-*` wrappers** on list/dashboard pages — the layout shell handles content width. Only narrow form pages (`/customers/new` at `max-w-2xl`) keep caps.
 - **Resend domain verification** — `crownroofers.com.au` is verified. If you change `RESEND_FROM_EMAIL`, the new domain must also be verified or every send fails silently.
 - **Vercel build runs tsc across the whole repo** — keep `mobile/` in `tsconfig.exclude` and `.vercelignore`.
-- **Migration tracking drifts** — `supabase db push` often complains about missing local files for remote-only migrations. Use `supabase db query --linked --file` and manually `INSERT INTO supabase_migrations.schema_migrations`.
+- **Migration tracking has drifted historically.** Never repair it as part of local development. Reconciliation against the hosted project is a separately reviewed production operation.
 - **Auth middleware vs bearer tokens** — `src/lib/supabase/middleware.ts` only reads cookies. Mobile + voice-mic requests use `Authorization: Bearer …`. Routes that handle their own bearer auth (`/api/mobile/*`, `/api/ai/transcribe`) must be in `isBearerAuthRoute`; otherwise they get 307'd to `/auth/login` and the client sees "JSON parse error: unexpected <" parsing the HTML login page.
 - **Whisper hallucinations** — the `/api/ai/transcribe` endpoint has three layers of defence (`src/app/api/ai/transcribe/route.ts`): segment-level filter (drop `no_speech_prob > 0.6` or `avg_logprob < -1.0`), `collapseRepeats()` adjacent-n-gram dedup, and an `isLikelyHallucination()` hard guard. Don't add a vocabulary-stuffing `prompt` parameter to the Whisper call — it makes the model repeat those exact words. Keep the prompt short + stylistic only.
 - **Mobile module-scope style consts freeze across dark-mode swap** — see Mobile section above. If you write a `const xStyle = { backgroundColor: colors.card, ... }` at module level, convert to `const xStyle = () => ({ ... })` and call `style={xStyle()}`.
