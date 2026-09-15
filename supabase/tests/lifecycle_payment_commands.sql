@@ -1,7 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(34);
+SELECT plan(49);
 
 INSERT INTO auth.users(id,aud,role,email,created_at,updated_at) VALUES
 ('11000000-0000-0000-0000-000000000001','authenticated','authenticated','p2-owner@test.local',now(),now()),
@@ -99,6 +99,70 @@ SELECT ok((SELECT status='won' FROM public.leads WHERE id='41000000-0000-0000-00
 SELECT ok((SELECT status='new' FROM public.leads WHERE id='41000000-0000-0000-0000-000000000002'),'payment for A does not close B');
 SELECT ok((SELECT amount_paid=40 AND status='partial' FROM public.invoices WHERE id='51000000-0000-0000-0000-000000000001'),'projector computes invoice paid state from ledger');
 SELECT ok((SELECT count(*)=1 FROM public.lifecycle_events WHERE effect_key='lead-won:'||:'late_payment_id'||':41000000-0000-0000-0000-000000000001'),'Won effect is unique');
+SELECT is((SELECT count(*)::INTEGER FROM public.customer_lifecycle_effect_outbox
+  WHERE payment_id=:'late_payment_id'),3,'projection transaction queues receipt and two webhook effects');
+SELECT ok((SELECT count(DISTINCT effect_key)=3 AND bool_and(payload->>'payment_id'=:'late_payment_id')
+    AND bool_and(payload ? 'invoice') AND bool_and(payload ? 'customer')
+    AND bool_and(payload->'payment'->>'method'='card')
+    FROM public.customer_lifecycle_effect_outbox WHERE payment_id=:'late_payment_id'),
+  'effect identities and immutable delivery payloads are complete');
+
+CREATE TEMP TABLE claimed_effects ON COMMIT DROP AS
+  SELECT * FROM public.claim_customer_lifecycle_effects('effect-worker',2,60);
+SELECT ok((SELECT count(*)=2 AND count(DISTINCT claim_token)=2
+    AND bool_and(status='processing') AND bool_and(effect_key IS NOT NULL) FROM claimed_effects),
+  'bounded claims lease distinct effects with fenced idempotency identities');
+SELECT ok(NOT public.complete_customer_lifecycle_effect(
+    (SELECT id FROM claimed_effects ORDER BY id LIMIT 1),'effect-worker',gen_random_uuid()),
+  'stale claim token cannot acknowledge an effect');
+SELECT ok(public.complete_customer_lifecycle_effect(
+    (SELECT id FROM claimed_effects ORDER BY id LIMIT 1),'effect-worker',
+    (SELECT claim_token FROM claimed_effects ORDER BY id LIMIT 1)),
+  'matching worker and claim token acknowledge one effect');
+SELECT * FROM public.fail_customer_lifecycle_effect(
+  (SELECT id FROM claimed_effects ORDER BY id OFFSET 1 LIMIT 1),'effect-worker',
+  (SELECT claim_token FROM claimed_effects ORDER BY id OFFSET 1 LIMIT 1),'temporary provider failure',5
+) \gset effect_fail_
+SELECT ok(:'effect_fail_status'='retry' AND :'effect_fail_attempt_count'='1',
+  'failed delivery is durably delayed for retry');
+
+RESET ROLE;
+SELECT set_config('app.lifecycle_effect_dispatch','on',true);
+UPDATE public.customer_lifecycle_effect_outbox SET max_attempts=1,created_at=NOW()-interval '16 minutes'
+WHERE id=(SELECT id FROM public.customer_lifecycle_effect_outbox WHERE status='pending' ORDER BY id LIMIT 1);
+SELECT set_config('app.lifecycle_effect_dispatch','',true);
+SET LOCAL ROLE service_role;
+SELECT set_config('request.jwt.claims','{"role":"service_role"}',true);
+SELECT public.begin_customer_lifecycle_effect_run('cron-a') AS effect_run_token \gset
+SELECT ok(:'effect_run_token' IS NOT NULL AND (SELECT worker_running AND NOT scheduler_missed_run
+    FROM public.customer_lifecycle_effect_health WHERE business_id='21000000-0000-0000-0000-000000000001'),
+  'worker begin records a durable healthy scheduler heartbeat');
+SELECT ok(NOT public.finish_customer_lifecycle_effect_run(
+    'cron-a','00000000-0000-0000-0000-000000000099',NULL),
+  'stale run token cannot complete the worker heartbeat');
+SELECT ok(public.finish_customer_lifecycle_effect_run('cron-a',:'effect_run_token',NULL),
+  'matching run token records successful worker completion');
+SELECT ok((SELECT NOT worker_running AND last_worker_completed_at IS NOT NULL AND worker_last_error IS NULL
+    FROM public.customer_lifecycle_effect_health WHERE business_id='21000000-0000-0000-0000-000000000001'),
+  'health exposes the completed worker run');
+SELECT ok((SELECT missed_run AND health_status='missed_run'
+    FROM public.customer_lifecycle_effect_health WHERE business_id='21000000-0000-0000-0000-000000000001'),
+  'combined projector/effect health reports a missed 5-minute worker after 15 minutes');
+CREATE TEMP TABLE dead_claim ON COMMIT DROP AS
+  SELECT * FROM public.claim_customer_lifecycle_effects('dead-worker',1,60);
+SELECT * FROM public.fail_customer_lifecycle_effect(
+  (SELECT id FROM dead_claim),'dead-worker',(SELECT claim_token FROM dead_claim),'permanent failure',NULL
+) \gset dead_fail_
+SELECT ok(:'dead_fail_status'='dead_letter' AND :'dead_fail_attempt_count'='1',
+  'maximum-attempt failure moves the effect to dead letter');
+SELECT ok((SELECT dead_letter_count=1 AND health_status='dead_letter'
+    FROM public.customer_lifecycle_effect_health WHERE business_id='21000000-0000-0000-0000-000000000001'),
+  'health data surfaces dead-letter state');
+SELECT public.retry_dead_letter_customer_lifecycle_effect((SELECT id FROM dead_claim)) AS retried \gset dead_retry_
+SELECT ok(:'dead_retry_retried'='t' AND
+    (SELECT status='pending' AND attempt_count=0 FROM public.customer_lifecycle_effect_outbox
+      WHERE id=(SELECT id FROM dead_claim)),
+  'dead-letter retry explicitly requeues and resets delivery attempts');
 
 -- A later-arriving, earlier-effective payment deterministically rebases first payment.
 SELECT * FROM public.record_provider_payment(
@@ -167,6 +231,8 @@ SELECT * FROM public.project_customer_lifecycle_payment(:'claim_refund_id','work
 SELECT ok((SELECT amount_paid=0 AND status='sent' FROM public.invoices WHERE id='51000000-0000-0000-0000-000000000001'),'refund reduces invoice balance through evidence');
 SELECT ok((SELECT lifecycle_stage='client' AND first_payment_id=:'early_payment_id' FROM public.customers WHERE id='31000000-0000-0000-0000-000000000001'),'refund preserves historical Customer');
 SELECT ok((SELECT evidence_kind='refund' AND reverses_payment_id=:'late_payment_id' FROM public.payments WHERE id=:'refund_payment_id'),'refund links to immutable original');
+SELECT is((SELECT count(*)::INTEGER FROM public.customer_lifecycle_effect_outbox
+  WHERE payment_id=:'refund_payment_id'),2,'reversal projection queues webhook effects without a payment receipt');
 
 -- Child collections roll up to the parent in the same projection transaction.
 INSERT INTO public.invoices(id,user_id,business_id,number,status,customer_id,lead_id,due_date,total,currency) VALUES
