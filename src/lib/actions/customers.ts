@@ -92,7 +92,9 @@ export async function getCustomerOnly(id: string): Promise<Customer> {
 }
 
 /** Explicit detail lookup for billing/workflow account shells. */
-export const getOperationalAccount = getCustomer;
+export async function getOperationalAccount(id: string): Promise<Customer> {
+  return getCustomer(id);
+}
 
 /**
  * `lifecycle_stage` is part of the input on purpose.
