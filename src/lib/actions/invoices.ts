@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveBizId } from "@/lib/active-business";
-import { recordCommittedPayment } from "@/lib/lifecycle/payments";
+import { assertOfflinePaymentCorrectable, recordCommittedPayment, recordPaymentReversal } from "@/lib/lifecycle/payments";
 import { projectPaymentNow } from "@/lib/lifecycle/projector";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dispatchWebhook } from "@/lib/webhooks";
@@ -16,8 +16,26 @@ import { randomBytes } from "node:crypto";
 import type { Customer, Invoice, InvoiceWithCustomer, LineItem, Payment } from "@/types/database";
 
 import { getUser } from "@/lib/auth";
+import { canManageSettings, type Role } from "@/lib/permissions";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const tbl = (sb: Awaited<ReturnType<typeof createClient>>, name: string) => (sb as any).from(name);
+
+async function resolveInvoiceRole(
+  supabase: Awaited<ReturnType<typeof createClient>>, userId: string, businessId: string,
+): Promise<Role> {
+  const { data: business } = await tbl(supabase, "businesses").select("user_id").eq("id", businessId).single();
+  if (business?.user_id === userId) return "owner";
+  const { data: member } = await tbl(supabase, "business_members").select("role")
+    .eq("business_id", businessId).eq("user_id", userId).eq("status", "active").maybeSingle();
+  return (member?.role ?? "viewer") as Role;
+}
+
+export async function canCorrectPayments(): Promise<boolean> {
+  const supabase = await createClient();
+  const user = await getUser();
+  const businessId = await getActiveBizId(supabase, user.id);
+  return canManageSettings(await resolveInvoiceRole(supabase, user.id, businessId));
+}
 
 export async function getInvoices(filters?: { status?: string; customer_id?: string; limit?: number }): Promise<InvoiceWithCustomer[]> {
   const supabase = await createClient();
@@ -396,6 +414,32 @@ export async function getPayments(invoiceId: string): Promise<Payment[]> {
     .order("date", { ascending: false });
   if (error) throw error;
   return data as Payment[];
+}
+
+export async function correctOfflinePayment(input: {
+  payment_id: string; amount: number; reason: string; operation_id: string;
+}): Promise<{ kind: "created" | "reused"; projection: "projected" | "pending" }> {
+  const supabase = await createClient();
+  const user = await getUser();
+  const businessId = await getActiveBizId(supabase, user.id);
+  const role = await resolveInvoiceRole(supabase, user.id, businessId);
+  if (!canManageSettings(role)) throw new Error("Only owners and admins can correct payments");
+
+  const { data: payment } = await tbl(supabase, "payments")
+    .select("id, invoice_id, provider, evidence_kind, evidence_status")
+    .eq("id", input.payment_id).eq("business_id", businessId).maybeSingle();
+  assertOfflinePaymentCorrectable(payment);
+  const reversal = await recordPaymentReversal(supabase, {
+    businessId, originalPaymentId: payment.id, kind: "correction", amount: input.amount,
+    effectiveAt: new Date().toISOString(), reason: input.reason,
+    operationId: input.operation_id, actorUserId: user.id,
+  });
+  const projection = await projectPaymentNow(
+    createAdminClient(), reversal.outboxId, `manual-correction:${input.operation_id}`,
+  );
+  revalidatePath(`/invoices/${payment.invoice_id}`);
+  revalidatePath("/invoices");
+  return { kind: reversal.kind, projection };
 }
 
 export async function getDashboardStats() {

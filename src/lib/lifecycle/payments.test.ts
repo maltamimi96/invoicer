@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { recordCommittedPayment, recordPaymentReversal } from "./payments";
+import { assertOfflinePaymentCorrectable, recordCommittedPayment, recordPaymentReversal } from "./payments";
 
 const base = {
   businessId: "business-1",
@@ -79,6 +79,12 @@ describe("recordCommittedPayment", () => {
 });
 
 describe("recordPaymentReversal", () => {
+  it("allows only immutable committed offline evidence into the manual correction workflow", () => {
+    expect(() => assertOfflinePaymentCorrectable({ provider: null, evidence_kind: "payment", evidence_status: "committed" })).not.toThrow();
+    expect(() => assertOfflinePaymentCorrectable({ provider: "stripe", evidence_kind: "payment", evidence_status: "committed" })).toThrow(/offline/i);
+    expect(() => assertOfflinePaymentCorrectable({ provider: null, evidence_kind: "correction", evidence_status: "committed" })).toThrow(/offline/i);
+    expect(() => assertOfflinePaymentCorrectable({ provider: null, evidence_kind: "payment", evidence_status: "pending" })).toThrow(/offline/i);
+  });
   it("records provider correction evidence through the shared command", async () => {
     const single = vi.fn().mockResolvedValue({ data: { payment_id: "rev-a", outbox_id: "out-a", already_recorded: false }, error: null });
     const rpc = vi.fn(() => ({ single }));
@@ -89,5 +95,22 @@ describe("recordPaymentReversal", () => {
     expect(rpc).toHaveBeenCalledWith("record_payment_reversal", expect.objectContaining({
       p_original_payment_id: "pay-a", p_kind: "refund", p_provider_event_id: "evt-a",
     }));
+  });
+
+  it("requires a stable operation UUID and meaningful reason for manual corrections", async () => {
+    const { db, rpc } = rpcDb({ payment_id: "rev-a", outbox_id: "out-a", already_recorded: false });
+    const correction = {
+      businessId: "biz-a", originalPaymentId: "pay-a", kind: "correction" as const, amount: 20,
+      effectiveAt: "2026-09-15T01:00:00Z", reason: "Duplicate bank entry", actorUserId: "owner-a",
+      operationId: "22222222-2222-4222-8222-222222222222",
+    };
+    await expect(recordPaymentReversal(db, correction)).resolves.toMatchObject({ kind: "created", projection: "pending" });
+    expect(rpc).toHaveBeenCalledWith("record_payment_reversal", expect.objectContaining({
+      p_kind: "correction", p_reason: "Duplicate bank entry", p_actor_id: "owner-a",
+      p_operation_id: correction.operationId,
+    }));
+
+    await expect(recordPaymentReversal(db, { ...correction, operationId: "retry-me" })).rejects.toThrow(/operation ID/i);
+    await expect(recordPaymentReversal(db, { ...correction, reason: " " })).rejects.toThrow(/reason/i);
   });
 });

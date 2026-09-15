@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { updateInvoice, deleteInvoice, duplicateInvoice, addPayment, sendInvoiceEmail, sendInvoiceSms, createProgressInvoice } from "@/lib/actions/invoices";
+import { updateInvoice, deleteInvoice, duplicateInvoice, addPayment, correctOfflinePayment, sendInvoiceEmail, sendInvoiceSms, createProgressInvoice } from "@/lib/actions/invoices";
 import { chargeSavedCardNow } from "@/lib/actions/stripe";
 import { SendDocumentModal } from "@/components/send/send-document-modal";
 import { InvoiceEditor } from "./invoice-editor";
@@ -46,6 +46,13 @@ const STATUS_GRADIENT: Record<string, GradientName> = {
   draft:     "primary",
 };
 
+function remainingCorrectionAmount(payment: Payment, payments: Payment[]): number {
+  const corrected = payments
+    .filter((row) => row.reverses_payment_id === payment.id && row.evidence_status === "committed")
+    .reduce((sum, row) => sum + Number(row.amount), 0);
+  return Math.max(0, Math.round((Number(payment.amount) - corrected) * 100) / 100);
+}
+
 interface InvoiceDetailClientProps {
   invoice: Invoice & { customers?: Customer | null; payments?: Payment[] };
   customers: Customer[];
@@ -56,11 +63,13 @@ interface InvoiceDetailClientProps {
   progressInvoices?: Invoice[];
   /** Set when viewing a child — the invoice this one bills against. */
   parentInvoice?: Invoice | null;
+  allowPaymentCorrections?: boolean;
 }
 
 export function InvoiceDetailClient({
   invoice: initial, customers, products, materials, business,
   progressInvoices = [], parentInvoice = null,
+  allowPaymentCorrections = false,
 }: InvoiceDetailClientProps) {
   const router = useRouter();
   // The scrim has to outlast the refresh: a local `finally { setBusy(false) }`
@@ -78,6 +87,12 @@ export function InvoiceDetailClient({
   const paymentOperationId = useRef<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [charging, setCharging] = useState(false);
+  const [correctionPayment, setCorrectionPayment] = useState<Payment | null>(null);
+  const [correctionAmount, setCorrectionAmount] = useState("");
+  const [correctionLimit, setCorrectionLimit] = useState(0);
+  const [correctionReason, setCorrectionReason] = useState("");
+  const [correcting, setCorrecting] = useState(false);
+  const correctionOperationId = useRef<string | null>(null);
   const [sendOpen, setSendOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [progressOpen, setProgressOpen] = useState(false);
@@ -509,9 +524,24 @@ export function InvoiceDetailClient({
                 (invoice.payments as Payment[]).map((payment) => (
                   <div key={payment.id} className="flex items-center justify-between gap-3 p-3 rounded-lg bg-card border border-border/70">
                     <div>
-                      <p className="text-sm font-semibold tabular-nums">{formatCurrency(payment.amount, business.currency)}</p>
-                      <p className="text-xs text-muted-foreground">{formatDate(payment.date)} · {payment.method}</p>
+                      <p className="text-sm font-semibold tabular-nums">
+                        {payment.evidence_kind === "payment" ? "" : "−"}{formatCurrency(payment.amount, business.currency)}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatDate(payment.date)} · {payment.evidence_kind === "payment" ? payment.method : payment.reversal_reason ?? "Payment correction"}
+                      </p>
                     </div>
+                    {allowPaymentCorrections && payment.evidence_kind === "payment" && payment.evidence_status === "committed"
+                      && !payment.provider && remainingCorrectionAmount(payment, invoice.payments ?? []) > 0 && (
+                      <Button size="sm" variant="ghost" onClick={() => {
+                        const remaining = remainingCorrectionAmount(payment, invoice.payments ?? []);
+                        setCorrectionPayment(payment);
+                        setCorrectionLimit(remaining);
+                        setCorrectionAmount(String(remaining));
+                        setCorrectionReason("");
+                        correctionOperationId.current = crypto.randomUUID();
+                      }}>Correct</Button>
+                    )}
                   </div>
                 ))
               )}
@@ -555,6 +585,59 @@ export function InvoiceDetailClient({
           </div>
         </div>
       </div>
+
+      <Dialog open={!!correctionPayment} onOpenChange={(open) => { if (!open && !correcting) setCorrectionPayment(null); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Correct offline payment</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            This appends an immutable correction. The original payment remains in the audit history.
+          </p>
+          <div className="space-y-4 pt-2">
+            <div className="space-y-1.5">
+              <Label>Correction amount</Label>
+              <Input type="number" min="0.01" step="0.01" max={correctionLimit}
+                value={correctionAmount} onChange={(event) => setCorrectionAmount(event.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Reason</Label>
+              <Input placeholder="Why is this payment being corrected?" value={correctionReason}
+                onChange={(event) => setCorrectionReason(event.target.value)} />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" disabled={correcting} onClick={() => setCorrectionPayment(null)}>Cancel</Button>
+              <Button disabled={correcting} onClick={async () => {
+                if (!correctionPayment) return;
+                const amount = Number(correctionAmount);
+                const reason = correctionReason.trim();
+                if (!Number.isFinite(amount) || amount <= 0 || amount > correctionLimit) {
+                  toast.error("Enter a correction amount no greater than the uncorrected balance"); return;
+                }
+                if (reason.length < 3) { toast.error("Enter a reason for the correction"); return; }
+                if (!(await confirm({
+                  title: "Append this payment correction?",
+                  body: `${formatCurrency(amount, business.currency)} will be deducted from the invoice balance. The original evidence will not be changed.`,
+                  confirmLabel: "Append correction", destructive: true,
+                }))) return;
+                setCorrecting(true);
+                try {
+                  const result = await correctOfflinePayment({
+                    payment_id: correctionPayment.id, amount, reason,
+                    operation_id: correctionOperationId.current ??= crypto.randomUUID(),
+                  });
+                  correctionOperationId.current = null;
+                  setCorrectionPayment(null);
+                  toast.success(result.projection === "projected"
+                    ? "Payment correction recorded"
+                    : "Correction recorded; customer lifecycle update pending");
+                  refresh();
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : "Correction failed");
+                } finally { setCorrecting(false); }
+              }}>{correcting ? <Loader2 className="w-4 h-4 animate-spin" /> : "Append correction"}</Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Payment dialog */}
       <Dialog open={showPayment} onOpenChange={setShowPayment}>

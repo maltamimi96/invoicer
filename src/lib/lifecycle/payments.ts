@@ -36,6 +36,14 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const PROVIDER_OPERATION_NAMESPACE = "6f450957-c66f-4d36-899f-6cf36afbcbd2";
 const REVERSAL_OPERATION_NAMESPACE = "e894636c-a9c1-4e24-a9e4-c0113592bac3";
 
+export function assertOfflinePaymentCorrectable(payment: {
+  provider?: string | null; evidence_kind?: string | null; evidence_status?: string | null;
+} | null | undefined): void {
+  if (!payment || payment.provider || payment.evidence_kind !== "payment" || payment.evidence_status !== "committed") {
+    throw new Error("Only a committed offline payment can be corrected here");
+  }
+}
+
 export async function recordPaymentReversal(
   db: LifecycleDb,
   input: {
@@ -46,6 +54,8 @@ export async function recordPaymentReversal(
 ): Promise<CommittedPaymentResult> {
   if (!Number.isFinite(input.amount) || input.amount <= 0) throw new Error("Reversal amount must be positive");
   if (!input.effectiveAt) throw new Error("An authoritative reversal time is required");
+  if (!input.reason.trim() || input.reason.trim().length < 3) throw new Error("A correction reason is required");
+  if (input.operationId && !UUID_RE.test(input.operationId)) throw new Error("A stable reversal operation ID is required");
   const operationId = input.operationId ?? uuidv5(
     `${input.businessId}:${input.provider ?? "manual"}:${input.providerEventId ?? `${input.originalPaymentId}:${input.kind}:${input.effectiveAt}`}`,
     REVERSAL_OPERATION_NAMESPACE,
@@ -57,7 +67,7 @@ export async function recordPaymentReversal(
     p_amount: input.amount,
     p_effective_at: input.effectiveAt,
     p_operation_id: operationId,
-    p_reason: input.reason,
+    p_reason: input.reason.trim(),
     p_actor_id: input.actorUserId ?? null,
     p_provider: input.provider ?? null,
     p_provider_event_id: input.providerEventId ?? null,
