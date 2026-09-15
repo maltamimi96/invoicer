@@ -17,10 +17,10 @@ VALUES
   ('10000000-0000-0000-0000-000000000005','authenticated','authenticated','life-worker@test.local',now(),now()),
   ('10000000-0000-0000-0000-000000000006','authenticated','authenticated','life-other@test.local',now(),now());
 
-INSERT INTO public.businesses (id,user_id,name,currency)
+INSERT INTO public.businesses (id,user_id,name,currency,stripe_account_id)
 VALUES
-  ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','Lifecycle Test','AUD'),
-  ('20000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000006','Other Tenant','AUD');
+  ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','Lifecycle Test','AUD','acct_lifecycle'),
+  ('20000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000006','Other Tenant','AUD','acct_other_lifecycle');
 
 INSERT INTO public.business_members (business_id,user_id,email,role,status,added_by)
 VALUES
@@ -106,7 +106,7 @@ SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
 SELECT * FROM public.record_provider_payment(
   '20000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000001',
   'stripe','pi_lifecycle','succeeded',10,'AUD',now(),
-  '60000000-0000-0000-0000-000000000001',NULL
+  '60000000-0000-0000-0000-000000000001',NULL,NULL,NULL,NULL,10,0,'acct_lifecycle'
 ) \gset provider_
 SELECT ok((SELECT customer_id=:'first_customer_id' AND lead_id=:'first_lead_id' AND currency='AUD' AND evidence_key='stripe:pi_lifecycle' FROM public.payments WHERE id=:'provider_payment_id'), 'payment snapshots provenance');
 SELECT ok((SELECT count(*)=1 FROM public.customer_lifecycle_projection_outbox WHERE payment_id=:'provider_payment_id'), 'payment queues one projection atomically');
@@ -179,7 +179,8 @@ DO $$ BEGIN
   BEGIN
     PERFORM * FROM public.record_provider_payment(
       '20000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000002',
-      'stripe','pi_spoofed','succeeded',5,'AUD',now(),gen_random_uuid(),'10000000-0000-0000-0000-000000000001');
+      'stripe','pi_spoofed','succeeded',5,'AUD',now(),gen_random_uuid(),'10000000-0000-0000-0000-000000000001',
+      NULL,NULL,NULL,5,0,'acct_lifecycle');
     RAISE EXCEPTION 'owner provider spoof unexpectedly succeeded';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;

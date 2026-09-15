@@ -1,15 +1,15 @@
 \set ON_ERROR_STOP on
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(28);
+SELECT plan(33);
 
 INSERT INTO auth.users(id,aud,role,email,created_at,updated_at) VALUES
 ('11000000-0000-0000-0000-000000000001','authenticated','authenticated','p2-owner@test.local',now(),now()),
 ('11000000-0000-0000-0000-000000000002','authenticated','authenticated','p2-admin@test.local',now(),now()),
 ('11000000-0000-0000-0000-000000000003','authenticated','authenticated','p2-other@test.local',now(),now());
-INSERT INTO public.businesses(id,user_id,name,currency,deposit_percent) VALUES
-('21000000-0000-0000-0000-000000000001','11000000-0000-0000-0000-000000000001','P2 Business','AUD',20),
-('21000000-0000-0000-0000-000000000002','11000000-0000-0000-0000-000000000003','P2 Other','AUD',20);
+INSERT INTO public.businesses(id,user_id,name,currency,deposit_percent,stripe_account_id) VALUES
+('21000000-0000-0000-0000-000000000001','11000000-0000-0000-0000-000000000001','P2 Business','AUD',20,'acct_p2'),
+('21000000-0000-0000-0000-000000000002','11000000-0000-0000-0000-000000000003','P2 Other','AUD',20,'acct_p2_other');
 INSERT INTO public.business_members(business_id,user_id,email,role,status,added_by) VALUES
 ('21000000-0000-0000-0000-000000000001','11000000-0000-0000-0000-000000000002','p2-admin@test.local','admin','active','11000000-0000-0000-0000-000000000001');
 
@@ -47,14 +47,43 @@ SELECT pass('direct service payment insert is denied');
 SELECT * FROM public.record_provider_payment(
  '21000000-0000-0000-0000-000000000001','51000000-0000-0000-0000-000000000001',
  'stripe','pi_late','succeeded',40,'AUD','2026-09-10T10:00:00Z','61000000-0000-0000-0000-000000000001',NULL,
- 'cs_late',1.25,0.25) \gset late_
+ 'cs_late',1.25,0.25,40,0,'acct_p2') \gset late_
 SELECT * FROM public.record_provider_payment(
  '21000000-0000-0000-0000-000000000001','51000000-0000-0000-0000-000000000001',
  'stripe','pi_late','succeeded',40,'AUD','2026-09-10T10:00:00Z','61000000-0000-0000-0000-000000000001',NULL,
- 'cs_late',1.25,0.25) \gset late_retry_
+ 'cs_late',1.25,0.25,40,0,'acct_p2') \gset late_retry_
 SELECT ok(:'late_payment_id'=:'late_retry_payment_id' AND :'late_retry_already_recorded'='t','provider retry returns same payment');
-SELECT ok((SELECT provider_session_id='cs_late' AND provider_fee=1.25 AND provider_platform_fee=0.25 FROM public.payments WHERE id=:'late_payment_id'),'provider metadata is immutable at insert');
+SELECT ok((SELECT provider_session_id='cs_late' AND provider_fee=1.25 AND provider_platform_fee=0.25
+  AND provider_gross_amount=40 AND surcharge_amount=0 AND provider_account_id='acct_p2'
+  FROM public.payments WHERE id=:'late_payment_id'),'provider metadata and credited amount are immutable at insert');
 SELECT ok((SELECT currency='AUD' AND effective_at='2026-09-10T10:00:00Z' FROM public.payments WHERE id=:'late_payment_id'),'provider time and currency are authoritative');
+DO $$ BEGIN
+  BEGIN
+    PERFORM * FROM public.record_provider_payment(
+      '21000000-0000-0000-0000-000000000001','51000000-0000-0000-0000-000000000001',
+      'stripe','pi_late','succeeded',40,'AUD','2026-09-10T10:00:00Z','61000000-0000-0000-0000-000000000001',NULL,
+      'cs_late',1.25,0.25,42,2,'acct_p2');
+    RAISE EXCEPTION 'conflicting provider retry succeeded';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+END $$;
+SELECT pass('provider operation retry compares every immutable credited-amount input');
+DO $$ BEGIN
+  BEGIN
+    PERFORM * FROM public.record_provider_payment(
+      '21000000-0000-0000-0000-000000000001','51000000-0000-0000-0000-000000000001',
+      'stripe','pi_wrong_account','succeeded',10,'AUD','2026-09-10T11:00:00Z','61000000-0000-0000-0000-000000000006',NULL,
+      NULL,NULL,NULL,12,2,'acct_other');
+    RAISE EXCEPTION 'wrong connected account succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN
+    PERFORM * FROM public.record_provider_payment(
+      '21000000-0000-0000-0000-000000000001','51000000-0000-0000-0000-000000000001',
+      'stripe','pi_wrong_gross','succeeded',10,'AUD','2026-09-10T11:00:00Z','61000000-0000-0000-0000-000000000007',NULL,
+      NULL,NULL,NULL,11,2,'acct_p2');
+    RAISE EXCEPTION 'gross mismatch succeeded';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+END $$;
+SELECT pass('provider evidence rejects wrong tenant account and gross/surcharge mismatch');
 
 -- Claim lease, simulate expiry, reclaim and project exactly once.
 SELECT * FROM public.claim_customer_lifecycle_projection('worker-a',5) \gset claim_a_
@@ -74,7 +103,8 @@ SELECT ok((SELECT count(*)=1 FROM public.lifecycle_events WHERE effect_key='lead
 -- A later-arriving, earlier-effective payment deterministically rebases first payment.
 SELECT * FROM public.record_provider_payment(
  '21000000-0000-0000-0000-000000000001','51000000-0000-0000-0000-000000000002',
- 'revolut','ord_early','completed',25,'AUD','2026-09-01T09:00:00Z','61000000-0000-0000-0000-000000000002',NULL
+ 'revolut','ord_early','completed',25,'AUD','2026-09-01T09:00:00Z','61000000-0000-0000-0000-000000000002',NULL,
+ NULL,NULL,NULL,25,0,NULL
 ) \gset early_
 SELECT * FROM public.claim_customer_lifecycle_projection('worker-b',60) \gset claim_early_
 SELECT * FROM public.project_customer_lifecycle_payment(:'claim_early_id','worker-b') \gset projected_early_
@@ -87,6 +117,34 @@ SELECT * FROM public.record_payment_reversal(
  '21000000-0000-0000-0000-000000000001',:'late_payment_id','refund',40,'2026-09-12T10:00:00Z',
  '61000000-0000-0000-0000-000000000003','full refund',NULL,'stripe','re_late'
 ) \gset refund_
+SELECT * FROM public.record_payment_reversal(
+ '21000000-0000-0000-0000-000000000001',:'late_payment_id','refund',40,'2026-09-12T10:00:00Z',
+ '61000000-0000-0000-0000-000000000003','full refund',NULL,'stripe','re_late'
+) \gset refund_retry_
+SELECT ok(:'refund_retry_payment_id'=:'refund_payment_id' AND :'refund_retry_already_recorded'='t',
+  'reversal retry returns the same immutable evidence');
+DO $$ BEGIN
+  BEGIN
+    PERFORM * FROM public.record_payment_reversal(
+      '21000000-0000-0000-0000-000000000001',
+      (SELECT id FROM public.payments WHERE evidence_key='stripe:pi_late'),
+      'refund',40,'2026-09-12T10:00:00Z',
+      '61000000-0000-0000-0000-000000000003','changed reason',NULL,'stripe','re_late');
+    RAISE EXCEPTION 'conflicting reversal retry succeeded';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+END $$;
+SELECT pass('reversal retry compares the complete immutable contract');
+DO $$ BEGIN
+  BEGIN
+    PERFORM * FROM public.record_payment_reversal(
+      '21000000-0000-0000-0000-000000000001',
+      (SELECT id FROM public.payments WHERE evidence_key='stripe:pi_late'),
+      'refund',1,'2026-09-12T11:00:00Z','61000000-0000-0000-0000-000000000008',
+      'over refund',NULL,'stripe','re_over');
+    RAISE EXCEPTION 'over-reversal succeeded';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+END $$;
+SELECT pass('cumulative reversal evidence cannot exceed the original payment');
 SELECT * FROM public.claim_customer_lifecycle_projection('worker-b',60) \gset claim_refund_
 SELECT * FROM public.project_customer_lifecycle_payment(:'claim_refund_id','worker-b') \gset projected_refund_
 SELECT ok((SELECT amount_paid=0 AND status='sent' FROM public.invoices WHERE id='51000000-0000-0000-0000-000000000001'),'refund reduces invoice balance through evidence');
@@ -100,7 +158,8 @@ INSERT INTO public.invoices(id,user_id,business_id,number,status,customer_id,lea
 ('51000000-0000-0000-0000-000000000005','11000000-0000-0000-0000-000000000001','21000000-0000-0000-0000-000000000001','P2-CHILD','sent','31000000-0000-0000-0000-000000000001','41000000-0000-0000-0000-000000000001','51000000-0000-0000-0000-000000000004',current_date+7,30,'AUD');
 SELECT * FROM public.record_provider_payment(
  '21000000-0000-0000-0000-000000000001','51000000-0000-0000-0000-000000000005',
- 'stripe','pi_child','succeeded',30,'AUD','2026-09-13T10:00:00Z','61000000-0000-0000-0000-000000000005',NULL
+ 'stripe','pi_child','succeeded',30,'AUD','2026-09-13T10:00:00Z','61000000-0000-0000-0000-000000000005',NULL,
+ NULL,NULL,NULL,30,0,'acct_p2'
 ) \gset child_
 SELECT * FROM public.claim_customer_lifecycle_projection('worker-b',60) \gset claim_child_
 SELECT * FROM public.project_customer_lifecycle_payment(:'claim_child_id','worker-b') \gset projected_child_
@@ -110,7 +169,8 @@ SELECT ok((SELECT amount_paid=30 AND status='partial' FROM public.invoices
 -- Legacy null provenance promotes account but closes no guessed lead and queues review.
 SELECT * FROM public.record_provider_payment(
  '21000000-0000-0000-0000-000000000001','51000000-0000-0000-0000-000000000003',
- 'stripe','pi_legacy','succeeded',10,'AUD','2026-09-15T10:00:00Z','61000000-0000-0000-0000-000000000004',NULL
+ 'stripe','pi_legacy','succeeded',10,'AUD','2026-09-15T10:00:00Z','61000000-0000-0000-0000-000000000004',NULL,
+ NULL,NULL,NULL,10,0,'acct_p2'
 ) \gset legacy_
 SELECT * FROM public.claim_customer_lifecycle_projection('worker-b',60) \gset claim_legacy_
 SELECT * FROM public.project_customer_lifecycle_payment(:'claim_legacy_id','worker-b') \gset projected_legacy_

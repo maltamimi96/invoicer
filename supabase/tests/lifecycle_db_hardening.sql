@@ -1,16 +1,16 @@
 \set ON_ERROR_STOP on
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(39);
+SELECT plan(42);
 
 INSERT INTO auth.users(id,aud,role,email,created_at,updated_at) VALUES
 ('12000000-0000-0000-0000-000000000001','authenticated','authenticated','hard-owner@test.local',now(),now()),
 ('12000000-0000-0000-0000-000000000002','authenticated','authenticated','hard-editor@test.local',now(),now()),
 ('12000000-0000-0000-0000-000000000003','authenticated','authenticated','hard-viewer@test.local',now(),now()),
 ('12000000-0000-0000-0000-000000000004','authenticated','authenticated','hard-other@test.local',now(),now());
-INSERT INTO public.businesses(id,user_id,name,currency) VALUES
-('22000000-0000-0000-0000-000000000001','12000000-0000-0000-0000-000000000001','Hardening','AUD'),
-('22000000-0000-0000-0000-000000000002','12000000-0000-0000-0000-000000000004','Other','AUD');
+INSERT INTO public.businesses(id,user_id,name,currency,stripe_account_id) VALUES
+('22000000-0000-0000-0000-000000000001','12000000-0000-0000-0000-000000000001','Hardening','AUD','acct_hardening'),
+('22000000-0000-0000-0000-000000000002','12000000-0000-0000-0000-000000000004','Other','AUD','acct_other_hardening');
 INSERT INTO public.business_members(business_id,user_id,email,role,status,added_by) VALUES
 ('22000000-0000-0000-0000-000000000001','12000000-0000-0000-0000-000000000002','hard-editor@test.local','editor','active','12000000-0000-0000-0000-000000000001'),
 ('22000000-0000-0000-0000-000000000001','12000000-0000-0000-0000-000000000003','hard-viewer@test.local','viewer','active','12000000-0000-0000-0000-000000000001');
@@ -100,14 +100,14 @@ INSERT INTO public.invoices(id,business_id,user_id,number,status,customer_id,lea
 ('52000000-0000-0000-0000-000000000002','22000000-0000-0000-0000-000000000001','12000000-0000-0000-0000-000000000001','HARD-B','sent',:'first_customer_id',:'second_lead_id',current_date+7,100,'AUD');
 SELECT * FROM public.record_provider_payment(
  '22000000-0000-0000-0000-000000000001','52000000-0000-0000-0000-000000000001','stripe','z-payment','succeeded',40,'AUD',
- '2026-09-01T10:00:00Z','62000000-0000-0000-0000-000000000001',NULL) \gset pay_z_
+ '2026-09-01T10:00:00Z','62000000-0000-0000-0000-000000000001',NULL,NULL,NULL,NULL,40,0,'acct_hardening') \gset pay_z_
 SELECT ok((SELECT amount_paid=40 AND status='partial' FROM public.invoices WHERE id='52000000-0000-0000-0000-000000000001'),
   'Stage A projects invoice financial truth before record command returns');
 SELECT ok((SELECT count(*)=1 FROM public.customer_lifecycle_projection_outbox WHERE payment_id=:'pay_z_payment_id'),
   'Stage A transaction also contains one lifecycle outbox row');
 SELECT * FROM public.record_provider_payment(
  '22000000-0000-0000-0000-000000000001','52000000-0000-0000-0000-000000000002','stripe','a-payment','succeeded',20,'AUD',
- '2026-09-01T10:00:00Z','62000000-0000-0000-0000-000000000002',NULL) \gset pay_a_
+ '2026-09-01T10:00:00Z','62000000-0000-0000-0000-000000000002',NULL,NULL,NULL,NULL,20,0,'acct_hardening') \gset pay_a_
 SELECT * FROM public.project_customer_lifecycle_payment_now(:'pay_z_outbox_id','hard-sync') \gset projected_z_
 SELECT ok((SELECT first_payment_id=:'pay_a_payment_id' FROM public.customers WHERE id=:'first_customer_id'),
   'equal effective timestamps deterministically choose lexical evidence key from backlog');
@@ -181,6 +181,14 @@ SELECT ok(public.classify_form_purpose('22000000-0000-0000-0000-000000000001','p
 UPDATE public.public_forms SET status='published' WHERE id='82000000-0000-0000-0000-000000000001';
 SELECT ok((SELECT status='published' AND purpose='qualification' FROM public.public_forms WHERE id='82000000-0000-0000-0000-000000000001'),
   'only classified qualification form publishes');
+DO $$ BEGIN
+  BEGIN
+    INSERT INTO public.public_form_submissions(business_id,form_id,answers)
+    VALUES('22000000-0000-0000-0000-000000000001','82000000-0000-0000-0000-000000000002','{}');
+    RAISE EXCEPTION 'unclassified public submission succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+SELECT pass('public submissions require a currently published qualification form');
 SELECT public.issue_public_form_invite('22000000-0000-0000-0000-000000000001','82000000-0000-0000-0000-000000000001',:'first_lead_id',NULL,repeat('a',64),now()+interval '1 day','12000000-0000-0000-0000-000000000001') AS invite_id \gset
 SELECT ok((SELECT token IS NULL AND token_hash=repeat('a',64) FROM public.public_form_invites WHERE id=:'invite_id'),
   'invitation stores only its hash');
@@ -228,6 +236,14 @@ INSERT INTO public.payment_attribution_reviews(
 VALUES('92000000-0000-0000-0000-000000000001','22000000-0000-0000-0000-000000000001',
   :'pay_a_payment_id','52000000-0000-0000-0000-000000000002',:'first_customer_id',ARRAY[:'second_lead_id'::UUID]);
 DO $$ BEGIN
+  BEGIN
+    UPDATE public.payment_attribution_reviews SET status='dismissed',dismissal_reason='bypass'
+    WHERE id='92000000-0000-0000-0000-000000000001';
+    RAISE EXCEPTION 'direct attribution mutation succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+SELECT pass('service-role attribution effects require the resolver command');
+DO $$ BEGIN
   BEGIN PERFORM public.resolve_payment_attribution_review(
     '22000000-0000-0000-0000-000000000001','92000000-0000-0000-0000-000000000001',
     (SELECT id FROM public.leads WHERE opportunity_operation_key='72000000-0000-0000-0000-000000000004'),
@@ -246,6 +262,21 @@ DO $$ BEGIN
     RAISE EXCEPTION 'lead onboarding succeeded'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 SELECT pass('customer onboarding rejects an unpaid Lead subject');
+
+INSERT INTO public.onboarding_requests(id,business_id,form_id,customer_id,status)
+VALUES('93000000-0000-0000-0000-000000000001','22000000-0000-0000-0000-000000000001',
+  '83000000-0000-0000-0000-000000000001',:'first_customer_id','pending');
+UPDATE public.onboarding_forms SET status='archived' WHERE id='83000000-0000-0000-0000-000000000001';
+DO $$ BEGIN
+  BEGIN
+    INSERT INTO public.onboarding_responses(business_id,request_id,form_id,customer_id,answers)
+    VALUES('22000000-0000-0000-0000-000000000001','93000000-0000-0000-0000-000000000001',
+      '83000000-0000-0000-0000-000000000001',
+      (SELECT customer_id FROM public.onboarding_requests WHERE id='93000000-0000-0000-0000-000000000001'),'{}');
+    RAISE EXCEPTION 'response to ineligible request succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+SELECT pass('onboarding response revalidates paid-Customer and active-form eligibility at write time');
 
 RESET ROLE;
 SELECT set_config('app.form_invite_command','on',true);
