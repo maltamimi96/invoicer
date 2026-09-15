@@ -1,7 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(45);
+SELECT plan(47);
 
 INSERT INTO auth.users(id,aud,role,email,created_at,updated_at) VALUES
 ('12000000-0000-0000-0000-000000000001','authenticated','authenticated','hard-owner@test.local',now(),now()),
@@ -286,9 +286,23 @@ DO $$ BEGIN
 END $$;
 SELECT pass('lost or disqualified opportunity cannot resolve payment attribution');
 
+DO $$ BEGIN
+  BEGIN
+    INSERT INTO public.onboarding_forms(id,business_id,name,status,purpose,schema)
+    VALUES('83000000-0000-0000-0000-000000000002','22000000-0000-0000-0000-000000000001',
+      'Implicit classification','draft','customer_onboarding','[{"id":"secret","type":"secure"}]');
+    RAISE EXCEPTION 'secure field implicitly classified form';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+SELECT pass('secure fields cannot bypass owner/admin form classification');
+
 INSERT INTO public.onboarding_forms(id,business_id,name,status,schema)
 VALUES('83000000-0000-0000-0000-000000000001','22000000-0000-0000-0000-000000000001',
-  'Paid onboarding','active','[{"id":"secret","type":"secure"}]');
+  'Paid onboarding','draft','[{"id":"secret","type":"secure"}]');
+SELECT ok(public.classify_form_purpose('22000000-0000-0000-0000-000000000001','onboarding',
+  '83000000-0000-0000-0000-000000000001','customer_onboarding','12000000-0000-0000-0000-000000000001'),
+  'owner classifies paid onboarding form through the approved command');
+UPDATE public.onboarding_forms SET status='active' WHERE id='83000000-0000-0000-0000-000000000001';
 DO $$ BEGIN
   BEGIN INSERT INTO public.onboarding_requests(business_id,form_id,lead_id,status)
     VALUES('22000000-0000-0000-0000-000000000001','83000000-0000-0000-0000-000000000001',

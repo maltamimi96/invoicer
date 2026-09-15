@@ -60,13 +60,17 @@ SELECT * FROM public.promote_prospect_to_lead(
 SELECT ok(:'retry_lead_id' = :'first_lead_id', 'promotion retry returns the same lead');
 SELECT ok(:'retry_conversion_event_id' = :'first_conversion_event_id', 'promotion retry returns the same event');
 
--- Secure form fields force customer_onboarding; everything else starts closed.
+-- Every form starts closed; secure fields cannot silently grant onboarding classification.
 INSERT INTO public.public_forms (business_id,name,slug,status,schema)
 VALUES ('20000000-0000-0000-0000-000000000001','Qualification','life-qualification','draft','[]');
-INSERT INTO public.onboarding_forms (business_id,name,status,purpose,schema)
-VALUES ('20000000-0000-0000-0000-000000000001','Credentials','draft','qualification','[{"id":"pw","type":"secure"}]');
+INSERT INTO public.onboarding_forms (business_id,name,status,schema)
+VALUES ('20000000-0000-0000-0000-000000000001','Credentials','draft','[{"id":"pw","type":"secure"}]');
 SELECT ok((SELECT purpose='unclassified' FROM public.public_forms WHERE slug='life-qualification'), 'form default is fail-closed');
-SELECT ok((SELECT purpose='customer_onboarding' FROM public.onboarding_forms WHERE name='Credentials'), 'secure form is forced to onboarding');
+SELECT ok((SELECT purpose='unclassified' FROM public.onboarding_forms WHERE name='Credentials'), 'secure form remains fail-closed until owner classification');
+SELECT public.classify_form_purpose(
+  '20000000-0000-0000-0000-000000000001','onboarding',
+  (SELECT id FROM public.onboarding_forms WHERE name='Credentials'),
+  'customer_onboarding','10000000-0000-0000-0000-000000000001');
 SELECT public.classify_form_purpose(
   '20000000-0000-0000-0000-000000000001','public',
   (SELECT id FROM public.public_forms WHERE slug='life-qualification'),
