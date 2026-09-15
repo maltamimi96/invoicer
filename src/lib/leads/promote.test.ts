@@ -188,57 +188,18 @@ describe("ensureContactForLead", () => {
 });
 
 describe("markContactAsClient", () => {
-  it("promotes a lead-stage contact when money arrives", async () => {
+  it("fails closed instead of projecting customer state without exact payment provenance", async () => {
     const state = {
       leads: {},
       customers: { C1: { id: "C1", business_id: BIZ, lifecycle_stage: "lead" } },
     };
     const { sb } = makeSb(state);
-    expect(await markContactAsClient(sb, BIZ, "C1")).toBe(true);
-    expect(state.customers.C1.lifecycle_stage).toBe("client");
-  });
-
-  it("never demotes an existing client", async () => {
-    // The update is filtered on lifecycle_stage='lead', so a client paying a
-    // second invoice is a no-op rather than a rewrite.
-    const state = {
-      leads: {},
-      customers: { C1: { id: "C1", business_id: BIZ, lifecycle_stage: "client" } },
-    };
-    const { sb } = makeSb(state);
-    expect(await markContactAsClient(sb, BIZ, "C1")).toBe(false);
-    expect(state.customers.C1.lifecycle_stage).toBe("client");
-  });
-
-  it("tolerates a missing customer id rather than throwing into a payment", async () => {
-    const { sb } = makeSb({ leads: {}, customers: {} });
-    expect(await markContactAsClient(sb, BIZ, null)).toBe(false);
-    expect(await markContactAsClient(sb, BIZ, undefined)).toBe(false);
+    await expect(markContactAsClient(sb, BIZ, "C1")).rejects.toThrow(/payment projector/i);
+    expect(state.customers.C1.lifecycle_stage).toBe("lead");
   });
 });
 
 describe("account preparation does not forge payment lifecycle", () => {
-  it("legacy account projection does not guess which linked lead became won", async () => {
-    const state = {
-      leads: { L1: { id: "L1", business_id: BIZ, customer_id: "C1", status: "quoted" } },
-      customers: { C1: { id: "C1", business_id: BIZ, lifecycle_stage: "lead" } },
-    };
-    const { sb } = makeSb(state);
-    await markContactAsClient(sb, BIZ, "C1");
-    expect(state.customers.C1.lifecycle_stage).toBe("client");
-    expect(state.leads.L1.status).toBe("quoted");
-  });
-
-  it("does not reopen a lead someone marked lost", async () => {
-    const state = {
-      leads: { L1: { id: "L1", business_id: BIZ, customer_id: "C1", status: "lost" } },
-      customers: { C1: { id: "C1", business_id: BIZ, lifecycle_stage: "lead" } },
-    };
-    const { sb } = makeSb(state);
-    await markContactAsClient(sb, BIZ, "C1");
-    expect(state.leads.L1.status).toBe("lost");
-  });
-
   it("does not move a new lead merely because an account shell is prepared", async () => {
     const state = {
       leads: { L1: { id: "L1", business_id: BIZ, name: "Acme", email: "a@b.c", customer_id: null, status: "new" } },

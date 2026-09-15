@@ -12,12 +12,20 @@ import { customerAllowsCard } from "@/lib/payment-methods";
 import type { LineItem } from "@/types/database";
 
 export const dynamic = "force-dynamic";
+export const metadata = { referrer: "no-referrer" as const };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const tbl = (sb: any, name: string) => sb.from(name);
 
-export default async function PortalQuotePage({ params }: { params: Promise<{ token: string; id: string }> }) {
+export default async function PortalQuotePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ token: string; id: string }>;
+  searchParams: Promise<{ acceptance?: string }>;
+}) {
   const { token, id } = await params;
+  const { acceptance: acceptanceToken } = await searchParams;
   const sb = createAdminClient();
 
   const { data: link } = await tbl(sb, "customer_portal_tokens")
@@ -174,7 +182,7 @@ export default async function PortalQuotePage({ params }: { params: Promise<{ to
         )}
 
         {/* Action */}
-        {isAcceptable ? (
+        {isAcceptable && acceptanceToken ? (
           <Card className="p-6 border-emerald-500/30 bg-emerald-500/5 text-center space-y-3">
             <p className="text-sm">Happy with this quote? Accept and we&apos;ll get started.</p>
             <div className="flex flex-col items-center gap-3">
@@ -182,10 +190,11 @@ export default async function PortalQuotePage({ params }: { params: Promise<{ to
                 <AcceptAndDepositButton
                   token={token}
                   quoteId={quote.id}
+                  acceptanceToken={acceptanceToken}
                   label={`Accept & pay ${depositPct}% deposit (${formatCurrency(depositAmount, currency)})`}
                 />
               )}
-              <AcceptQuoteButton token={token} quoteId={quote.id} />
+              <AcceptQuoteButton token={token} quoteId={quote.id} acceptanceToken={acceptanceToken} />
               {canPayDeposit && (
                 <p className="text-xs text-muted-foreground">
                   Pay a deposit now by card, or accept and arrange payment separately.
@@ -197,6 +206,10 @@ export default async function PortalQuotePage({ params }: { params: Promise<{ to
           <Card className="p-6 border-emerald-500/30 bg-emerald-500/5 text-center">
             <p className="font-medium text-emerald-600 dark:text-emerald-400">✓ Quote accepted</p>
             <p className="text-xs text-muted-foreground mt-1">Thanks — we&apos;ll be in touch shortly.</p>
+          </Card>
+        ) : isAcceptable ? (
+          <Card className="p-6 text-center">
+            <p className="text-sm">Open the secure link from the quote email or SMS to accept online.</p>
           </Card>
         ) : null}
 

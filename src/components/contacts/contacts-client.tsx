@@ -1,11 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   Plus, Mail, Phone, Search, MoreHorizontal,
-  Trash2, TrendingUp,
+  Trash2,
 } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,12 +24,11 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import {
-  createContact, updateContact, archiveContact, promoteContactToCustomer,
-} from "@/lib/actions/contacts";
+import { createContact, updateContact, archiveContact } from "@/lib/actions/contacts";
 import type { Contact, LifecycleStage } from "@/types/database";
 
 const STAGES: LifecycleStage[] = ["lead", "contact", "customer"];
+const EDITABLE_STAGES: LifecycleStage[] = ["lead", "contact"];
 
 const STAGE_DOT: Record<LifecycleStage, string> = {
   lead:     "bg-blue-500",
@@ -67,7 +65,6 @@ function initials(name: string) {
 }
 
 export function ContactsClient({ contacts: initial }: { contacts: Contact[] }) {
-  const router = useRouter();
   const [contacts, setContacts] = useState(initial);
   const [search, setSearch] = useState("");
   const [stageFilter, setStageFilter] = useState<LifecycleStage | "all">("all");
@@ -76,7 +73,6 @@ export function ContactsClient({ contacts: initial }: { contacts: Contact[] }) {
   const [form, setForm] = useState<Form>(EMPTY);
   const [saving, setSaving] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [promoting, setPromoting] = useState<string | null>(null);
 
   const filtered = contacts.filter((c) => {
     if (stageFilter !== "all" && c.lifecycle_stage !== stageFilter) return false;
@@ -129,20 +125,6 @@ export function ContactsClient({ contacts: initial }: { contacts: Contact[] }) {
       toast.success("Contact archived");
     } catch { toast.error("Failed to archive"); }
     setDeleteId(null);
-  };
-
-  const handlePromote = async (id: string) => {
-    setPromoting(id);
-    try {
-      const { contact, customerId } = await promoteContactToCustomer(id);
-      setContacts((prev) => prev.map((c) => (c.id === id ? contact : c)));
-      toast.success("Promoted to customer");
-      router.push(`/customers/${customerId}`);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Promotion failed");
-    } finally {
-      setPromoting(null);
-    }
   };
 
   const startEdit = (c: Contact) => {
@@ -254,16 +236,6 @@ export function ContactsClient({ contacts: initial }: { contacts: Contact[] }) {
 
               {/* Actions */}
               <div className="flex items-center gap-1 opacity-60 group-hover:opacity-100 transition-opacity">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => handlePromote(c.id)}
-                  disabled={!!c.customer_id || promoting === c.id}
-                  className="h-8 text-xs"
-                >
-                  <TrendingUp className="h-3.5 w-3.5 mr-1.5" />
-                  {c.customer_id ? "Customer" : "Promote"}
-                </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="icon" aria-label={`Actions for ${c.name}`}
@@ -318,10 +290,14 @@ export function ContactsClient({ contacts: initial }: { contacts: Contact[] }) {
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs uppercase tracking-wide text-muted-foreground">Stage</Label>
-              <Select value={form.lifecycle_stage} onValueChange={(v) => setForm((f) => ({ ...f, lifecycle_stage: v as LifecycleStage }))}>
+              <Select
+                value={form.lifecycle_stage}
+                disabled={editing?.lifecycle_stage === "customer"}
+                onValueChange={(v) => setForm((f) => ({ ...f, lifecycle_stage: v as LifecycleStage }))}
+              >
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {STAGES.map((s) => (
+                  {(editing?.lifecycle_stage === "customer" ? ["customer"] : EDITABLE_STAGES).map((s) => (
                     <SelectItem key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</SelectItem>
                   ))}
                 </SelectContent>

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { acceptAttributedQuote } from "./quotes";
+import { acceptAttributedQuote, consumeQuoteAcceptanceCapability } from "./quotes";
 
 function rpcResult(data: unknown, error: unknown = null) {
   const single = vi.fn().mockResolvedValue({ data, error });
@@ -9,6 +9,28 @@ function rpcResult(data: unknown, error: unknown = null) {
 }
 
 describe("quote acceptance lifecycle contract", () => {
+  it("hashes the single-purpose capability before atomic consumption", async () => {
+    const { db, rpc } = rpcResult({
+      quote_id: "quote-a",
+      lead_id: "lead-a",
+      invoice_id: "invoice-a",
+      deposit_invoice_id: "deposit-a",
+    });
+
+    await expect(consumeQuoteAcceptanceCapability(db, {
+      token: "raw-secret-that-must-never-be-stored",
+      quoteId: "quote-a",
+      createDeposit: true,
+    })).resolves.toMatchObject({ quoteId: "quote-a", leadId: "lead-a", depositInvoiceId: "deposit-a" });
+    expect(rpc).toHaveBeenCalledWith("consume_quote_acceptance_capability", {
+      p_token_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      p_quote_id: "quote-a",
+      p_create_deposit: true,
+      p_deposit_percent: null,
+    });
+    expect(JSON.stringify(rpc.mock.calls)).not.toContain("raw-secret-that-must-never-be-stored");
+  });
+
   it("accepts through a business/account-scoped command and returns only its attributed lead", async () => {
     const { db, rpc } = rpcResult({
       quote_id: "quote-a",

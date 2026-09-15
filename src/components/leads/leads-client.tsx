@@ -194,7 +194,7 @@ export function LeadsClient({ leads: initial, tagPresets: initialPresets = [] }:
       } else {
         const { work_order_id, customer_id } = await convertLeadToWorkOrder(id);
         setLeads((prev) => prev.map((l) =>
-          l.id === id ? { ...l, customer_id, status: "won" } : l
+          l.id === id ? { ...l, customer_id } : l
         ));
         toast.success("Work order created");
         router.push(`/work-orders/${work_order_id}`);

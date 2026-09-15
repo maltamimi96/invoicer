@@ -2,7 +2,7 @@
 
 import { useConfirm } from "@/components/ui/confirm";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTrackedRefresh } from "@/components/layout/use-mutation";
@@ -75,6 +75,7 @@ export function InvoiceDetailClient({
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split("T")[0]);
   const [paymentMethod, setPaymentMethod] = useState("bank_transfer");
   const [paymentRef, setPaymentRef] = useState("");
+  const paymentOperationId = useRef<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [charging, setCharging] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
@@ -141,16 +142,23 @@ export function InvoiceDetailClient({
   };
 
   const handleAddPayment = async () => {
+    if (!paymentRef.trim()) {
+      toast.error("Add a bank, receipt, or transaction reference");
+      return;
+    }
     setSaving(true);
     const wasPaid = invoice.status === "paid";
     try {
       const paid = parseFloat(paymentAmount);
+      paymentOperationId.current ??= crypto.randomUUID();
       await addPayment(invoice.id, {
         amount: paid,
         date: paymentDate,
         method: paymentMethod,
         reference: paymentRef || undefined,
+        operation_id: paymentOperationId.current,
       });
+      paymentOperationId.current = null;
       toast.success("Payment recorded");
       setShowPayment(false);
       // If this payment closes the invoice, celebrate.
@@ -200,7 +208,7 @@ export function InvoiceDetailClient({
                 onClick={() => setShowPayment(true)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-card text-sm font-medium cursor-pointer"
               >
-                <CheckCircle className="w-4 h-4" /> Mark paid
+                <CheckCircle className="w-4 h-4" /> Record payment
               </AnimatedPress>
             )}
             {!isChild && invoice.status !== "cancelled" && remaining > 0 && (
@@ -253,7 +261,6 @@ export function InvoiceDetailClient({
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onClick={() => handleStatusChange("draft")}>Reset to draft</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => handleStatusChange("sent")}>Mark as sent</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => handleStatusChange("paid")}>Mark as paid</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => handleStatusChange("cancelled")}>Mark as cancelled</DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={handleDuplicate} className="gap-2"><Copy className="w-3.5 h-3.5" />Duplicate</DropdownMenuItem>

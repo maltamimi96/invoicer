@@ -1,10 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { assertOk } from "@/lib/db";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveBizId } from "@/lib/active-business";
-import { markContactAsClient } from "@/lib/leads/promote";
+import { recordCommittedPayment } from "@/lib/lifecycle/payments";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { sendEmail, buildBusinessFrom } from "@/lib/email";
 import { invoiceEmailHtml, invoiceEmailSubject } from "@/lib/emails/invoice";
@@ -85,20 +84,15 @@ export async function createInvoice(payload: Omit<Invoice, "id" | "created_at" |
 }
 
 export async function updateInvoice(id: string, payload: Partial<Invoice>): Promise<Invoice> {
+  if (payload.status === "paid" || payload.amount_paid !== undefined) {
+    throw new Error("Paid status and collected balance are derived from immutable payment evidence");
+  }
   const supabase = await createClient();
   const user = await getUser();
 
   const businessId = await getActiveBizId(supabase, user.id);
 
-  // Marking an invoice "paid" via the status dropdown should also settle the
-  // balance — otherwise amount_paid stays behind and (for deposit children)
-  // the parent-reconcile trigger has nothing to roll up. Only auto-fill when
-  // the caller didn't pass an explicit amount_paid.
   const patch: Partial<Invoice> = { ...payload };
-  if (payload.status === "paid" && payload.amount_paid == null) {
-    const { data: cur } = await tbl(supabase, "invoices").select("total").eq("id", id).eq("business_id", businessId).single();
-    if (cur) patch.amount_paid = cur.total;
-  }
 
   const { data, error } = await tbl(supabase, "invoices")
     .update(patch)
@@ -338,7 +332,9 @@ export async function createProgressInvoice(input: {
   return data as Invoice;
 }
 
-export async function addPayment(invoiceId: string, payment: { amount: number; date: string; method?: string; reference?: string; notes?: string }): Promise<void> {
+export async function addPayment(invoiceId: string, payment: {
+  amount: number; date: string; method?: string; reference?: string; notes?: string; operation_id: string;
+}): Promise<void> {
   const supabase = await createClient();
   const user = await getUser();
 
@@ -353,7 +349,7 @@ export async function addPayment(invoiceId: string, payment: { amount: number; d
   }
 
   const { data: invoice } = await tbl(supabase, "invoices")
-    .select("total, amount_paid, customer_id")
+    .select("id")
     .eq("id", invoiceId)
     .single();
   if (!invoice) throw new Error("Invoice not found");
@@ -363,109 +359,27 @@ export async function addPayment(invoiceId: string, payment: { amount: number; d
   // below then read the payments table (unchanged), wrote the SAME amount_paid
   // back, and the UI said "Payment recorded". The user believed money had been
   // recorded against an invoice that had nothing written to it.
-  assertOk(
-    await tbl(supabase, "payments").insert({
-      ...payment, amount, invoice_id: invoiceId, user_id: user.id, business_id: businessId,
-    }),
-    "record the payment",
-  );
-
-  // A manually recorded payment is money arriving too: if this contact was
-  // still a lead, they have now bought something and are a client.
-  await markContactAsClient(supabase, businessId, invoice.customer_id);
-
-  // Recompute this invoice's amount_paid from truth (payments table + any
-  // children's collections if it's a parent of a progress-billed job). This
-  // handles direct-payment-on-parent-with-children correctly without
-  // double-counting prior rollups stored in amount_paid.
-  const { data: directPayments } = await tbl(supabase, "payments")
-    .select("amount")
-    .eq("invoice_id", invoiceId)
-    .eq("business_id", businessId);
-  const directSum = ((directPayments ?? []) as { amount: unknown }[])
-    .reduce((s, r) => s + Number(r.amount ?? 0), 0);
-  const { data: childCollections } = await tbl(supabase, "invoices")
-    .select("amount_paid")
-    .eq("parent_invoice_id", invoiceId)
-    .eq("business_id", businessId);
-  const childSum = ((childCollections ?? []) as { amount_paid: unknown }[])
-    .reduce((s, r) => s + Number(r.amount_paid ?? 0), 0);
-  const newAmountPaid = directSum + childSum;
-  const newStatus = newAmountPaid >= invoice.total - 0.01 ? "paid" : "partial";
-
-  // Also unchecked before: a failed rollup left the payment row written but
-  // amount_paid stale, so the invoice under-reported what had been collected.
-  assertOk(
-    await tbl(supabase, "invoices")
-      .update({ amount_paid: newAmountPaid, status: newStatus })
-      .eq("id", invoiceId),
-    "update the invoice balance",
-  );
-
-  // If this invoice is a child of a progress-billed parent, roll the new
-  // payment up so the parent reflects everything collected toward the job.
-  // The parent's amount_paid is recomputed as: sum of direct payments against
-  // the parent + sum of amount_paid across all child invoices. Idempotent —
-  // safe to call repeatedly, no double-counting.
-  const { data: childRow } = await tbl(supabase, "invoices")
-    .select("parent_invoice_id")
-    .eq("id", invoiceId)
-    .maybeSingle();
-  const parentId = childRow?.parent_invoice_id as string | null;
-  if (parentId) {
-    const [{ data: siblings }, { data: parentDirectPayments }, { data: parentRow }] = await Promise.all([
-      tbl(supabase, "invoices")
-        .select("amount_paid")
-        .eq("parent_invoice_id", parentId)
-        .eq("business_id", businessId),
-      tbl(supabase, "payments")
-        .select("amount")
-        .eq("invoice_id", parentId)
-        .eq("business_id", businessId),
-      tbl(supabase, "invoices")
-        .select("total, status")
-        .eq("id", parentId)
-        .eq("business_id", businessId)
-        .maybeSingle(),
-    ]);
-    if (parentRow) {
-      const collectedFromChildren = ((siblings ?? []) as { amount_paid: unknown }[])
-        .reduce((s, r) => s + Number(r.amount_paid ?? 0), 0);
-      const parentDirect = ((parentDirectPayments ?? []) as { amount: unknown }[])
-        .reduce((s, r) => s + Number(r.amount ?? 0), 0);
-      const totalCollected = parentDirect + collectedFromChildren;
-      const parentTotal    = Number(parentRow.total ?? 0);
-      const fullyCovered   = totalCollected >= parentTotal - 0.01;
-
-      // Decide the parent's new status. Don't fight cancelled or draft.
-      const currentStatus = parentRow.status as string;
-      let nextStatus = currentStatus;
-      if (currentStatus !== "cancelled" && currentStatus !== "draft") {
-        if (fullyCovered)               nextStatus = "paid";
-        else if (totalCollected > 0.01) nextStatus = "partial";
-      }
-
-      assertOk(
-        await tbl(supabase, "invoices")
-          .update({ amount_paid: totalCollected, status: nextStatus })
-          .eq("id", parentId),
-        "roll the payment up to the parent invoice",
-      );
-
-      if (nextStatus === "paid" && currentStatus !== "paid") {
-        dispatchWebhook(businessId, "invoice.paid", { id: parentId, total: parentTotal, via_progress: true });
-      }
-      revalidatePath(`/invoices/${parentId}`);
-    }
-  }
+  const recorded = await recordCommittedPayment(supabase, {
+    businessId,
+    invoiceId,
+    userId: user.id,
+    amount,
+    date: payment.date,
+    method: payment.method ?? "",
+    reference: payment.reference ?? null,
+    notes: payment.notes ?? null,
+    operationId: payment.operation_id,
+  });
 
   revalidatePath(`/invoices/${invoiceId}`);
   revalidatePath("/invoices");
   revalidatePath("/dashboard");
-  dispatchWebhook(businessId, "payment.received", { invoice_id: invoiceId, amount: payment.amount, new_status: newStatus });
-  if (newStatus === "paid") {
-    dispatchWebhook(businessId, "invoice.paid", { id: invoiceId, total: invoice.total });
-  }
+  dispatchWebhook(businessId, "payment.received", {
+    invoice_id: invoiceId,
+    payment_id: recorded.paymentId,
+    amount: payment.amount,
+    projection: recorded.projection,
+  });
 }
 
 export async function getPayments(invoiceId: string): Promise<Payment[]> {

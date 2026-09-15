@@ -51,6 +51,9 @@ export async function getContact(id: string): Promise<Contact | null> {
 }
 
 export async function createContact(payload: ContactPayload): Promise<Contact> {
+  if (payload.lifecycle_stage === "customer") {
+    throw new Error("Customer status is derived from successful payment evidence");
+  }
   const { supabase, businessId } = await ctx();
   const { data, error } = await tbl(supabase, "contacts")
     .insert({
@@ -72,8 +75,21 @@ export async function createContact(payload: ContactPayload): Promise<Contact> {
 
 export async function updateContact(id: string, payload: Partial<ContactPayload>): Promise<Contact> {
   const { supabase, businessId } = await ctx();
+  const patch = { ...payload };
+  if (patch.lifecycle_stage === "customer") {
+    const { data: current, error: currentError } = await tbl(supabase, "contacts")
+      .select("lifecycle_stage")
+      .eq("id", id)
+      .eq("business_id", businessId)
+      .maybeSingle();
+    if (currentError) throw currentError;
+    if (current?.lifecycle_stage !== "customer") {
+      throw new Error("Customer status is derived from successful payment evidence");
+    }
+    delete patch.lifecycle_stage;
+  }
   const { data, error } = await tbl(supabase, "contacts")
-    .update(payload)
+    .update(patch)
     .eq("id", id)
     .eq("business_id", businessId)
     .select()
@@ -134,45 +150,6 @@ export async function addLeadAsContact(leadId: string): Promise<Contact> {
 
 /** Promote a contact to a customer. Creates customer row, links it back. Idempotent. */
 export async function promoteContactToCustomer(contactId: string): Promise<{ contact: Contact; customerId: string }> {
-  const { supabase, user, businessId } = await ctx();
-
-  const { data: contact, error: cErr } = await tbl(supabase, "contacts")
-    .select("*")
-    .eq("id", contactId)
-    .eq("business_id", businessId)
-    .single();
-  if (cErr) throw cErr;
-  if (!contact) throw new Error("Contact not found");
-
-  if (contact.customer_id) {
-    return { contact: contact as Contact, customerId: contact.customer_id as string };
-  }
-
-  const { data: customer, error: custErr } = await tbl(supabase, "customers")
-    .insert({
-      business_id: businessId,
-      user_id: user.id,
-      name: contact.name,
-      email: contact.email,
-      phone: contact.phone,
-      company: contact.company,
-      notes: contact.notes,
-      account_type: "individual",
-    })
-    .select("id")
-    .single();
-  if (custErr) throw custErr;
-
-  const { data: updated, error: upErr } = await tbl(supabase, "contacts")
-    .update({ customer_id: customer.id, lifecycle_stage: "customer" })
-    .eq("id", contactId)
-    .eq("business_id", businessId)
-    .select()
-    .single();
-  if (upErr) throw upErr;
-
-  revalidatePath("/contacts");
-  revalidatePath(`/contacts/${contactId}`);
-  revalidatePath("/customers");
-  return { contact: updated as Contact, customerId: customer.id };
+  void contactId;
+  throw new Error("A contact becomes a customer only after a successful payment is recorded");
 }

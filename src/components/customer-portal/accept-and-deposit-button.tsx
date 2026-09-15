@@ -7,10 +7,12 @@ import { CreditCard, Loader2 } from "@/components/ui/icons";
 export function AcceptAndDepositButton({
   token,
   quoteId,
+  acceptanceToken,
   label,
 }: {
   token: string;
   quoteId: string;
+  acceptanceToken: string;
   /** e.g. "Accept & pay 50% deposit (£385)" */
   label: string;
 }) {
@@ -20,7 +22,11 @@ export function AcceptAndDepositButton({
   const go = () => {
     setError(null);
     start(async () => {
-      const res = await fetch(`/api/portal/${token}/quote/${quoteId}/accept-with-deposit`, { method: "POST" });
+      const res = await fetch(`/api/portal/${token}/quote/${quoteId}/accept-with-deposit`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ acceptanceToken }),
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.redirect) {
         setError(data?.error || "Couldn't start payment");

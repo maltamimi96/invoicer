@@ -47,7 +47,7 @@ import { registerOutreachTools } from "./tools/outreach-tools";
 import { registerAssistantTools } from "./tools/assistant-tools";
 import { ilikeAcross } from "@/lib/pg-filter";
 import { ensureAccountForLead } from "@/lib/lifecycle/accounts";
-import { acceptAttributedQuote } from "@/lib/lifecycle/quotes";
+import { acceptAttributedQuote, issueQuoteAcceptanceCapability } from "@/lib/lifecycle/quotes";
 import { setLeadStage } from "@/lib/lifecycle/stages";
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -287,7 +287,10 @@ export function registerTools(register: ToolFn): void {
       let acceptUrl: string | null = null, pdfUrl: string | null = null;
       if (customer?.id) {
         const token = await getOrMintPortalToken(ctx, customer.id);
-        acceptUrl = `${appBase()}/portal/${token}/quote/${quote.id}`;
+        const acceptance = await issueQuoteAcceptanceCapability(ctx.sb, {
+          businessId: ctx.businessId, quoteId: quote.id, actorUserId: ctx.userId,
+        });
+        acceptUrl = `${appBase()}/portal/${token}/quote/${quote.id}?acceptance=${encodeURIComponent(acceptance)}`;
         pdfUrl = `${appBase()}/api/pdf/quote/${quote.id}?token=${token}`;
       }
       const { data: quoteTplRow } = await t(ctx, "email_templates").select("*").eq("business_id", ctx.businessId).eq("template_type", "quote").maybeSingle();
@@ -391,15 +394,12 @@ export function registerTools(register: ToolFn): void {
       return text({ sent: true, to: recipients });
     });
 
-  tool("mark_invoice_paid", "Mark an invoice as fully paid.",
+  tool("mark_invoice_paid", "Deprecated: paid status is derived from immutable payment evidence.",
     { invoice_id: UUID },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "invoices:write");
-      const { data: inv } = await t(ctx, "invoices").select("total").eq("id", args.invoice_id).eq("business_id", ctx.businessId).maybeSingle();
-      if (!inv) return errorText("Invoice not found");
-      const { error } = await t(ctx, "invoices").update({ status: "paid", amount_paid: inv.total }).eq("id", args.invoice_id).eq("business_id", ctx.businessId);
-      if (error) throw error;
-      return text({ updated: true });
+      void args;
+      return errorText("Mark paid is disabled. Record immutable payment evidence with add_invoice_payment.");
     });
 
   // ===== LEADS =====
@@ -1000,45 +1000,24 @@ export function registerTools(register: ToolFn): void {
       return text({ updated: true, invoice: data });
     });
 
-  tool("set_invoice_status", "Set an invoice's status. Marking 'paid' also settles amount_paid, and (for deposit children) the parent invoice reconciles automatically.",
+  tool("set_invoice_status", "Set a non-paid invoice status. Paid status is derived from immutable payment evidence.",
     { invoice_id: UUID, status: z.enum(["draft", "sent", "partial", "paid", "overdue", "cancelled"]) },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "invoices:write");
+      if (args.status === "paid") return errorText("Paid status requires immutable payment evidence. Use add_invoice_payment.");
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const patch: any = { status: args.status };
-      if (args.status === "paid") {
-        const { data: cur } = await t(ctx, "invoices").select("total").eq("id", args.invoice_id).eq("business_id", ctx.businessId).maybeSingle();
-        if (cur) patch.amount_paid = cur.total;  // DB trigger rolls this up to any parent
-      }
       const { error } = await t(ctx, "invoices").update(patch).eq("id", args.invoice_id).eq("business_id", ctx.businessId);
       if (error) throw error;
       return text({ updated: true });
     });
 
-  tool("add_invoice_payment", "Record a payment against an invoice. Recomputes amount_paid + status (partial/paid).",
-    { invoice_id: UUID, amount: z.number().positive(), date: z.string().optional(), method: z.string().optional(), reference: z.string().optional(), notes: z.string().optional() },
+  tool("add_invoice_payment", "Record a payment against an invoice (temporarily unavailable until the atomic payment command is installed).",
+    { invoice_id: UUID, amount: z.number().positive(), operation_id: UUID, date: z.string().optional(), method: z.string().min(1), reference: z.string().optional(), notes: z.string().optional() },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "invoices:write");
-      const { data: invoice } = await t(ctx, "invoices").select("total").eq("id", args.invoice_id).eq("business_id", ctx.businessId).maybeSingle();
-      if (!invoice) return errorText("Invoice not found");
-      const { error: payErr } = await t(ctx, "payments").insert({
-        invoice_id: args.invoice_id, business_id: ctx.businessId, user_id: ctx.userId,
-        amount: args.amount, date: args.date ?? new Date().toISOString().split("T")[0],
-        method: args.method ?? null, reference: args.reference ?? null, notes: args.notes ?? null,
-      });
-      if (payErr) throw payErr;
-      // Recompute from truth: direct payments + any child-invoice collections.
-      const num = (v: unknown) => Number(v ?? 0) || 0;
-      const { data: direct } = await t(ctx, "payments").select("amount").eq("invoice_id", args.invoice_id).eq("business_id", ctx.businessId);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const directSum = (direct ?? []).reduce((s: number, r: any) => s + num(r.amount), 0);
-      const { data: children } = await t(ctx, "invoices").select("amount_paid").eq("parent_invoice_id", args.invoice_id).eq("business_id", ctx.businessId);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const childSum = (children ?? []).reduce((s: number, r: any) => s + num(r.amount_paid), 0);
-      const amountPaid = directSum + childSum;
-      const status = amountPaid >= num(invoice.total) - 0.01 ? "paid" : "partial";
-      await t(ctx, "invoices").update({ amount_paid: amountPaid, status }).eq("id", args.invoice_id);
-      return text({ recorded: true, amount_paid: amountPaid, status });
+      void args;
+      return errorText("Manual API-key payments are paused until the owner/admin atomic payment command is available.");
     });
 
   tool("delete_invoice", "Delete an invoice.",

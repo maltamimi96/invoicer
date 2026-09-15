@@ -137,7 +137,10 @@ export function InvoiceEditor({ customers, products, materials, business, invoic
       };
 
       if (invoice) {
-        const updated = await updateInvoice(invoice.id, payload);
+        // Collected balance and paid status are projections of payment
+        // evidence, not editable invoice fields. Preserve them by omission.
+        const { amount_paid: _amountPaid, status: _status, ...editablePayload } = payload;
+        const updated = await updateInvoice(invoice.id, editablePayload);
         return updated;
       } else {
         return await createInvoice(payload);

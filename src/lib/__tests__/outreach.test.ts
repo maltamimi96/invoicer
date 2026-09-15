@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mergeFields, withinSendWindow } from "@/lib/outreach/engine";
+import { mergeFields, runOutreachForBusiness, withinSendWindow } from "@/lib/outreach/engine";
 import { renderOutreachEmail, PREVIEW_PROSPECT, resolveOutreachDesign } from "@/lib/outreach/render";
 import { SEED_SEQUENCES, SEEDS_BY_VERTICAL, unfilledPlaceholders } from "@/lib/outreach/seed-sequences";
 
@@ -63,6 +63,32 @@ describe("withinSendWindow", () => {
 
   it("defaults to Mon-Fri 08:00-17:00 when unset", () => {
     expect(withinSendWindow({ timezone: "Australia/Sydney" }, monMidday)).toBe(true);
+  });
+});
+
+describe("outreach dispatch safety", () => {
+  it("claims atomically and exits without selecting a recipient when no claim is available", async () => {
+    const from = (table: string) => {
+      if (table === "outreach_settings") return {
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { enabled: true, daily_send_cap: 10 }, error: null }) }) }),
+      };
+      if (table === "outreach_messages") return {
+        select: () => ({ eq: () => ({ gte: async () => ({ count: 0 }) }) }),
+      };
+      if (table === "businesses") return {
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name: "Acme" } }) }) }),
+      };
+      if (table === "prospect_suppressions") return {
+        select: () => ({ eq: async () => ({ data: [] }) }),
+      };
+      throw new Error(`unexpected table ${table}`);
+    };
+    const rpc = () => ({
+      limit: () => ({ maybeSingle: async () => ({ data: null, error: null }) }),
+    });
+
+    await expect(runOutreachForBusiness({ from, rpc }, "business-1", { ignoreWindow: true }))
+      .resolves.toMatchObject({ sent: 0, failed: 0 });
   });
 });
 

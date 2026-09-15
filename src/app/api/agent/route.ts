@@ -870,8 +870,9 @@ const TOOLS: Anthropic.Tool[] = [
         date: { type: "string", description: "YYYY-MM-DD, defaults to today" },
         method: { type: "string", description: "e.g. Bank transfer, Cash, Card" },
         reference: { type: "string" },
+        operation_id: { type: "string", description: "Stable UUID for this payment action; reuse it for retries" },
       },
-      required: ["invoice_id", "amount"],
+      required: ["invoice_id", "amount", "operation_id", "method", "reference"],
     },
   },
 
@@ -1761,6 +1762,7 @@ async function executeTool(
         date: input.date ?? new Date().toISOString().split("T")[0],
         method: input.method ?? null,
         reference: input.reference ?? null,
+        operation_id: input.operation_id,
       });
       return { message: `Payment of $${input.amount} recorded` };
     }

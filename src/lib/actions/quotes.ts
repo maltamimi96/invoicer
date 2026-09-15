@@ -9,7 +9,7 @@ import { appUrl } from "@/lib/app-url";
 import { quoteEmailHtml, quoteEmailSubject } from "@/lib/emails/quote";
 import { getResolvedEmailTemplate } from "@/lib/emails/templates";
 import { randomBytes } from "node:crypto";
-import { acceptAttributedQuote } from "@/lib/lifecycle/quotes";
+import { acceptAttributedQuote, issueQuoteAcceptanceCapability } from "@/lib/lifecycle/quotes";
 import { setLeadStage } from "@/lib/lifecycle/stages";
 import type { Customer, Quote, QuoteWithCustomer, Invoice, LineItem } from "@/types/database";
 
@@ -279,7 +279,10 @@ export async function sendQuoteEmail(id: string, opts?: { recipients?: string[];
     }
     const base = appUrl();
     if (base && token) {
-      acceptUrl = `${base}/portal/${token}/quote/${quoteData.id}`;
+      const acceptance = await issueQuoteAcceptanceCapability(supabase, {
+        businessId, quoteId: quoteData.id, actorUserId: user.id,
+      });
+      acceptUrl = `${base}/portal/${token}/quote/${quoteData.id}?acceptance=${encodeURIComponent(acceptance)}`;
       pdfUrl    = `${base}/api/pdf/quote/${quoteData.id}?token=${token}`;
     }
   }
@@ -337,7 +340,12 @@ export async function sendQuoteSms(id: string, opts: { to: string; body?: string
       });
     }
     const base = appUrl();
-    if (base && token) acceptUrl = `${base}/portal/${token}/quote/${quoteData.id}`;
+    if (base && token) {
+      const acceptance = await issueQuoteAcceptanceCapability(supabase, {
+        businessId, quoteId: quoteData.id, actorUserId: user.id,
+      });
+      acceptUrl = `${base}/portal/${token}/quote/${quoteData.id}?acceptance=${encodeURIComponent(acceptance)}`;
+    }
   }
 
   const { data: business } = await tbl(supabase, "businesses").select("name").eq("id", businessId).single();

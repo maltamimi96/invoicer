@@ -1,4 +1,4 @@
-import { markContactAsClient } from "@/lib/leads/promote";
+import { recordCommittedPayment } from "@/lib/lifecycle/payments";
 /**
  * Shared Stripe payment recording — used by both the webhook (hosted Checkout)
  * and the off-session autopay charge engine, so a payment is recorded exactly
@@ -25,6 +25,8 @@ interface RecordOpts {
   connectedAcct?: string | null;
   /** Portal token for the receipt's "view invoice" link, if available. */
   portalToken?: string | null;
+  /** Authoritative provider completion time when the caller already has it. */
+  effectiveAt?: string | null;
 }
 
 /** Pull the Stripe processing fee + platform application fee for a PaymentIntent. */
@@ -33,9 +35,10 @@ async function lookupFees(
   piId: string,
   connectedAcct: string | null | undefined,
   fallbackCurrency: string,
-): Promise<{ stripeFee: number; applicationFee: number }> {
+): Promise<{ stripeFee: number; applicationFee: number; effectiveAt: string | null }> {
   let stripeFee = 0;
   let applicationFee = 0;
+  let effectiveAt: string | null = null;
   try {
     const pi = await stripe.paymentIntents.retrieve(
       piId,
@@ -46,6 +49,7 @@ async function lookupFees(
       ? (pi.latest_charge as Stripe.Charge)
       : null;
     if (charge) {
+      effectiveAt = new Date(charge.created * 1000).toISOString();
       if (charge.application_fee_amount != null) {
         applicationFee = fromStripeAmount(charge.application_fee_amount, (charge.currency || fallbackCurrency).toUpperCase());
       }
@@ -64,7 +68,7 @@ async function lookupFees(
   } catch (err) {
     console.warn("[stripe] couldn't read fees", err);
   }
-  return { stripeFee, applicationFee };
+  return { stripeFee, applicationFee, effectiveAt };
 }
 
 /**
@@ -111,35 +115,28 @@ export async function recordStripePayment(
     return false;
   }
 
-  const { stripeFee, applicationFee } = await lookupFees(stripe, piId, opts.connectedAcct, opts.currency);
+  const fees = await lookupFees(stripe, piId, opts.connectedAcct, opts.currency);
+  const effectiveAt = fees.effectiveAt ?? opts.effectiveAt ?? new Date().toISOString();
 
-  const { error: insErr } = await sb.from("payments").insert({
-    invoice_id: invoiceId,
-    business_id: businessId,
-    user_id: invoice.user_id,
+  const recorded = await recordCommittedPayment(sb, {
+    invoiceId,
+    businessId,
+    userId: invoice.user_id,
     amount: opts.amount,
     date: new Date().toISOString().slice(0, 10),
     method: "Stripe (card)",
     reference: piId,
     notes: null,
     provider: "stripe",
-    provider_payment_id: piId,
-    provider_session_id: opts.sessionId ?? null,
-    provider_fee: stripeFee || null,
-    provider_platform_fee: applicationFee || null,
+    providerPaymentId: piId,
+    providerSessionId: opts.sessionId ?? null,
+    providerFee: fees.stripeFee || null,
+    providerPlatformFee: fees.applicationFee || null,
+    currency: opts.currency,
+    effectiveAt,
   });
-  // A concurrent insert (webhook + inline race) trips the unique index — treat
-  // the conflict as "already recorded" and stop.
-  if (insErr) {
-    if (insErr.code === "23505") return false;
-    throw insErr;
-  }
+  if (recorded.kind === "reused") return false;
 
-  await recomputeInvoice(sb, businessId, invoiceId, invoice.total);
-  if (invoice.parent_invoice_id) await recomputeParent(sb, businessId, invoice.parent_invoice_id);
-  // Money arrived: if this contact was still a lead, they are a client now.
-  // Best-effort inside promote() — a labelling failure must not fail a payment.
-  await markContactAsClient(sb, businessId, invoice.customer_id);
   await revalidateInvoiceViews(invoiceId);
 
   try {
@@ -194,39 +191,4 @@ async function sendPaymentReceipt(sb: any, opts: { businessId: string; invoiceId
     replyTo: business?.email || undefined,
     tags: { business_id: opts.businessId, doc_type: "payment_receipt", doc_id: invoice.id },
   });
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function recomputeInvoice(sb: any, businessId: string, invoiceId: string, invoiceTotal: number) {
-  const [{ data: directs }, { data: childCollections }] = await Promise.all([
-    sb.from("payments").select("amount").eq("invoice_id", invoiceId).eq("business_id", businessId),
-    sb.from("invoices").select("amount_paid").eq("parent_invoice_id", invoiceId).eq("business_id", businessId),
-  ]);
-  const direct = (directs ?? []).reduce((s: number, r: { amount: unknown }) => s + Number(r.amount ?? 0), 0);
-  const childSum = (childCollections ?? []).reduce((s: number, r: { amount_paid: unknown }) => s + Number(r.amount_paid ?? 0), 0);
-  const total = Number(invoiceTotal);
-  const newPaid = direct + childSum;
-  const newStatus = newPaid >= total - 0.01 ? "paid" : "partial";
-  await sb.from("invoices").update({ amount_paid: newPaid, status: newStatus }).eq("id", invoiceId);
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function recomputeParent(sb: any, businessId: string, parentId: string) {
-  const [{ data: siblings }, { data: parentDirects }, { data: parentRow }] = await Promise.all([
-    sb.from("invoices").select("amount_paid").eq("parent_invoice_id", parentId).eq("business_id", businessId),
-    sb.from("payments").select("amount").eq("invoice_id", parentId).eq("business_id", businessId),
-    sb.from("invoices").select("total, status").eq("id", parentId).eq("business_id", businessId).maybeSingle(),
-  ]);
-  if (!parentRow) return;
-  const collectedChildren = (siblings ?? []).reduce((s: number, r: { amount_paid: unknown }) => s + Number(r.amount_paid ?? 0), 0);
-  const direct = (parentDirects ?? []).reduce((s: number, r: { amount: unknown }) => s + Number(r.amount ?? 0), 0);
-  const totalCollected = direct + collectedChildren;
-  const parentTotal = Number(parentRow.total ?? 0);
-  const fullyCovered = totalCollected >= parentTotal - 0.01;
-  let nextStatus = parentRow.status as string;
-  if (nextStatus !== "cancelled" && nextStatus !== "draft") {
-    if (fullyCovered)               nextStatus = "paid";
-    else if (totalCollected > 0.01) nextStatus = "partial";
-  }
-  await sb.from("invoices").update({ amount_paid: totalCollected, status: nextStatus }).eq("id", parentId);
 }

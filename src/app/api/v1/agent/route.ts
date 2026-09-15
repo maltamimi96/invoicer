@@ -269,8 +269,9 @@ const TOOLS: Anthropic.Tool[] = [
         date: { type: "string", description: "YYYY-MM-DD, defaults to today" },
         method: { type: "string", description: "e.g. Bank transfer, Cash, Card" },
         reference: { type: "string" },
+        operation_id: { type: "string", description: "Stable UUID for this payment action; reuse for retries" },
       },
-      required: ["invoice_id", "amount"],
+      required: ["invoice_id", "amount", "method", "reference", "operation_id"],
     },
   },
   {
@@ -708,28 +709,7 @@ async function executeTool(name: string, input: Record<string, any>, ctx: BizCon
     }
 
     case "record_payment": {
-      const { data: invoice } = await tbl("invoices")
-        .select("total, amount_paid")
-        .eq("id", input.invoice_id)
-        .eq("business_id", ctx.businessId)
-        .single();
-      if (!invoice) throw new Error("Invoice not found");
-
-      await tbl("payments").insert({
-        invoice_id: input.invoice_id,
-        amount: input.amount,
-        date: input.date ?? new Date().toISOString().split("T")[0],
-        method: input.method ?? null,
-        reference: input.reference ?? null,
-        business_id: ctx.businessId,
-        user_id: ctx.userId,
-      });
-
-      const newPaid = (invoice.amount_paid ?? 0) + input.amount;
-      const newStatus = newPaid >= invoice.total ? "paid" : "partial";
-      await tbl("invoices").update({ amount_paid: newPaid, status: newStatus }).eq("id", input.invoice_id);
-
-      return { message: `Payment of $${input.amount} recorded. Invoice is now ${newStatus}.` };
+      throw new Error("Manual API-key payments are paused until the owner/admin atomic payment command is available");
     }
 
     // ── Reports ───────────────────────────────────────────────────────────────

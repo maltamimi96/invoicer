@@ -75,7 +75,7 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: "mark_invoice_paid",
-    description: "Mark an invoice as fully paid. Use after the user confirms.",
+    description: "Deprecated: paid status is derived from immutable payment evidence.",
     input_schema: { type: "object" as const, properties: { invoice_id: { type: "string" } }, required: ["invoice_id"] },
   },
   {
@@ -240,11 +240,7 @@ async function runTool(name: string, input: Record<string, unknown>, ctx: ToolCo
   }
 
   if (name === "mark_invoice_paid") {
-    const id = String(input.invoice_id);
-    const { data: inv } = await supa.from("invoices").select("total").eq("id", id).eq("business_id", businessId).single();
-    const total = num((inv as { total: unknown } | null)?.total);
-    const { error } = await supa.from("invoices").update({ amount_paid: total, status: "paid" }).eq("id", id);
-    return error ? { error: error.message } : { ok: true, total };
+    return { error: "Mark paid is disabled. Record immutable payment evidence in the invoice payment flow." };
   }
 
   if (name === "mark_quote_status") {

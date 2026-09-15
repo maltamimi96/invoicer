@@ -35,19 +35,8 @@ export async function markContactAsClient(
   businessId: string,
   customerId: string | null | undefined,
 ): Promise<boolean> {
-  if (!customerId) return false;
-  try {
-    const { data } = await db.from("customers")
-      .update({ lifecycle_stage: "client" })
-      .eq("id", customerId)
-      .eq("business_id", businessId)
-      .eq("lifecycle_stage", "lead")
-      .select("id");
-    return Array.isArray(data) && data.length > 0;
-  } catch (error) {
-    console.error("[lifecycle] legacy payment projection failed", error instanceof Error ? error.message : error);
-    return false;
-  }
+  void db; void businessId; void customerId;
+  throw new Error("Direct customer promotion is disabled; use the payment projector");
 }
 
 /** The earliest lead linked to this account, for provenance display only. */

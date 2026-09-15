@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Search, FileText, MoreHorizontal, Copy, Trash2, Eye, Download, CheckCircle, Send, XCircle, DollarSign, AlertTriangle, Clock } from "@/components/ui/icons";
+import { Plus, Search, FileText, MoreHorizontal, Copy, Trash2, Eye, Download, Send, XCircle, DollarSign, AlertTriangle, Clock } from "@/components/ui/icons";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -235,9 +235,6 @@ export function InvoicesClient({ invoices: initial, currency = "GBP" }: Invoices
                       <DropdownMenuLabel className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground py-1">Mark as</DropdownMenuLabel>
                       <DropdownMenuItem onClick={() => handleStatusChange(invoice.id, "sent")} className="gap-2" disabled={invoice.status === "sent"}>
                         <Send className="w-3.5 h-3.5" />Sent
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => handleStatusChange(invoice.id, "paid")} className="gap-2" disabled={invoice.status === "paid"}>
-                        <CheckCircle className="w-3.5 h-3.5" />Paid
                       </DropdownMenuItem>
                       <DropdownMenuItem onClick={() => handleStatusChange(invoice.id, "overdue")} className="gap-2" disabled={invoice.status === "overdue"}>
                         <FileText className="w-3.5 h-3.5" />Overdue

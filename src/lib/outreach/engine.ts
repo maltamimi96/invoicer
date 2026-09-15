@@ -72,18 +72,6 @@ export async function runOutreachForBusiness(
   const budget = Math.min(cap, opts.limit ?? cap);
   if (budget <= 0) return out;
 
-  // Due enrollments, oldest first, only from running campaigns.
-  const { data: due } = await sb.from("outreach_enrollments")
-    .select("*, outreach_campaigns!inner(id,status,daily_cap,design), prospects!inner(id,name,email,company,title,website,status)")
-    .eq("business_id", businessId)
-    .eq("status", "active")
-    .eq("outreach_campaigns.status", "running")
-    .lte("next_send_at", new Date().toISOString())
-    .order("next_send_at", { ascending: true })
-    .limit(budget);
-
-  if (!due?.length) return out;
-
   const [{ data: business }, { data: supp }] = await Promise.all([
     sb.from("businesses").select("name,email,logo_url").eq("id", businessId).maybeSingle(),
     sb.from("prospect_suppressions").select("email").eq("business_id", businessId),
@@ -96,14 +84,30 @@ export async function runOutreachForBusiness(
   });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  for (const enr of due as any[]) {
+  const workerId = `outreach:${randomBytes(12).toString("hex")}`;
+  for (let claimed = 0; claimed < budget; claimed++) {
+    const { data: claim, error: claimError } = await sb.rpc("claim_next_outreach_dispatch", {
+      p_business_id: businessId,
+      p_worker_id: workerId,
+      p_lease_seconds: 60,
+    }).limit(1).maybeSingle();
+    if (claimError) throw new Error(claimError.message);
+    if (!claim?.enrollment_id) break;
+
+    const { data: enr, error: enrollmentError } = await sb.from("outreach_enrollments")
+      .select("*, outreach_campaigns!inner(id,status,daily_cap,design), prospects!inner(id,name,email,company,title,website,status)")
+      .eq("id", claim.enrollment_id)
+      .eq("business_id", businessId)
+      .maybeSingle();
+    if (enrollmentError || !enr) throw new Error(enrollmentError?.message ?? "Claimed outreach enrollment is missing");
     const p = enr.prospects;
     const email = p?.email ? String(p.email).toLowerCase() : null;
 
     if (!email || suppressed.has(email)) {
       await sb.from("outreach_enrollments").update({
         status: "unsubscribed", next_send_at: null, stop_reason: !email ? "no email" : "suppressed",
-      }).eq("id", enr.id);
+        claim_token: null, lease_expires_at: null,
+      }).eq("id", enr.id).eq("claim_token", claim.claim_token);
       out.skipped++;
       continue;
     }
@@ -116,7 +120,8 @@ export async function runOutreachForBusiness(
     if (!step) {
       await sb.from("outreach_enrollments").update({
         status: "completed", next_send_at: null, completed_at: new Date().toISOString(),
-      }).eq("id", enr.id);
+        claim_token: null, lease_expires_at: null,
+      }).eq("id", enr.id).eq("claim_token", claim.claim_token);
       out.completed++;
       continue;
     }
@@ -143,56 +148,85 @@ export async function runOutreachForBusiness(
       prospect: p,
     });
 
-    // Record the message first so a webhook that beats us still has a row.
-    const { data: msg } = await sb.from("outreach_messages").insert({
-      business_id: businessId, enrollment_id: enr.id, campaign_id: enr.campaign_id,
-      prospect_id: p.id, step_id: step.id, step_order: step.step_order,
-      recipient: p.email, subject, body_preview: step.body.slice(0, 200),
-    }).select("id").single();
+    // Resolve the next due date before crossing the irreversible dispatch
+    // boundary, then atomically re-check promotion and persist the operation.
+    const { data: following } = await sb.from("outreach_sequence_steps")
+      .select("delay_days").eq("sequence_id", enr.sequence_id)
+      .eq("step_order", nextOrder + 1).maybeSingle();
+    const nextSendAt = following
+      ? new Date(Date.now() + (following.delay_days ?? 0) * 86400000).toISOString()
+      : null;
+    const operationKey = `outreach:${enr.id}:step:${nextOrder}`;
+    const { data: begun, error: beginError } = await sb.rpc("begin_outreach_dispatch", {
+      p_business_id: businessId,
+      p_enrollment_id: enr.id,
+      p_claim_token: claim.claim_token,
+      p_operation_key: operationKey,
+      p_subject: subject,
+      p_body_preview: step.body.slice(0, 200),
+    }).single();
+
+    if (beginError || !begun?.message_id) {
+      // Promotion owns the row and clears its claim. Any other pre-send error
+      // releases this claim for a later safe retry.
+      if (!/no longer sendable/i.test(beginError?.message ?? "")) {
+        await sb.from("outreach_enrollments").update({
+          status: "active", claim_token: null, lease_expires_at: null,
+          next_send_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+        }).eq("id", enr.id).eq("claim_token", claim.claim_token);
+      }
+      out.skipped++;
+      out.detail.push({ prospect: p.email, step: nextOrder, status: "not_sent" });
+      continue;
+    }
+
+    if (begun.dispatch_state === "already_started") {
+      await sb.rpc("fail_outreach_dispatch", {
+        p_business_id: businessId, p_message_id: begun.message_id,
+        p_claim_token: claim.claim_token,
+        p_error: "Prior provider dispatch outcome requires reconciliation",
+        p_uncertain: true,
+      });
+      out.failed++;
+      out.detail.push({ prospect: p.email, step: nextOrder, status: "uncertain" });
+      continue;
+    }
 
     try {
       const res = await sendEmail({
-        to: p.email, subject, html, from,
+        to: begun.recipient, subject, html, from,
         replyTo: settings.reply_to || business?.email || undefined,
-        tags: { business_id: businessId, doc_type: "outreach", doc_id: msg?.id },
+        tags: { business_id: businessId, doc_type: "outreach", doc_id: begun.message_id },
       });
-      const resendId = res?.id ?? null;
-      if (resendId && msg?.id) {
-        await sb.from("outreach_messages").update({ resend_id: resendId }).eq("id", msg.id);
-      }
+      if (!res?.id) throw new Error("Provider accepted the dispatch without a receipt id");
+      const { error: finalizeError } = await sb.rpc("finalize_outreach_dispatch", {
+        p_business_id: businessId, p_message_id: begun.message_id,
+        p_claim_token: claim.claim_token, p_provider_id: res.id,
+        p_next_send_at: nextSendAt,
+      });
+      if (finalizeError) throw new Error(finalizeError.message);
+      if (!following) out.completed++;
 
-      // Advance the enrollment to the next step's due date.
-      const { data: following } = await sb.from("outreach_sequence_steps")
-        .select("delay_days").eq("sequence_id", enr.sequence_id)
-        .eq("step_order", nextOrder + 1).maybeSingle();
-
-      const patch: Record<string, unknown> = { current_step: nextOrder };
-      if (following) {
-        patch.next_send_at = new Date(Date.now() + (following.delay_days ?? 0) * 86400000).toISOString();
-      } else {
-        patch.status = "completed"; patch.next_send_at = null; patch.completed_at = new Date().toISOString();
-        out.completed++;
-      }
-      await sb.from("outreach_enrollments").update(patch).eq("id", enr.id);
-
-      // Mirror into the prospect record + activity log.
       await sb.from("prospect_activities").insert({
         business_id: businessId, prospect_id: p.id, type: "email", summary: subject,
       });
       const pPatch: Record<string, unknown> = { last_contacted_at: new Date().toISOString() };
       if (p.status === "new") pPatch.status = "contacted";
-      await sb.from("prospects").update(pPatch).eq("id", p.id);
+      await sb.from("prospects").update(pPatch).eq("id", p.id)
+        .is("lead_id", null).neq("status", "converted");
 
       out.sent++;
       out.detail.push({ prospect: p.email, step: nextOrder, status: "sent" });
     } catch (e) {
-      if (msg?.id) {
-        await sb.from("outreach_messages").update({
-          status: "failed", error: e instanceof Error ? e.message : "send failed",
-        }).eq("id", msg.id);
-      }
+      const message = e instanceof Error ? e.message : "provider dispatch outcome is uncertain";
+      // Once begin commits, an exception can occur after the provider accepted
+      // the request. Stop and reconcile; never retry the same operation.
+      await sb.rpc("fail_outreach_dispatch", {
+        p_business_id: businessId, p_message_id: begun.message_id,
+        p_claim_token: claim.claim_token, p_error: message, p_uncertain: true,
+      });
       out.failed++;
-      out.detail.push({ prospect: p.email, step: nextOrder, status: "failed" });
+      out.detail.push({ prospect: p.email, step: nextOrder, status: "uncertain" });
     }
 
     if (settings.seconds_between_sends > 0) await sleep(settings.seconds_between_sends * 1000);

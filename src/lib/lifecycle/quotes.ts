@@ -1,9 +1,51 @@
 import type { LifecycleDb } from "./accounts";
+import { createHash, randomBytes } from "node:crypto";
 
 export interface AcceptQuoteResult {
   quoteId: string;
   leadId: string | null;
   alreadyAccepted: boolean;
+}
+
+export async function issueQuoteAcceptanceCapability(
+  db: LifecycleDb,
+  input: { businessId: string; quoteId: string; actorUserId: string; expiresAt?: string },
+): Promise<string> {
+  const token = randomBytes(32).toString("base64url");
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const expiresAt = input.expiresAt ?? new Date(Date.now() + 14 * 86_400_000).toISOString();
+  const { data, error } = await db.rpc("create_quote_acceptance_capability", {
+    p_business_id: input.businessId,
+    p_quote_id: input.quoteId,
+    p_token_hash: tokenHash,
+    p_expires_at: expiresAt,
+    p_actor_id: input.actorUserId,
+  });
+  if (error || !data) throw new Error(error?.message ?? "Could not issue quote acceptance capability");
+  return token;
+}
+
+export async function consumeQuoteAcceptanceCapability(
+  db: LifecycleDb,
+  input: { token: string; quoteId: string; createDeposit: boolean; depositPercent?: number | null },
+): Promise<{ quoteId: string; leadId: string; invoiceId: string | null; depositInvoiceId: string | null }> {
+  if (!input.token.trim()) throw new Error("Quote acceptance capability is required");
+  const tokenHash = createHash("sha256").update(input.token).digest("hex");
+  const { data, error } = await db.rpc("consume_quote_acceptance_capability", {
+    p_token_hash: tokenHash,
+    p_quote_id: input.quoteId,
+    p_create_deposit: input.createDeposit,
+    p_deposit_percent: input.depositPercent ?? null,
+  }).single();
+  if (error || !data?.quote_id || !data?.lead_id) {
+    throw new Error(error?.message ?? "Quote acceptance capability is invalid or expired");
+  }
+  return {
+    quoteId: data.quote_id,
+    leadId: data.lead_id,
+    invoiceId: data.invoice_id ?? null,
+    depositInvoiceId: data.deposit_invoice_id ?? null,
+  };
 }
 /** Accept a token-attributed quote and advance only its originating lead. */
 export async function acceptAttributedQuote(

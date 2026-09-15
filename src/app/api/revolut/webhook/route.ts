@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
     if (!map) return NextResponse.json({ ok: true }); // unknown order — not ours
 
     const { data: biz } = await t("businesses")
-      .select("revolut_secret_enc, revolut_webhook_secret_enc, revolut_mode").eq("id", map.business_id).maybeSingle();
+      .select("revolut_secret_enc, revolut_webhook_secret_enc, revolut_mode, currency").eq("id", map.business_id).maybeSingle();
     if (!biz?.revolut_secret_enc) return NextResponse.json({ ok: true });
 
     // Verify signature when a webhook secret is configured. If it's set and the
@@ -50,6 +50,10 @@ export async function POST(req: NextRequest) {
     const mode = (biz.revolut_mode as RevolutMode) ?? "sandbox";
     const order = await retrieveRevolutOrder(secret, mode, orderId);
     if (!revolutOrderIsPaid(order.state)) return NextResponse.json({ ok: true }); // not paid (yet)
+    const providerTime = order.updated_at ?? order.created_at;
+    const effectiveAt = typeof providerTime === "number"
+      ? new Date(providerTime < 1_000_000_000_000 ? providerTime * 1000 : providerTime).toISOString()
+      : providerTime ? new Date(providerTime).toISOString() : new Date().toISOString();
 
     await recordRevolutPayment(sb, {
       businessId: map.business_id,
@@ -57,6 +61,8 @@ export async function POST(req: NextRequest) {
       orderId,
       amount: Number(map.amount),
       portalToken: map.portal_token ?? null,
+      currency: String(order.currency ?? biz.currency ?? "AUD").toUpperCase(),
+      effectiveAt,
     });
 
     return NextResponse.json({ ok: true });

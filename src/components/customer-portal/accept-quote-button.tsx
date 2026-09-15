@@ -6,7 +6,7 @@ import { useTrackedRefresh } from "@/components/layout/use-mutation";
 import { Button } from "@/components/ui/button";
 import { Check, Loader2 } from "@/components/ui/icons";
 
-export function AcceptQuoteButton({ token, quoteId }: { token: string; quoteId: string }) {
+export function AcceptQuoteButton({ token, quoteId, acceptanceToken }: { token: string; quoteId: string; acceptanceToken: string }) {
   const router = useRouter();
   // The scrim has to outlast the refresh: a local `finally { setBusy(false) }`
   // fires when refresh() is CALLED, not when the server output arrives.
@@ -19,7 +19,11 @@ export function AcceptQuoteButton({ token, quoteId }: { token: string; quoteId: 
     setError(null);
     start(async () => {
       try {
-        const res = await fetch(`/api/portal/${token}/quote/${quoteId}/accept`, { method: "POST" });
+        const res = await fetch(`/api/portal/${token}/quote/${quoteId}/accept`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ acceptanceToken }),
+        });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
           // Was a native alert(): an OS dialog with the page's hostname on it,
