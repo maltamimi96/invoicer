@@ -5,16 +5,77 @@
 ALTER TABLE public.payments
   ADD COLUMN IF NOT EXISTS provider_gross_amount NUMERIC(12,2),
   ADD COLUMN IF NOT EXISTS surcharge_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS provider_account_id TEXT;
+  ADD COLUMN IF NOT EXISTS provider_account_id TEXT,
+  ADD COLUMN IF NOT EXISTS provider_evidence_review_required BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS provider_evidence_legacy BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Revolut historically recorded the provider order total directly as `amount`
+-- and never supported a surcharge, so its gross is safely derivable. Stripe's
+-- historical rows do not retain the captured gross, surcharge, or connected
+-- account. Preserve those rows as immutable evidence and quarantine their
+-- unknown provider tuple instead of manufacturing values from current settings.
+INSERT INTO public.lifecycle_review_queue(business_id,review_type,effect_key,details)
+SELECT p.business_id,'legacy_provider_evidence_review','legacy-provider-payment:'||p.id,
+  jsonb_build_object(
+    'payment_id',p.id,'invoice_id',p.invoice_id,'provider',p.provider,
+    'provider_payment_id',p.provider_payment_id,'credited_amount',p.amount,
+    'reason','historical provider gross, surcharge, or account attribution is unavailable')
+FROM public.payments p
+WHERE p.evidence_kind='payment'
+  AND (p.provider IS NOT NULL OR p.provider_payment_id IS NOT NULL)
+  AND NOT (lower(btrim(COALESCE(p.provider,'')))='revolut' AND p.amount>0)
+  AND p.provider_gross_amount IS NULL
+ON CONFLICT(business_id,effect_key) DO NOTHING;
+
+-- The append-only trigger protects application evidence. This bounded migration
+-- rewrite only fills newly-added provenance columns and is transactionally
+-- restored before the constraint is installed.
+ALTER TABLE public.payments DISABLE TRIGGER payments_append_only;
+UPDATE public.payments p SET
+  provider_gross_amount=p.amount,
+  surcharge_amount=0,
+  provider_account_id=NULL,
+  provider_evidence_review_required=FALSE,
+  provider_evidence_legacy=TRUE
+WHERE p.evidence_kind='payment'
+  AND lower(btrim(COALESCE(p.provider,'')))='revolut'
+  AND p.amount>0
+  AND p.provider_gross_amount IS NULL;
+UPDATE public.payments p SET
+  provider_gross_amount=NULL,
+  surcharge_amount=0,
+  provider_account_id=NULL,
+  provider_evidence_review_required=TRUE,
+  provider_evidence_legacy=TRUE
+WHERE p.evidence_kind='payment'
+  AND (p.provider IS NOT NULL OR p.provider_payment_id IS NOT NULL)
+  AND NOT (lower(btrim(COALESCE(p.provider,'')))='revolut' AND p.amount>0)
+  AND p.provider_gross_amount IS NULL;
+ALTER TABLE public.payments ENABLE TRIGGER payments_append_only;
+
+ALTER TABLE public.payments DROP CONSTRAINT IF EXISTS payments_provider_amount_shape_check;
 ALTER TABLE public.payments ADD CONSTRAINT payments_provider_amount_shape_check CHECK(
-  (evidence_kind<>'payment' AND provider_gross_amount IS NULL AND surcharge_amount=0 AND provider_account_id IS NULL)
+  (evidence_kind<>'payment' AND provider_gross_amount IS NULL AND surcharge_amount=0
+    AND provider_account_id IS NULL AND NOT provider_evidence_review_required
+    AND NOT provider_evidence_legacy)
   OR
-  (evidence_kind='payment' AND provider IS NULL AND provider_gross_amount IS NULL AND surcharge_amount=0 AND provider_account_id IS NULL)
+  (evidence_kind='payment' AND provider IS NULL AND provider_payment_id IS NULL
+    AND provider_gross_amount IS NULL AND surcharge_amount=0 AND provider_account_id IS NULL
+    AND NOT provider_evidence_review_required AND NOT provider_evidence_legacy)
   OR
-  (evidence_kind='payment' AND provider IS NOT NULL AND provider_gross_amount IS NOT NULL
-    AND provider_gross_amount>0 AND surcharge_amount>=0
+  (evidence_kind='payment' AND provider_evidence_review_required AND provider_evidence_legacy
+    AND provider_gross_amount IS NULL AND surcharge_amount=0 AND provider_account_id IS NULL)
+  OR
+  (evidence_kind='payment' AND lower(btrim(provider))='stripe' AND NOT provider_evidence_review_required
+    AND provider_gross_amount IS NOT NULL
+    AND provider_account_id IS NOT NULL AND provider_gross_amount>0 AND surcharge_amount>=0
     AND abs(provider_gross_amount-(amount+surcharge_amount))<0.01)
-);
+  OR
+  (evidence_kind='payment' AND lower(btrim(provider))='revolut' AND NOT provider_evidence_review_required
+    AND provider_gross_amount=amount AND provider_gross_amount>0 AND surcharge_amount=0
+    AND provider_account_id IS NULL)
+) NOT VALID;
+ALTER TABLE public.payments VALIDATE CONSTRAINT payments_provider_amount_shape_check;
 
 CREATE OR REPLACE FUNCTION public.record_offline_payment(
   p_business_id UUID,p_invoice_id UUID,p_amount NUMERIC,p_effective_at TIMESTAMPTZ,
@@ -111,7 +172,22 @@ BEGIN
     AND (evidence_key=v_provider||':'||v_provider_id OR operation_id=p_operation_id)
     ORDER BY created_at LIMIT 1;
   IF FOUND THEN
-    IF v_existing.invoice_id<>p_invoice_id OR v_existing.user_id IS DISTINCT FROM p_actor_id
+    IF v_existing.provider_evidence_legacy THEN
+      IF v_existing.invoice_id<>p_invoice_id OR v_existing.amount<>p_amount
+         OR v_existing.currency<>upper(p_currency)
+         OR lower(btrim(COALESCE(v_existing.provider,'')))<>v_provider
+         OR NULLIF(btrim(COALESCE(v_existing.provider_payment_id,'')),'') IS DISTINCT FROM v_provider_id
+         OR v_existing.evidence_kind<>'payment' OR v_existing.evidence_status<>'committed'
+         OR v_existing.evidence_key<>v_provider||':'||v_provider_id
+         OR (v_existing.provider_gross_amount IS NOT NULL
+           AND v_existing.provider_gross_amount IS DISTINCT FROM p_provider_gross_amount)
+         OR (v_existing.provider_gross_amount IS NOT NULL
+           AND v_existing.surcharge_amount IS DISTINCT FROM COALESCE(p_surcharge_amount,0))
+         OR (v_existing.provider_account_id IS NOT NULL
+           AND v_existing.provider_account_id IS DISTINCT FROM v_account) THEN
+        RAISE EXCEPTION 'provider idempotency key conflicts with different legacy evidence' USING ERRCODE='23505';
+      END IF;
+    ELSIF v_existing.invoice_id<>p_invoice_id OR v_existing.user_id IS DISTINCT FROM p_actor_id
        OR v_existing.amount<>p_amount
        OR v_existing.currency<>upper(p_currency) OR v_existing.effective_at<>p_effective_at
        OR v_existing.provider IS DISTINCT FROM v_provider OR v_existing.provider_payment_id IS DISTINCT FROM v_provider_id

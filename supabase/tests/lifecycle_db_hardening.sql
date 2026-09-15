@@ -1,7 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(42);
+SELECT plan(45);
 
 INSERT INTO auth.users(id,aud,role,email,created_at,updated_at) VALUES
 ('12000000-0000-0000-0000-000000000001','authenticated','authenticated','hard-owner@test.local',now(),now()),
@@ -101,6 +101,40 @@ INSERT INTO public.invoices(id,business_id,user_id,number,status,customer_id,lea
 SELECT * FROM public.record_provider_payment(
  '22000000-0000-0000-0000-000000000001','52000000-0000-0000-0000-000000000001','stripe','z-payment','succeeded',40,'AUD',
  '2026-09-01T10:00:00Z','62000000-0000-0000-0000-000000000001',NULL,NULL,NULL,NULL,40,0,'acct_hardening') \gset pay_z_
+SELECT ok((SELECT NOT provider_evidence_review_required AND NOT provider_evidence_legacy
+    AND provider_gross_amount=40
+    AND surcharge_amount=0 AND provider_account_id='acct_hardening'
+    FROM public.payments WHERE id=:'pay_z_payment_id'),
+  'new provider evidence stores a complete non-quarantined provider tuple');
+SELECT ok((SELECT convalidated FROM pg_constraint
+    WHERE conrelid='public.payments'::regclass AND conname='payments_provider_amount_shape_check'),
+  'provider evidence shape constraint is validated after historical reconciliation');
+
+-- A pre-command provider row has synthesized operation/effective metadata. Its
+-- provider identity remains safely replayable without rewriting the evidence.
+INSERT INTO public.invoices(id,business_id,user_id,number,status,customer_id,lead_id,due_date,total,currency)
+VALUES('52000000-0000-0000-0000-000000000003','22000000-0000-0000-0000-000000000001',
+  '12000000-0000-0000-0000-000000000001','HARD-LEGACY','sent',:'first_customer_id',:'first_lead_id',
+  current_date+7,5,'AUD');
+RESET ROLE;
+SELECT set_config('app.payment_ingest','on',true);
+INSERT INTO public.payments(id,invoice_id,user_id,business_id,amount,date,method,provider,
+  provider_payment_id,effective_at,evidence_key,source_type,operation_id,currency,evidence_kind,
+  evidence_status,provider_gross_amount,surcharge_amount,provider_evidence_legacy)
+VALUES('62000000-0000-0000-0000-000000000099','52000000-0000-0000-0000-000000000003',
+  NULL,'22000000-0000-0000-0000-000000000001',5,'2026-09-20','card','revolut','legacy-order',
+  '2026-09-20T00:00:00Z','revolut:legacy-order','revolut','62000000-0000-0000-0000-000000000099',
+  'AUD','payment','committed',5,0,TRUE);
+SELECT set_config('app.payment_ingest','',true);
+SET LOCAL ROLE service_role;
+SELECT set_config('request.jwt.claims','{"role":"service_role"}',true);
+SELECT * FROM public.record_provider_payment(
+  '22000000-0000-0000-0000-000000000001','52000000-0000-0000-0000-000000000003',
+  'revolut','legacy-order','completed',5,'AUD','2026-09-20T10:00:00Z',
+  '62000000-0000-0000-0000-000000000098',NULL,NULL,NULL,NULL,5,0,NULL) \gset legacy_retry_
+SELECT ok(:'legacy_retry_payment_id'='62000000-0000-0000-0000-000000000099'
+    AND :'legacy_retry_already_recorded'='t',
+  'legacy provider identity retries without guessing synthesized historical fields');
 SELECT ok((SELECT amount_paid=40 AND status='partial' FROM public.invoices WHERE id='52000000-0000-0000-0000-000000000001'),
   'Stage A projects invoice financial truth before record command returns');
 SELECT ok((SELECT count(*)=1 FROM public.customer_lifecycle_projection_outbox WHERE payment_id=:'pay_z_payment_id'),
