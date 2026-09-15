@@ -188,7 +188,7 @@ describe.skipIf(!RUN_DB_TESTS)("prospect -> lead -> onboarding, against real Pos
     vi.clearAllMocks();
   });
 
-  it("the exact reported bug, end to end, against real Postgres: prospect with no email -> lead via real upsert_lead RPC -> contact minted with no email -> lead edited -> onboarding form send now succeeds and DB carries the email", async () => {
+  it("the exact reported bug, end to end, against real Postgres: prospect with no email -> lead plus hidden account shell -> lead edited -> onboarding form send now succeeds and DB carries the email", async () => {
     const { convertProspectToLead } = await import("@/lib/actions/prospects");
     const { ensureContactForLead } = await import("@/lib/leads/promote");
     const { sendOnboardingFormToLead } = await import("@/lib/onboarding/send");
@@ -203,28 +203,31 @@ describe.skipIf(!RUN_DB_TESTS)("prospect -> lead -> onboarding, against real Pos
     }).select("id").single();
     if (prospectErr || !prospect) throw new Error(`prospect insert failed: ${prospectErr?.message}`);
 
-    // Step 2: THE PREVIOUSLY-UNTESTABLE HOP. Real convertProspectToLead,
-    // real upsert_lead RPC, real Postgres.
+    // Step 2: THE PREVIOUSLY-UNTESTABLE HOP. Real atomic promotion RPC and
+    // real Postgres. Approved lifecycle promotion also creates and links the
+    // operational account shell; it does not expose that shell as a Customer.
     const { lead_id: leadId } = await convertProspectToLead(prospect.id);
     expect(leadId).toBeTruthy();
 
     const { data: leadRow } = await userClient.from("leads").select("*").eq("id", leadId!).single();
     expect(leadRow.email).toBeNull();
-    expect(leadRow.customer_id).toBeNull();
+    expect(leadRow.customer_id).toBeTruthy();
     expect(leadRow.source).toBe("prospect");
     expect(leadRow.identity_key).toBe(`phone:${"61400111222"}`); // digits only, phone-derived key
 
-    // An onboarding form to send it to.
+    // A lead-safe qualification form to send it. Unclassified and customer
+    // onboarding forms deliberately fail closed before payment.
     const { data: form, error: formErr } = await userClient.from("onboarding_forms").insert({
-      business_id: businessId, name: "Intake", status: "active",
+      business_id: businessId, name: "Intake", status: "active", purpose: "qualification",
       schema: [{ id: "f1", type: "text", label: "Notes" }],
     }).select("id").single();
     if (formErr || !form) throw new Error(`form insert failed: ${formErr?.message}`);
 
-    // Step 3: THE TRAP. Quoting/preparing the lead mints the contact from
-    // whatever the lead knew at that instant — no email.
+    // Step 3: THE TRAP. Preparing the same lead must reuse the shell minted at
+    // promotion rather than forking a second account — it still has no email.
     const minted = await ensureContactForLead(userClient, businessId, leadId!);
-    expect(minted.created).toBe(true);
+    expect(minted.created).toBe(false);
+    expect(minted.customerId).toBe(leadRow.customer_id);
     const { data: mintedContact } = await userClient.from("customers").select("email").eq("id", minted.customerId).single();
     expect(mintedContact!.email).toBeNull();
 
