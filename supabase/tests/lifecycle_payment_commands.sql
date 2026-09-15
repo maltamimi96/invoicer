@@ -15,6 +15,10 @@ INSERT INTO public.business_members(business_id,user_id,email,role,status,added_
 
 SET LOCAL ROLE service_role;
 SELECT set_config('request.jwt.claims','{"role":"service_role"}',true);
+SELECT * FROM public.set_customer_lifecycle_rollout(
+  0,1,TRUE,TRUE,
+  ARRAY['21000000-0000-0000-0000-000000000001'::UUID,'21000000-0000-0000-0000-000000000002'::UUID],
+  'pgTAP lifecycle fixture');
 
 RESET ROLE;
 SELECT set_config('app.lifecycle_account_writer','on',true);
@@ -100,8 +104,9 @@ SELECT ok((SELECT status='new' FROM public.leads WHERE id='41000000-0000-0000-00
 SELECT ok((SELECT amount_paid=40 AND status='partial' FROM public.invoices WHERE id='51000000-0000-0000-0000-000000000001'),'projector computes invoice paid state from ledger');
 SELECT ok((SELECT count(*)=1 FROM public.lifecycle_events WHERE effect_key='lead-won:'||:'late_payment_id'||':41000000-0000-0000-0000-000000000001'),'Won effect is unique');
 SELECT is((SELECT count(*)::INTEGER FROM public.customer_lifecycle_effect_outbox
-  WHERE payment_id=:'late_payment_id'),3,'projection transaction queues receipt and two webhook effects');
-SELECT ok((SELECT count(DISTINCT effect_key)=3 AND bool_and(payload->>'payment_id'=:'late_payment_id')
+  WHERE payment_id=:'late_payment_id'),4,'projection transaction queues receipt and three webhook effects');
+SELECT ok((SELECT count(DISTINCT effect_key)=4 AND bool_or(effect_type='payment_webhook' AND payload->>'event'='payment.received')
+    AND bool_and(payload->>'payment_id'=:'late_payment_id')
     AND bool_and(payload ? 'invoice') AND bool_and(payload ? 'customer')
     AND bool_and(payload->'payment'->>'method'='card')
     FROM public.customer_lifecycle_effect_outbox WHERE payment_id=:'late_payment_id'),
@@ -145,9 +150,9 @@ SELECT ok(public.finish_customer_lifecycle_effect_run('cron-a',:'effect_run_toke
 SELECT ok((SELECT NOT worker_running AND last_worker_completed_at IS NOT NULL AND worker_last_error IS NULL
     FROM public.customer_lifecycle_effect_health WHERE business_id='21000000-0000-0000-0000-000000000001'),
   'health exposes the completed worker run');
-SELECT ok((SELECT missed_run AND health_status='missed_run'
+SELECT ok((SELECT backlog_breach AND missed_run AND health_status='backlog'
     FROM public.customer_lifecycle_effect_health WHERE business_id='21000000-0000-0000-0000-000000000001'),
-  'combined projector/effect health reports a missed 5-minute worker after 15 minutes');
+  'combined projector/effect health reports backlog beyond the signed three-minute threshold');
 CREATE TEMP TABLE dead_claim ON COMMIT DROP AS
   SELECT * FROM public.claim_customer_lifecycle_effects('dead-worker',1,60);
 SELECT * FROM public.fail_customer_lifecycle_effect(

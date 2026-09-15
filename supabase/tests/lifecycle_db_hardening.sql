@@ -21,6 +21,10 @@ SELECT ok((SELECT column_default LIKE '%lead%' FROM information_schema.columns
 
 SET LOCAL ROLE service_role;
 SELECT set_config('request.jwt.claims','{"role":"service_role"}',true);
+SELECT * FROM public.set_customer_lifecycle_rollout(
+  0,1,TRUE,TRUE,
+  ARRAY['22000000-0000-0000-0000-000000000001'::UUID,'22000000-0000-0000-0000-000000000002'::UUID],
+  'pgTAP hardening fixture');
 DO $$ BEGIN
   BEGIN
     INSERT INTO public.customers(user_id,business_id,name) VALUES
