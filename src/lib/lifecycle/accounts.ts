@@ -47,7 +47,9 @@ export async function createLeadAccount(
   db: LifecycleDb,
   input: CreateLeadAccountInput,
 ): Promise<CreateLeadAccountResult> {
-  if (!input.operationKey.trim()) throw new Error("A stable account operation key is required");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.operationKey)) {
+    throw new Error("A stable UUID account operation key is required");
+  }
   if (!input.name.trim()) throw new Error("Account name is required");
 
   const { data, error } = await db.rpc("create_lead_account", {

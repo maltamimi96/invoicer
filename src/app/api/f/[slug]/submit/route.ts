@@ -28,7 +28,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
 
   const sb = createAdminClient();
   const { data: form } = await tbl(sb, "public_forms")
-    .select("id, business_id, name, status, schema, settings").eq("slug", slug).maybeSingle();
+    .select("id, business_id, name, status, purpose, schema, settings")
+    .eq("slug", slug).eq("purpose", "qualification").maybeSingle();
   if (!form || form.status !== "published") return NextResponse.json({ error: "Form not found" }, { status: 404 });
 
   const schema = (form.schema ?? []) as OnboardingField[];

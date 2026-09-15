@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
     }
 
     const [{ data: invoice }, { data: business }, { data: customer }] = await Promise.all([
-      t("invoices").select("id, number, total, amount_paid, status, customer_id, business_id")
+      t("invoices").select("id, number, total, amount_paid, status, customer_id, business_id, currency")
         .eq("id", invoiceId).eq("business_id", link.business_id).eq("customer_id", link.customer_id).maybeSingle(),
       t("businesses").select("revolut_enabled, revolut_secret_enc, revolut_mode, currency")
         .eq("id", link.business_id).maybeSingle(),
@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
     if (balance < 0.5) return NextResponse.json({ error: "Nothing to pay" }, { status: 400 });
 
     const base = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || `${url.protocol}//${url.host}`;
-    const currency = (business.currency as string) || "AUD";
+    const currency = String(invoice.currency);
     const secret = decryptSecret(business.revolut_secret_enc);
     const mode = (business.revolut_mode as RevolutMode) ?? "sandbox";
 

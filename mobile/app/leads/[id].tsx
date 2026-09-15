@@ -31,7 +31,7 @@ const STATUS_COLOUR: Record<Lead["status"], { bg: string; fg: string }> = {
   lost:      { bg: "#fee2e2", fg: "#991b1b" },
 };
 
-const NEXT_STATUS: Lead["status"][] = ["new", "contacted", "quoted", "won", "lost"];
+const NEXT_STATUS: Lead["status"][] = ["new", "contacted", "quoted", "lost"];
 
 const SOURCE_LABELS: Record<string, string> = {
   "landing-page": "Landing Page", "website": "Website", "referral": "Referral",
@@ -68,8 +68,15 @@ export default function LeadDetail() {
 
   const setStatus = async (status: Lead["status"]) => {
     if (!lead) return;
+    if (!active || status === "won") {
+      Alert.alert("Payment required", "A lead becomes Won only after an attributed successful payment.");
+      return;
+    }
     setBusy(true);
-    const { error } = await supabase.from("leads").update({ status }).eq("id", lead.id);
+    const { data: { user } } = await supabase.auth.getUser();
+    const { error } = await supabase.rpc("set_lead_stage", {
+      p_business_id: active.id, p_lead_id: lead.id, p_stage: status, p_actor_id: user?.id ?? null,
+    });
     if (error) {
       Alert.alert("Couldn't update status", error.message);
       setBusy(false);

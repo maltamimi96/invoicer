@@ -20,7 +20,7 @@ export function ClientSelect({
   customers,
   value,
   onValueChange,
-  placeholder = "Select client...",
+  placeholder = "Select account...",
   allowNone = true,
   onCustomerCreated,
   className,
@@ -29,7 +29,7 @@ export function ClientSelect({
 
   const items = customers.map((c) => ({
     value: c.id,
-    label: c.name,
+    label: c.lifecycle_stage === "client" ? c.name : `${c.name} — Lead account`,
     sublabel: c.company || c.email || undefined,
     keywords: [c.email, c.phone, c.company, c.address, c.city].filter(Boolean).join(" "),
   }));
@@ -47,15 +47,15 @@ export function ClientSelect({
         onValueChange={onValueChange}
         className={className}
         placeholder={placeholder}
-        searchPlaceholder="Search clients by name, email, phone..."
-        emptyText="No clients found."
+        searchPlaceholder="Search accounts by name, email, phone..."
+        emptyText="No accounts found."
         allowNone={allowNone}
-        noneLabel="No client"
+        noneLabel="No account"
         footer={{
           label: (
             <span className="flex items-center gap-1.5">
               <UserPlus className="w-3.5 h-3.5" />
-              Add new client...
+              Add lead account...
             </span>
           ),
           onSelect: () => setModalOpen(true),

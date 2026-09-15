@@ -3,6 +3,8 @@ import type Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStripe, fromStripeAmount } from "@/lib/stripe";
 import { recordStripePayment } from "@/lib/stripe-payments";
+import { recordPaymentReversal } from "@/lib/lifecycle/payments";
+import { projectPaymentNow } from "@/lib/lifecycle/projector";
 
 export const runtime = "nodejs";
 // Disable Next's default body parsing so we get the raw bytes for signature verification.
@@ -28,13 +30,18 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    let projection: "projected" | "pending" | undefined;
     switch (event.type) {
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded":
-        await handleCheckoutCompleted(event);
+        projection = await handleCheckoutCompleted(event);
         break;
       case "payment_intent.succeeded":
-        await handlePaymentIntentSucceeded(event);
+        projection = await handlePaymentIntentSucceeded(event);
+        break;
+      case "refund.created":
+      case "charge.dispute.created":
+        projection = await handlePaymentCorrection(event);
         break;
       case "account.updated":
         await handleAccountUpdated(event);
@@ -43,12 +50,57 @@ export async function POST(request: NextRequest) {
         // No-op for events we don't act on.
         break;
     }
+    if (projection === "pending") console.warn("[stripe.webhook] payment recorded; customer update pending", event.id);
+    return NextResponse.json({ received: true, projection });
   } catch (err) {
     console.error("[stripe.webhook] handler failed", event.type, err);
     return NextResponse.json({ error: "Handler failed" }, { status: 500 });
   }
 
-  return NextResponse.json({ received: true });
+}
+
+async function handlePaymentCorrection(event: Stripe.Event): Promise<"projected" | "pending"> {
+  const stripe = getStripe();
+  const connectedAcct = typeof event.account === "string" ? event.account : null;
+  if (!connectedAcct) throw new Error("Stripe correction is missing its connected account");
+
+  let paymentIntentId: string | null = null;
+  let amountMinor = 0;
+  let currency = "";
+  let effectiveAt = "";
+  let kind: "refund" | "dispute";
+  if (event.type === "refund.created") {
+    const refund = event.data.object as Stripe.Refund;
+    if (refund.status && refund.status !== "succeeded") throw new Error("Stripe refund is not final");
+    const chargeId = typeof refund.charge === "string" ? refund.charge : refund.charge?.id;
+    if (!chargeId) throw new Error("Stripe refund has no charge");
+    const charge = await stripe.charges.retrieve(chargeId, {}, { stripeAccount: connectedAcct });
+    paymentIntentId = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id ?? null;
+    amountMinor = refund.amount; currency = refund.currency; effectiveAt = new Date(refund.created * 1000).toISOString(); kind = "refund";
+  } else {
+    const dispute = event.data.object as Stripe.Dispute;
+    const chargeId = typeof dispute.charge === "string" ? dispute.charge : dispute.charge?.id;
+    if (!chargeId) throw new Error("Stripe dispute has no charge");
+    const charge = await stripe.charges.retrieve(chargeId, {}, { stripeAccount: connectedAcct });
+    paymentIntentId = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id ?? null;
+    amountMinor = dispute.amount; currency = dispute.currency; effectiveAt = new Date(dispute.created * 1000).toISOString(); kind = "dispute";
+  }
+  if (!paymentIntentId) throw new Error("Stripe correction has no payment intent");
+
+  const sb = createAdminClient();
+  const { data: original } = await (sb as any).from("payments")
+    .select("id, business_id").eq("provider", "stripe").eq("provider_payment_id", paymentIntentId).maybeSingle();
+  if (!original) throw new Error("Original Stripe payment evidence was not found");
+  const { data: business } = await (sb as any).from("businesses")
+    .select("stripe_account_id").eq("id", original.business_id).maybeSingle();
+  if (business?.stripe_account_id !== connectedAcct) throw new Error("Stripe connected account does not match this business");
+  const reversal = await recordPaymentReversal(sb, {
+    businessId: original.business_id, originalPaymentId: original.id, kind,
+    amount: fromStripeAmount(amountMinor, currency.toUpperCase()), effectiveAt,
+    reason: kind === "refund" ? "Stripe refund" : "Stripe dispute",
+    provider: "stripe", providerEventId: event.id,
+  });
+  return projectPaymentNow(sb, reversal.outboxId, `stripe-correction:${event.id}`);
 }
 
 async function handleAccountUpdated(event: Stripe.Event) {
@@ -63,7 +115,7 @@ async function handleAccountUpdated(event: Stripe.Event) {
   }).eq("stripe_account_id", account.id);
 }
 
-async function handleCheckoutCompleted(event: Stripe.Event) {
+async function handleCheckoutCompleted(event: Stripe.Event): Promise<"projected" | "pending" | undefined> {
   const session = event.data.object as Stripe.Checkout.Session;
   const connectedAcct = typeof event.account === "string" ? event.account : null;
 
@@ -95,10 +147,12 @@ async function handleCheckoutCompleted(event: Stripe.Event) {
     : fromStripeAmount(session.amount_total ?? 0, currency);
 
   const sb = createAdminClient();
-  await recordStripePayment(sb, getStripe(), {
-    businessId, invoiceId, piId, sessionId: session.id, amount: faceAmount, currency,
+  const recorded = await recordStripePayment(sb, getStripe(), {
+    businessId, invoiceId, piId, sessionId: session.id, amount: faceAmount,
+    grossAmount: fromStripeAmount(session.amount_total ?? 0, currency), currency,
     connectedAcct, portalToken: session.metadata?.kirei_portal_token ?? null,
   });
+  return recorded.projection;
 }
 
 /**
@@ -107,7 +161,7 @@ async function handleCheckoutCompleted(event: Stripe.Event) {
  * Only acts on PaymentIntents we tagged with kirei_invoice_id — hosted-Checkout
  * PIs carry no such metadata and are handled via the session event above.
  */
-async function handlePaymentIntentSucceeded(event: Stripe.Event) {
+async function handlePaymentIntentSucceeded(event: Stripe.Event): Promise<"projected" | "pending" | undefined> {
   const pi = event.data.object as Stripe.PaymentIntent;
   const invoiceId = pi.metadata?.kirei_invoice_id;
   const businessId = pi.metadata?.kirei_business_id;
@@ -118,12 +172,14 @@ async function handlePaymentIntentSucceeded(event: Stripe.Event) {
   const faceAmount = pi.metadata?.kirei_amount != null
     ? Number(pi.metadata.kirei_amount)
     : fromStripeAmount(pi.amount_received ?? pi.amount ?? 0, currency);
+  const surcharge = Number(pi.metadata?.kirei_surcharge ?? 0);
 
   const sb = createAdminClient();
-  await recordStripePayment(sb, getStripe(), {
-    businessId, invoiceId, piId: pi.id, amount: faceAmount, currency,
+  const recorded = await recordStripePayment(sb, getStripe(), {
+    businessId, invoiceId, piId: pi.id, amount: faceAmount, grossAmount: faceAmount + surcharge, currency,
     connectedAcct, portalToken: pi.metadata?.kirei_portal_token ?? null,
   });
+  return recorded.projection;
 }
 
 /** Persist a newly-saved card on file (from a setup-mode Checkout session). */

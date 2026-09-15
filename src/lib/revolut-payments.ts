@@ -43,7 +43,7 @@ export async function recordRevolutPayment(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sb: any,
   opts: RecordOpts,
-): Promise<boolean> {
+): Promise<{ created: boolean; projection: "projected" | "pending" }> {
   const { businessId, invoiceId, orderId } = opts;
 
   const { data: invoice } = await sb.from("invoices")
@@ -51,7 +51,7 @@ export async function recordRevolutPayment(
     .eq("id", invoiceId).eq("business_id", businessId).single();
   if (!invoice) {
     console.warn("[revolut] invoice not found for payment", invoiceId);
-    return false;
+    throw new Error("Invoice not found for Revolut payment");
   }
 
   const recorded = await recordCommittedPayment(sb, {
@@ -69,11 +69,14 @@ export async function recordRevolutPayment(
     providerSessionId: null,
     providerFee: opts.fee ?? null,
     providerPlatformFee: null,
+    providerGrossAmount: opts.amount,
+    surchargeAmount: 0,
+    providerAccountId: null,
     currency: opts.currency,
     effectiveAt: opts.effectiveAt,
   });
-  await projectPaymentNow(sb, recorded.outboxId, `revolut:${orderId}`);
-  if (recorded.kind === "reused") return false;
+  const projection = await projectPaymentNow(sb, recorded.outboxId, `revolut:${orderId}`);
+  if (recorded.kind === "reused") return { created: false, projection };
 
   await revalidateInvoiceViews(invoiceId);
 
@@ -89,7 +92,7 @@ export async function recordRevolutPayment(
     console.warn("[revolut] receipt email failed", err);
   }
 
-  return true;
+  return { created: true, projection };
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

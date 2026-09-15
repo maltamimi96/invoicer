@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, Text, TextInput, View, Linking, Share } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -6,7 +6,7 @@ import { ArrowLeft, Send, Copy, MessageSquare, Mail, RotateCcw, DollarSign, Chec
 import { LinearGradient } from "expo-linear-gradient";
 import { supabase } from "@/lib/supabase";
 import { useActiveBusiness } from "@/lib/active-business";
-import { recordOfflinePayment, settleInvoiceToPaid } from "@/lib/payments-ledger";
+import { newOperationId, recordOfflinePayment, settleInvoiceToPaid } from "@/lib/payments-ledger";
 import { colors, gradients, radius, space } from "@/lib/theme";
 import { useResponsive } from "@/lib/responsive";
 import { StatusPill } from "@/components/StatusPill";
@@ -61,6 +61,8 @@ export default function InvoiceDetail() {
   const { active } = useActiveBusiness();
   const [invoice, setInvoice] = useState<InvoiceFull | null>(null);
   const [busy, setBusy] = useState(false);
+  const settleOperationId = useRef(newOperationId());
+  const paymentOperationId = useRef(newOperationId());
   const [confettiKey, setConfettiKey] = useState(0);
   const [paymentOpen, setPaymentOpen] = useState(false);
 
@@ -98,7 +100,9 @@ export default function InvoiceDetail() {
         const { data: { user } } = await supabase.auth.getUser();
         const result = await settleInvoiceToPaid(supabase, {
           businessId: active.id, invoiceId: invoice.id, userId: user?.id,
+          operationId: settleOperationId.current,
         });
+        settleOperationId.current = newOperationId();
         Alert.alert("Payment recorded", "The invoice and customer lifecycle update is pending projection.");
         if (!wasPaid && result.projection === "pending") await load();
       } else {
@@ -130,7 +134,9 @@ export default function InvoiceDetail() {
       if (!user?.id) throw new Error("You must be signed in to record a payment");
       await recordOfflinePayment(supabase, {
         businessId: active.id, invoiceId: invoice.id, userId: user.id, amount, method,
+        operationId: paymentOperationId.current,
       });
+      paymentOperationId.current = newOperationId();
       Alert.alert("Payment recorded", `${fmtMoney(amount, currency)} recorded; lifecycle projection is pending.`);
       setPaymentOpen(false);
       load();

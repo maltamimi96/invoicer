@@ -78,7 +78,8 @@ export async function sendPublicFormTo(
     tbl(sb, "public_forms").select("id, name, slug, status, purpose, schema")
       .eq("id", formId).eq("business_id", businessId).maybeSingle(),
     tbl(sb, subject.kind === "lead" ? "leads" : "customers")
-      .select("id, name, email, lifecycle_stage").eq("id", subject.id).eq("business_id", businessId).maybeSingle(),
+      .select(subject.kind === "lead" ? "id, name, email" : "id, name, email, lifecycle_stage")
+      .eq("id", subject.id).eq("business_id", businessId).maybeSingle(),
     tbl(sb, "businesses").select("name, email, slug").eq("id", businessId).single(),
   ]);
 

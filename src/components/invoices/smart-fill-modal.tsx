@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Sparkles, Loader2, CheckCircle, UserPlus, User } from "@/components/ui/icons";
 import { toast } from "sonner";
 import { v4 as uuidv4 } from "uuid";
@@ -90,6 +90,7 @@ export function SmartFillModal({
   const [text, setText] = useState("");
   const [parsing, setParsing] = useState(false);
   const [applying, setApplying] = useState(false);
+  const accountOperationId = useRef<string | null>(null);
   const [result, setResult] = useState<SmartFillResult | null>(null);
 
   const handleParse = async () => {
@@ -151,8 +152,9 @@ export function SmartFillModal({
           tax_number: null,
           notes: null,
           archived: false,
-          operation_id: crypto.randomUUID(),
+          operation_id: accountOperationId.current ??= crypto.randomUUID(),
         });
+        accountOperationId.current = null;
         customerId = newCustomer.id;
       }
 

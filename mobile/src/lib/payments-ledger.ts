@@ -9,7 +9,7 @@ export type SettleResult = {
   projection: "pending";
 };
 
-function operationId(): string {
+export function newOperationId(): string {
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (character) => {
     const random = Math.floor(Math.random() * 16);
     const value = character === "x" ? random : (random & 0x3) | 0x8;
@@ -19,10 +19,10 @@ function operationId(): string {
 
 export async function recordOfflinePayment(
   supabase: SupabaseClient,
-  opts: { businessId: string; invoiceId: string; userId: string; amount: number; method: string; reference?: string },
+  opts: { businessId: string; invoiceId: string; userId: string; amount: number; method: string; operationId: string; reference?: string },
 ): Promise<{ paymentId: string; projection: "pending" }> {
   if (!Number.isFinite(opts.amount) || opts.amount <= 0) throw new LedgerError("Payment amount must be positive");
-  const op = operationId();
+  const op = opts.operationId;
   const { data, error } = await supabase.rpc("record_offline_payment", {
     p_business_id: opts.businessId,
     p_invoice_id: opts.invoiceId,
@@ -41,7 +41,7 @@ export async function recordOfflinePayment(
 
 export async function settleInvoiceToPaid(
   supabase: SupabaseClient,
-  opts: { businessId: string; invoiceId: string; userId: string | undefined; date?: string },
+  opts: { businessId: string; invoiceId: string; userId: string | undefined; operationId: string; date?: string },
 ): Promise<SettleResult> {
   if (!opts.userId) throw new LedgerError("You must be signed in to record a payment");
   const { data: invoice, error } = await supabase.from("invoices")
@@ -51,7 +51,7 @@ export async function settleInvoiceToPaid(
   if (balance <= 0.01) return { inserted: false, balancingAmount: 0, amountPaid: Number(invoice.amount_paid), projection: "pending" };
   await recordOfflinePayment(supabase, {
     businessId: opts.businessId, invoiceId: opts.invoiceId, userId: opts.userId,
-    amount: balance, method: "Manual — marked paid",
+    amount: balance, method: "Manual — marked paid", operationId: opts.operationId,
   });
   return { inserted: true, balancingAmount: balance, amountPaid: Number(invoice.amount_paid), projection: "pending" };
 }

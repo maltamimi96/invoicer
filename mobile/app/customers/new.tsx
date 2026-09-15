@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Stack, useRouter } from "expo-router";
@@ -7,12 +7,14 @@ import { supabase } from "@/lib/supabase";
 import { useActiveBusiness } from "@/lib/active-business";
 import { AddressFields, AddressValue } from "@/components/AddressFields";
 import { colors, radius, space } from "@/lib/theme";
+import { newOperationId } from "@/lib/payments-ledger";
 
-/** New customer form. Address fields adapt per-country (mirrors web). */
+/** New lead-account form. Payment later promotes the account to Customer. */
 export default function NewCustomer() {
   const router = useRouter();
   const { active } = useActiveBusiness();
   const [busy, setBusy] = useState(false);
+  const operationId = useRef(newOperationId());
 
   const [name, setName]       = useState("");
   const [company, setCompany] = useState("");
@@ -35,7 +37,7 @@ export default function NewCustomer() {
       if (!user?.id) throw new Error("You must be signed in");
       const { data, error } = await supabase.rpc("create_lead_account", {
         p_business_id: active.id, p_actor_id: user.id,
-        p_operation_key: `mobile:${Date.now()}:${Math.random()}`,
+        p_operation_key: operationId.current,
         p_name: name.trim(), p_company: company.trim() || null,
         p_phone: phone.trim() || null, p_email: email.trim() || null,
         p_address: addr.address.trim() || null, p_city: addr.city.trim() || null,
@@ -43,7 +45,9 @@ export default function NewCustomer() {
         p_tax_number: null, p_notes: notes.trim() || null,
       }).single();
       if (error) throw error;
-      router.replace(`/customers/${(data as { customer_id: string }).customer_id}` as never);
+      const created = data as { lead_id: string };
+      operationId.current = newOperationId();
+      router.replace(`/leads/${created.lead_id}` as never);
     } catch (e) {
       Alert.alert("Couldn't save", e instanceof Error ? e.message : "Unknown error");
     } finally {
@@ -56,7 +60,7 @@ export default function NewCustomer() {
       <Stack.Screen options={{ headerShown: false }} />
       <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.sm, gap: space.sm }}>
         <Pressable onPress={() => router.back()} hitSlop={10}><ArrowLeft size={22} color={colors.text} /></Pressable>
-        <Text style={{ fontSize: 20, fontWeight: "700", color: colors.text }}>New customer</Text>
+        <Text style={{ fontSize: 20, fontWeight: "700", color: colors.text }}>New lead account</Text>
       </View>
 
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }} keyboardShouldPersistTaps="handled">

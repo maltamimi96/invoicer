@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { recordCommittedPayment } from "./payments";
+import { recordCommittedPayment, recordPaymentReversal } from "./payments";
 
 const base = {
   businessId: "business-1",
@@ -74,6 +74,20 @@ describe("recordCommittedPayment", () => {
       p_provider_payment_id: "pi_123",
       p_operation_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
       p_effective_at: "2026-09-15T02:03:04.000Z",
+    }));
+  });
+});
+
+describe("recordPaymentReversal", () => {
+  it("records provider correction evidence through the shared command", async () => {
+    const single = vi.fn().mockResolvedValue({ data: { payment_id: "rev-a", outbox_id: "out-a", already_recorded: false }, error: null });
+    const rpc = vi.fn(() => ({ single }));
+    await expect(recordPaymentReversal({ rpc }, {
+      businessId: "biz-a", originalPaymentId: "pay-a", kind: "refund", amount: 20,
+      effectiveAt: "2026-09-15T01:00:00Z", reason: "Stripe refund", provider: "stripe", providerEventId: "evt-a",
+    })).resolves.toMatchObject({ kind: "created", paymentId: "rev-a", projection: "pending" });
+    expect(rpc).toHaveBeenCalledWith("record_payment_reversal", expect.objectContaining({
+      p_original_payment_id: "pay-a", p_kind: "refund", p_provider_event_id: "evt-a",
     }));
   });
 });

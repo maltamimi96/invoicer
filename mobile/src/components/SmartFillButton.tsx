@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, Text, TextInput, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Sparkles, X, Camera, ImagePlus } from "lucide-react-native";
 import { supabase } from "@/lib/supabase";
 import { LineItem, newLineItem } from "./LineItemsEditor";
 import { colors, radius, space } from "@/lib/theme";
+import { newOperationId } from "@/lib/payments-ledger";
 
 interface SmartFillResult {
   existing_customer_id: string | null;
@@ -41,6 +42,7 @@ export function SmartFillButton({
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const accountOperationId = useRef(newOperationId());
 
   /** Take/pick a photo, run describe_images to get a scope of works, then
    *  feed that scope text into the existing Smart Fill flow. */
@@ -121,7 +123,7 @@ export function SmartFillButton({
         if (!user?.id) throw new Error("You must be signed in");
         const { data: created, error: cErr } = await supabase.rpc("create_lead_account", {
           p_business_id: businessId, p_actor_id: user.id,
-          p_operation_key: `mobile-smart-fill:${Date.now()}:${Math.random()}`,
+          p_operation_key: accountOperationId.current,
           p_name: result.new_customer.name, p_company: result.new_customer.company ?? null,
           p_email: result.new_customer.email ?? null, p_phone: result.new_customer.phone ?? null,
           p_address: result.new_customer.address ?? null, p_city: result.new_customer.city ?? null,
@@ -129,7 +131,10 @@ export function SmartFillButton({
           p_tax_number: null, p_notes: null,
         }).single();
         const createdRow = created as { customer_id?: string } | null;
-        if (!cErr && createdRow?.customer_id) resolved = { id: createdRow.customer_id, name: result.new_customer.name };
+        if (!cErr && createdRow?.customer_id) {
+          resolved = { id: createdRow.customer_id, name: result.new_customer.name };
+          accountOperationId.current = newOperationId();
+        }
       }
 
       const items: LineItem[] = (result.line_items ?? []).map((li) => {

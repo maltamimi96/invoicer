@@ -1032,7 +1032,7 @@ export function registerTools(register: ToolFn): void {
         return errorText("Stripe isn't connected or charges aren't enabled. Connect from Settings → Payment first.");
       }
       const { data: invoice } = await t(ctx, "invoices")
-        .select("id, number, total, amount_paid, customer_id")
+        .select("id, number, total, amount_paid, customer_id, currency")
         .eq("id", args.invoice_id).eq("business_id", ctx.businessId).maybeSingle();
       if (!invoice) return errorText("Invoice not found");
 
@@ -1046,7 +1046,7 @@ export function registerTools(register: ToolFn): void {
 
       const { getStripe, toStripeAmount, computeApplicationFeeAmount } = await import("@/lib/stripe");
       const stripe = getStripe();
-      const currency = (biz.currency || "GBP").toLowerCase();
+      const currency = String(invoice.currency).toLowerCase();
       const baseUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || "https://kireihq.com";
 
       const session = await stripe.checkout.sessions.create({
@@ -1085,12 +1085,13 @@ export function registerTools(register: ToolFn): void {
       if (!biz?.revolut_enabled || !biz.revolut_secret_enc) return errorText("Revolut isn't enabled for this business.");
 
       const { data: invoice } = await t(ctx, "invoices")
-        .select("id, number, total, amount_paid, customer_id").eq("id", args.invoice_id).eq("business_id", ctx.businessId).maybeSingle();
+        .select("id, number, total, amount_paid, customer_id, currency").eq("id", args.invoice_id).eq("business_id", ctx.businessId).maybeSingle();
       if (!invoice) return errorText("Invoice not found.");
 
       const balance = Math.max(0, Number(invoice.total) - Number(invoice.amount_paid ?? 0));
       const requested = args.amount ?? balance;
       if (requested < 0.5) return errorText("Nothing to pay on this invoice.");
+      if (requested > balance + 0.00001) return errorText("Amount cannot exceed the invoice balance.");
 
       const { data: customer } = invoice.customer_id
         ? await t(ctx, "customers").select("email").eq("id", invoice.customer_id).maybeSingle()
@@ -1101,7 +1102,7 @@ export function registerTools(register: ToolFn): void {
         secret: decryptSecret(biz.revolut_secret_enc),
         mode: (biz.revolut_mode as RevolutMode) ?? "sandbox",
         amountMinor: toRevolutAmount(requested),
-        currency: (biz.currency as string) || "AUD",
+        currency: String(invoice.currency),
         description: `Invoice ${invoice.number}`,
         customerEmail: customer?.email ?? null,
         reference: invoice.id,
@@ -1111,7 +1112,7 @@ export function registerTools(register: ToolFn): void {
 
       await t(ctx, "revolut_orders").upsert({
         order_id: order.id, business_id: ctx.businessId, invoice_id: invoice.id,
-        amount: requested, currency: (biz.currency as string) || "AUD", portal_token: null,
+        amount: requested, currency: String(invoice.currency), portal_token: null,
       });
 
       return text({ payment_url: order.checkout_url, amount: requested });

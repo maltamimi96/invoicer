@@ -3,6 +3,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { decryptSecret } from "@/lib/crypto";
 import { fromRevolutAmount, retrieveRevolutOrder, revolutOrderIsPaid, verifyRevolutSignature, type RevolutMode } from "@/lib/revolut";
 import { recordRevolutPayment } from "@/lib/revolut-payments";
+import { recordPaymentReversal } from "@/lib/lifecycle/payments";
+import { projectPaymentNow } from "@/lib/lifecycle/projector";
 
 // Revolut webhook. Payload carries an order id; we map it back to the business,
 // verify the signature against THAT business's webhook secret, then re-fetch the
@@ -10,7 +12,7 @@ import { recordRevolutPayment } from "@/lib/revolut-payments";
 export async function POST(req: NextRequest) {
   const raw = await req.text();
 
-  let payload: { event?: string; order_id?: string };
+  let payload: { event?: string; event_id?: string; order_id?: string };
   try {
     payload = JSON.parse(raw);
   } catch {
@@ -26,7 +28,7 @@ export async function POST(req: NextRequest) {
     const t = (n: string) => (sb as any).from(n);
 
     const { data: map } = await t("revolut_orders")
-      .select("business_id, invoice_id, amount, portal_token").eq("order_id", orderId).maybeSingle();
+      .select("business_id, invoice_id, amount, currency, portal_token").eq("order_id", orderId).maybeSingle();
     if (!map) return NextResponse.json({ ok: true }); // unknown order — not ours
 
     const { data: biz } = await t("businesses")
@@ -48,6 +50,24 @@ export async function POST(req: NextRequest) {
     const secret = decryptSecret(biz.revolut_secret_enc);
     const mode = (biz.revolut_mode as RevolutMode) ?? "sandbox";
     const order = await retrieveRevolutOrder(secret, mode, orderId);
+    const normalizedState = String(order.state ?? "").toLowerCase();
+    if (["refunded", "reversed"].includes(normalizedState)) {
+      const { data: original } = await t("payments").select("id")
+        .eq("business_id", map.business_id).eq("provider", "revolut").eq("provider_payment_id", orderId).maybeSingle();
+      if (!original) throw new Error("Original Revolut payment evidence was not found");
+      const providerTime = order.updated_at;
+      if (!providerTime) throw new Error("Revolut correction has no authoritative effective time");
+      const effectiveAt = typeof providerTime === "number"
+        ? new Date(providerTime < 1_000_000_000_000 ? providerTime * 1000 : providerTime).toISOString()
+        : new Date(providerTime).toISOString();
+      const reversal = await recordPaymentReversal(sb, {
+        businessId: map.business_id, originalPaymentId: original.id, kind: "refund",
+        amount: Number(map.amount), effectiveAt, reason: `Revolut ${normalizedState}`,
+        provider: "revolut", providerEventId: payload.event_id ?? `${payload.event ?? normalizedState}:${orderId}:${effectiveAt}`,
+      });
+      const projection = await projectPaymentNow(sb, reversal.outboxId, `revolut-correction:${orderId}`);
+      return NextResponse.json({ ok: true, projection });
+    }
     if (!revolutOrderIsPaid(order.state)) return NextResponse.json({ ok: true }); // not paid (yet)
     const orderAmount = order.order_amount ?? order.amount;
     const providerCurrency = String(orderAmount?.currency ?? order.currency ?? "").toUpperCase();
@@ -55,16 +75,17 @@ export async function POST(req: NextRequest) {
     if (!providerCurrency || !Number.isFinite(providerMinor)) {
       throw new Error("Revolut order is missing authoritative amount or currency");
     }
-    const expectedCurrency = String(biz.currency ?? "AUD").toUpperCase();
+    const expectedCurrency = String(map.currency).toUpperCase();
     if (providerCurrency !== expectedCurrency || Math.abs(fromRevolutAmount(providerMinor) - Number(map.amount)) > 0.00001) {
       throw new Error("Revolut order amount or currency does not match the invoice payment request");
     }
     const providerTime = order.updated_at ?? order.created_at;
+    if (!providerTime) throw new Error("Revolut order has no authoritative completion time");
     const effectiveAt = typeof providerTime === "number"
       ? new Date(providerTime < 1_000_000_000_000 ? providerTime * 1000 : providerTime).toISOString()
-      : providerTime ? new Date(providerTime).toISOString() : new Date().toISOString();
+      : new Date(providerTime).toISOString();
 
-    await recordRevolutPayment(sb, {
+    const recorded = await recordRevolutPayment(sb, {
       businessId: map.business_id,
       invoiceId: map.invoice_id,
       orderId,
@@ -73,11 +94,12 @@ export async function POST(req: NextRequest) {
       currency: providerCurrency,
       effectiveAt,
     });
+    if (recorded.projection === "pending") console.warn("[revolut/webhook] payment recorded; customer update pending", orderId);
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, projection: recorded.projection });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[revolut/webhook]", message);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: "Payment event could not be processed" }, { status: 500 });
   }
 }

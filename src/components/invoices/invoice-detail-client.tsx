@@ -151,7 +151,7 @@ export function InvoiceDetailClient({
     try {
       const paid = parseFloat(paymentAmount);
       paymentOperationId.current ??= crypto.randomUUID();
-      await addPayment(invoice.id, {
+      const result = await addPayment(invoice.id, {
         amount: paid,
         date: paymentDate,
         method: paymentMethod,
@@ -159,7 +159,9 @@ export function InvoiceDetailClient({
         operation_id: paymentOperationId.current,
       });
       paymentOperationId.current = null;
-      toast.success("Payment recorded");
+      toast.success(result.projection === "projected"
+        ? "Payment recorded and customer lifecycle updated"
+        : "Payment recorded; customer update pending");
       setShowPayment(false);
       // If this payment closes the invoice, celebrate.
       // amount_paid arrives as a string, so this was "100.00" + 50 → "100.0050"

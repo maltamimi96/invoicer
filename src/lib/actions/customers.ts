@@ -108,7 +108,7 @@ type CreateCustomerInput =
   & Partial<Pick<Customer, "account_type" | "website" | "secondary_phone" | "contact_role" | "preferred_contact" | "state" | "allowed_payment_methods">>
   & { operation_id: string };
 
-export async function createCustomer(payload: CreateCustomerInput): Promise<Customer> {
+export async function createCustomer(payload: CreateCustomerInput): Promise<Customer & { lead_id: string }> {
   const supabase = await createClient();
   const user = await getUser();
 
@@ -153,7 +153,7 @@ export async function createCustomer(payload: CreateCustomerInput): Promise<Cust
   // an email the client never gets, with nothing to show it went missing.
   // emitAutomationEvent swallows its own errors, so this can't fail the create.
   await emitAutomationEvent(supabase, businessId, "lead.created", "lead", created.leadId);
-  return data as Customer;
+  return { ...(data as Customer), lead_id: created.leadId };
 }
 
 export async function updateCustomer(id: string, payload: Partial<Customer>): Promise<Customer> {

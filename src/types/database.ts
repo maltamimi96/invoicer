@@ -220,6 +220,7 @@ export interface Invoice {
   tax_total: number;
   total: number;
   amount_paid: number;
+  currency?: string;
   notes: string | null;
   terms: string | null;
   site_id: string | null;
@@ -246,6 +247,7 @@ export interface Quote {
   discount_amount: number;
   tax_total: number;
   total: number;
+  currency?: string;
   notes: string | null;
   terms: string | null;
   invoice_id: string | null;
@@ -275,7 +277,9 @@ export interface Payment {
   id: string;
   business_id: string;
   invoice_id: string;
-  user_id: string;
+  user_id: string | null;
+  customer_id: string;
+  lead_id: string | null;
   amount: number;
   date: string;
   method: string | null;
@@ -289,9 +293,16 @@ export interface Payment {
   provider_session_id: string | null;
   provider_fee: number | null;
   provider_platform_fee: number | null;
-  currency: string | null;
-  reversed_payment_id: string | null;
-  reversal_kind: string | null;
+  currency: string;
+  evidence_key: string;
+  source_type: string;
+  evidence_kind: "payment" | "refund" | "reversal" | "dispute" | "correction";
+  evidence_status: "committed" | "pending" | "failed";
+  reverses_payment_id: string | null;
+  reversal_reason: string | null;
+  provider_gross_amount: number | null;
+  surcharge_amount: number;
+  provider_account_id: string | null;
   created_at: string;
 }
 

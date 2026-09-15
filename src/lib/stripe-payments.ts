@@ -21,6 +21,8 @@ interface RecordOpts {
   /** Checkout session id, if the payment came via hosted Checkout. */
   sessionId?: string | null;
   amount: number;
+  /** Provider gross capture, including any card surcharge. */
+  grossAmount?: number;
   currency: string;
   /** Connected account the charge lives on (for fee lookup). */
   connectedAcct?: string | null;
@@ -100,18 +102,24 @@ export async function recordStripePayment(
   sb: any,
   stripe: Stripe,
   opts: RecordOpts,
-): Promise<boolean> {
+): Promise<{ created: boolean; projection: "projected" | "pending" }> {
   const { businessId, invoiceId, piId } = opts;
+
+  const { data: business } = await sb.from("businesses")
+    .select("stripe_account_id").eq("id", businessId).maybeSingle();
+  if (!business?.stripe_account_id || !opts.connectedAcct || business.stripe_account_id !== opts.connectedAcct) {
+    throw new Error("Stripe connected account does not match this business");
+  }
 
   const { data: invoice } = await sb.from("invoices")
     .select("id, total, amount_paid, parent_invoice_id, user_id, status, number, customer_id")
     .eq("id", invoiceId).eq("business_id", businessId).single();
   if (!invoice) {
     console.warn("[stripe] invoice not found for payment", invoiceId);
-    return false;
+    throw new Error("Invoice not found for Stripe payment");
   }
 
-  const fees = await lookupFees(stripe, piId, opts.connectedAcct, opts.currency, opts.amount);
+  const fees = await lookupFees(stripe, piId, opts.connectedAcct, opts.currency, opts.grossAmount ?? opts.amount);
   const effectiveAt = fees.effectiveAt ?? opts.effectiveAt ?? new Date().toISOString();
 
   const recorded = await recordCommittedPayment(sb, {
@@ -128,11 +136,14 @@ export async function recordStripePayment(
     providerSessionId: opts.sessionId ?? null,
     providerFee: fees.stripeFee || null,
     providerPlatformFee: fees.applicationFee || null,
+    providerGrossAmount: opts.grossAmount ?? opts.amount,
+    surchargeAmount: (opts.grossAmount ?? opts.amount) - opts.amount,
+    providerAccountId: opts.connectedAcct,
     currency: opts.currency,
     effectiveAt,
   });
-  await projectPaymentNow(sb, recorded.outboxId, `stripe:${piId}`);
-  if (recorded.kind === "reused") return false;
+  const projection = await projectPaymentNow(sb, recorded.outboxId, `stripe:${piId}`);
+  if (recorded.kind === "reused") return { created: false, projection };
 
   await revalidateInvoiceViews(invoiceId);
 
@@ -148,7 +159,7 @@ export async function recordStripePayment(
     console.warn("[stripe] receipt email failed", err);
   }
 
-  return true;
+  return { created: true, projection };
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

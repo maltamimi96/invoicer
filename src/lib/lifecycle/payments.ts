@@ -25,12 +25,51 @@ export type CommittedPaymentInput = {
   providerSessionId?: string | null;
   providerFee?: number | null;
   providerPlatformFee?: number | null;
+  providerGrossAmount?: number | null;
+  surchargeAmount?: number | null;
+  providerAccountId?: string | null;
   currency?: string | null;
   effectiveAt?: string | null;
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PROVIDER_OPERATION_NAMESPACE = "6f450957-c66f-4d36-899f-6cf36afbcbd2";
+const REVERSAL_OPERATION_NAMESPACE = "e894636c-a9c1-4e24-a9e4-c0113592bac3";
+
+export async function recordPaymentReversal(
+  db: LifecycleDb,
+  input: {
+    businessId: string; originalPaymentId: string; kind: "refund" | "reversal" | "dispute" | "correction";
+    amount: number; effectiveAt: string; reason: string; actorUserId?: string | null;
+    operationId?: string; provider?: string | null; providerEventId?: string | null;
+  },
+): Promise<CommittedPaymentResult> {
+  if (!Number.isFinite(input.amount) || input.amount <= 0) throw new Error("Reversal amount must be positive");
+  if (!input.effectiveAt) throw new Error("An authoritative reversal time is required");
+  const operationId = input.operationId ?? uuidv5(
+    `${input.businessId}:${input.provider ?? "manual"}:${input.providerEventId ?? `${input.originalPaymentId}:${input.kind}:${input.effectiveAt}`}`,
+    REVERSAL_OPERATION_NAMESPACE,
+  );
+  const { data, error } = await db.rpc("record_payment_reversal", {
+    p_business_id: input.businessId,
+    p_original_payment_id: input.originalPaymentId,
+    p_kind: input.kind,
+    p_amount: input.amount,
+    p_effective_at: input.effectiveAt,
+    p_operation_id: operationId,
+    p_reason: input.reason,
+    p_actor_id: input.actorUserId ?? null,
+    p_provider: input.provider ?? null,
+    p_provider_event_id: input.providerEventId ?? null,
+  }).single();
+  if (error || !data?.payment_id || !data?.outbox_id) throw new Error(error?.message ?? "Could not record payment reversal");
+  return {
+    kind: data.already_recorded ? "reused" : "created",
+    paymentId: data.payment_id,
+    outboxId: data.outbox_id,
+    projection: "pending",
+  };
+}
 
 /**
  * Commit payment evidence through the database-owned ingestion boundary. The
@@ -69,6 +108,9 @@ export async function recordCommittedPayment(
       p_provider_session_id: input.providerSessionId ?? null,
       p_provider_fee: input.providerFee ?? null,
       p_provider_platform_fee: input.providerPlatformFee ?? null,
+      p_provider_gross_amount: input.providerGrossAmount ?? input.amount,
+      p_surcharge_amount: input.surchargeAmount ?? 0,
+      p_provider_account_id: input.providerAccountId ?? null,
     };
   } else {
     if (!input.operationId || !UUID_RE.test(input.operationId)) throw new Error("A stable payment operation ID is required");

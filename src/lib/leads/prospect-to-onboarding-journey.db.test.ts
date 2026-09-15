@@ -188,10 +188,10 @@ describe.skipIf(!RUN_DB_TESTS)("prospect -> lead -> onboarding, against real Pos
     vi.clearAllMocks();
   });
 
-  it("the exact reported bug, end to end, against real Postgres: prospect with no email -> lead plus hidden account shell -> lead edited -> onboarding form send now succeeds and DB carries the email", async () => {
+  it("prospect with no email -> lead plus hidden account shell -> lead edited -> qualification form send succeeds", async () => {
     const { convertProspectToLead } = await import("@/lib/actions/prospects");
     const { ensureContactForLead } = await import("@/lib/leads/promote");
-    const { sendOnboardingFormToLead } = await import("@/lib/onboarding/send");
+    const { sendPublicFormTo } = await import("@/lib/forms/invite");
     const { sendEmail } = await import("@/lib/email");
 
     // Step 1: a prospect sourced with NO email (the normal case — Google
@@ -217,11 +217,20 @@ describe.skipIf(!RUN_DB_TESTS)("prospect -> lead -> onboarding, against real Pos
 
     // A lead-safe qualification form to send it. Unclassified and customer
     // onboarding forms deliberately fail closed before payment.
-    const { data: form, error: formErr } = await userClient.from("onboarding_forms").insert({
-      business_id: businessId, name: "Intake", status: "active", purpose: "qualification",
+    const formSlug = `intake-${randomUUID()}`;
+    const { data: form, error: formErr } = await userClient.from("public_forms").insert({
+      business_id: businessId, name: "Intake", slug: formSlug, status: "draft",
       schema: [{ id: "f1", type: "text", label: "Notes" }],
     }).select("id").single();
     if (formErr || !form) throw new Error(`form insert failed: ${formErr?.message}`);
+    const { error: classifyError } = await userClient.rpc("classify_form_purpose", {
+      p_business_id: businessId, p_form_kind: "public", p_form_id: form.id,
+      p_purpose: "qualification", p_actor_id: userId,
+    });
+    if (classifyError) throw new Error(`form classification failed: ${classifyError.message}`);
+    const { error: activationError } = await userClient.from("public_forms")
+      .update({ status: "published" }).eq("id", form.id).eq("business_id", businessId);
+    if (activationError) throw new Error(`form activation failed: ${activationError.message}`);
 
     // Step 3: THE TRAP. Preparing the same lead must reuse the shell minted at
     // promotion rather than forking a second account — it still has no email.
@@ -245,13 +254,16 @@ describe.skipIf(!RUN_DB_TESTS)("prospect -> lead -> onboarding, against real Pos
     const { data: stillNoEmail } = await userClient.from("customers").select("email").eq("id", minted.customerId).single();
     expect(stillNoEmail!.email).toBeNull();
 
-    // Step 5: send the onboarding form. This is the owner's exact reported
-    // bug. Must now succeed.
-    const res = await sendOnboardingFormToLead(userClient, businessId, form.id, leadId!);
+    // Step 5: resolve the lead account again so its missing identity fields
+    // are backfilled, then send the lead-safe qualification form.
+    await ensureContactForLead(userClient, businessId, leadId!);
+    const res = await sendPublicFormTo(
+      userClient, businessId, form.id, { kind: "lead", id: leadId! }, { createdBy: userId },
+    );
 
+    if (!res.ok) throw new Error(`unreachable — qualification send failed: ${(res as { error: string }).error}`);
     expect(res.ok).toBe(true);
-    if (!res.ok) throw new Error(`unreachable — sendOnboardingFormToLead failed: ${(res as { error: string }).error}`);
-    expect(res.url).toContain("/portal/");
+    expect(res.url).toContain(`/f/${formSlug}`);
     expect(sendEmail).toHaveBeenCalledTimes(1);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((sendEmail as any).mock.calls[0][0].to).toBe("roofer@example.com");
@@ -261,9 +273,10 @@ describe.skipIf(!RUN_DB_TESTS)("prospect -> lead -> onboarding, against real Pos
     const { data: contactAfter } = await userClient.from("customers").select("email").eq("id", minted.customerId).single();
     expect(contactAfter!.email).toBe("roofer@example.com");
 
-    const { data: onboardingReq } = await userClient.from("onboarding_requests")
+    const { data: invite } = await userClient.from("public_form_invites")
       .select("id, customer_id, lead_id").eq("form_id", form.id).eq("business_id", businessId).single();
-    expect(onboardingReq!.customer_id).toBe(minted.customerId);
+    expect(invite!.lead_id).toBe(leadId);
+    expect(invite!.customer_id).toBeNull();
   });
 
   it("upsert_lead dedupe: same phone + same business, twice, is one lead not two — identity_key set, source_refs merged", async () => {
@@ -329,13 +342,12 @@ describe.skipIf(!RUN_DB_TESTS)("prospect -> lead -> onboarding, against real Pos
     }).select("id").single();
     if (leadErr || !lead) throw new Error(`lead insert failed: ${leadErr?.message}`);
 
-    const { data: contact, error: custErr } = await userClient.from("customers").insert({
-      business_id: businessId, user_id: userId, name: "updateLead Coverage Test",
-      email: null, lifecycle_stage: "lead",
-    }).select("id").single();
-    if (custErr || !contact) throw new Error(`customer insert failed: ${custErr?.message}`);
-
-    await userClient.from("leads").update({ customer_id: contact.id }).eq("id", lead.id);
+    const { data: resolved, error: custErr } = await userClient.rpc("ensure_account_for_lead", {
+      p_business_id: businessId, p_lead_id: lead.id, p_actor_id: userId,
+    }).single();
+    const resolvedRow = resolved as { customer_id?: string } | null;
+    if (custErr || !resolvedRow?.customer_id) throw new Error(`customer resolution failed: ${custErr?.message}`);
+    const contact = { id: resolvedRow.customer_id };
 
     const { updateLead } = await import("@/lib/actions/leads");
     await updateLead(lead.id, { email: "roofer-updatelead@example.com" });
@@ -358,13 +370,13 @@ describe.skipIf(!RUN_DB_TESTS)("prospect -> lead -> onboarding, against real Pos
     }).select("id").single();
     if (leadErr || !lead) throw new Error(`lead insert failed: ${leadErr?.message}`);
 
-    const { data: contact, error: custErr } = await userClient.from("customers").insert({
-      business_id: businessId, user_id: userId, name: "Stale Email Test",
-      email: "accounts@example.com", lifecycle_stage: "lead",
-    }).select("id").single();
-    if (custErr || !contact) throw new Error(`customer insert failed: ${custErr?.message}`);
-
-    await userClient.from("leads").update({ customer_id: contact.id }).eq("id", lead.id);
+    const { data: resolved, error: custErr } = await userClient.rpc("ensure_account_for_lead", {
+      p_business_id: businessId, p_lead_id: lead.id, p_actor_id: userId,
+    }).single();
+    const resolvedRow = resolved as { customer_id?: string } | null;
+    if (custErr || !resolvedRow?.customer_id) throw new Error(`customer resolution failed: ${custErr?.message}`);
+    const contact = { id: resolvedRow.customer_id };
+    await userClient.from("customers").update({ email: "accounts@example.com" }).eq("id", contact.id);
 
     const { ensureContactForLead } = await import("@/lib/leads/promote");
     await ensureContactForLead(userClient, businessId, lead.id);

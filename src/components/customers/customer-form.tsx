@@ -204,7 +204,9 @@ export function CustomerForm({
       }
 
       if (onSuccess) { onSuccess(result); return; }
-      router.push(`/customers/${result.id}`);
+      router.push(customer
+        ? `/customers/${result.id}`
+        : `/leads/${"lead_id" in result ? result.lead_id : ""}`);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Something went wrong");
     }
@@ -477,7 +479,7 @@ export function CustomerForm({
           className={`flex-1 inline-flex items-center justify-center gap-2  bg-primary text-primary-foreground text-sm font-semibold shadow-sm cursor-pointer ${isSubmitting ? "opacity-70" : ""}`}
         >
           {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-          {customer ? "Save changes" : "Create customer"}
+          {customer ? "Save changes" : "Create lead account"}
         </AnimatedPress>
       </div>
     </form>

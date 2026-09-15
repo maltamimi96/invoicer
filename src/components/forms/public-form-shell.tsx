@@ -10,7 +10,8 @@ const tbl = (sb: any, name: string) => sb.from(name);
 export async function PublicFormShell({ slug, embed, invite }: { slug: string; embed?: boolean; invite?: string }) {
   const sb = createAdminClient();
   const { data: form } = await tbl(sb, "public_forms")
-    .select("id, business_id, name, description, status, schema, settings, theme").eq("slug", slug).maybeSingle();
+    .select("id, business_id, name, description, status, purpose, schema, settings, theme")
+    .eq("slug", slug).eq("purpose", "qualification").maybeSingle();
   if (!form || form.status !== "published") notFound();
 
   const { data: business } = await tbl(sb, "businesses").select("name, logo_url").eq("id", form.business_id).maybeSingle();

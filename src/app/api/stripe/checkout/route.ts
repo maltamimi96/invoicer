@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: invoice } = await (sb as any).from("invoices")
-    .select("id, number, total, amount_paid, status, customer_id, business_id")
+    .select("id, number, total, amount_paid, status, customer_id, business_id, currency")
     .eq("id", invoiceId)
     .eq("business_id", link.business_id)
     .eq("customer_id", link.customer_id)
@@ -65,7 +65,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Nothing left to pay" }, { status: 400 });
   }
 
-  const currency = (business.currency || "GBP").toLowerCase();
+  const currency = String(invoice.currency).toLowerCase();
   const amountUnit = toStripeAmount(balance, currency);
   const applicationFee = computeApplicationFeeAmount(balance, currency, business.platform_fee_percent != null ? Number(business.platform_fee_percent) : null);
 

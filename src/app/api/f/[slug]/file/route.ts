@@ -12,7 +12,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
   if (!path) return NextResponse.json({ error: "path required" }, { status: 400 });
 
   const sb = createAdminClient();
-  const { data: form } = await tbl(sb, "public_forms").select("id, business_id, status").eq("slug", slug).maybeSingle();
+  const { data: form } = await tbl(sb, "public_forms").select("id, business_id, status, purpose")
+    .eq("slug", slug).eq("purpose", "qualification").maybeSingle();
   if (!form || form.status !== "published") return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (!path.startsWith(`${form.business_id}/${form.id}/`)) return NextResponse.json({ error: "Not found" }, { status: 404 });
 

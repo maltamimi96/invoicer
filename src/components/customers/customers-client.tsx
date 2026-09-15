@@ -105,7 +105,7 @@ export function CustomersClient({
             </button>
             <Link href="/customers/new">
               <AnimatedPress className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-primary text-primary-foreground text-sm font-semibold shadow-sm">
-                <Plus className="w-4 h-4" /> Add customer
+                <Plus className="w-4 h-4" /> Add lead account
               </AnimatedPress>
             </Link>
           </>
@@ -177,7 +177,7 @@ export function CustomersClient({
           gradient="primary"
           title={search ? "No matches" : "No customers yet"}
           hint={search ? "Try a different search term." : "Add your first customer to get started."}
-          cta={!search ? { label: "Add customer", href: "/customers/new", icon: <Plus className="w-4 h-4" /> } : undefined}
+          cta={!search ? { label: "Add lead account", href: "/customers/new", icon: <Plus className="w-4 h-4" /> } : undefined}
         />
       ) : (
         <div className="rounded-xl border border-border bg-card overflow-hidden">

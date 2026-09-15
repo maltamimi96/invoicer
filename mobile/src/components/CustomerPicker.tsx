@@ -9,6 +9,7 @@ interface CustomerLite {
   name: string;
   email: string | null;
   phone: string | null;
+  lifecycle_stage: "lead" | "client";
 }
 
 /** Inline dropdown trigger + modal customer picker with live search. */
@@ -26,7 +27,7 @@ export function CustomerPicker({
   useEffect(() => {
     if (!open) return;
     supabase.from("customers")
-      .select("id, name, email, phone")
+      .select("id, name, email, phone, lifecycle_stage")
       .eq("business_id", businessId)
       .eq("archived", false)
       .order("name", { ascending: true })
@@ -55,7 +56,7 @@ export function CustomerPicker({
         })}
       >
         <Text style={{ flex: 1, fontSize: 14, color: value ? colors.text : colors.muted }}>
-          {value?.name ?? "Pick a customer…"}
+          {value?.name ?? "Pick an account…"}
         </Text>
         <ChevronDown size={16} color={colors.muted} />
       </Pressable>
@@ -63,7 +64,7 @@ export function CustomerPicker({
       <Modal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
         <View style={{ flex: 1, backgroundColor: colors.canvas, padding: space.lg, paddingTop: space.xl }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, marginBottom: space.md }}>
-            <Text style={{ flex: 1, fontSize: 18, fontWeight: "700", color: colors.text }}>Pick a customer</Text>
+            <Text style={{ flex: 1, fontSize: 18, fontWeight: "700", color: colors.text }}>Pick an account</Text>
             <Pressable onPress={() => setOpen(false)} hitSlop={8}>
               <X size={22} color={colors.text} />
             </Pressable>
@@ -85,13 +86,15 @@ export function CustomerPicker({
             data={filtered}
             keyExtractor={(c) => c.id}
             ItemSeparatorComponent={() => <View style={{ height: 1, backgroundColor: colors.hairline }} />}
-            ListEmptyComponent={<Text style={{ color: colors.muted, textAlign: "center", marginTop: space.xl }}>No customers</Text>}
+            ListEmptyComponent={<Text style={{ color: colors.muted, textAlign: "center", marginTop: space.xl }}>No accounts</Text>}
             renderItem={({ item }) => (
               <Pressable
                 onPress={() => { onChange({ id: item.id, name: item.name }); setOpen(false); }}
                 style={({ pressed }) => ({ paddingVertical: space.sm + 2, opacity: pressed ? 0.6 : 1 })}
               >
-                <Text style={{ fontSize: 15, fontWeight: "600", color: colors.text }}>{item.name}</Text>
+                <Text style={{ fontSize: 15, fontWeight: "600", color: colors.text }}>
+                  {item.name}{item.lifecycle_stage === "lead" ? " — Lead account" : ""}
+                </Text>
                 {(item.email || item.phone) && (
                   <Text style={{ fontSize: 12, color: colors.muted, marginTop: 2 }}>
                     {[item.phone, item.email].filter(Boolean).join(" · ")}

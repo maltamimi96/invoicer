@@ -26,7 +26,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
 
   const sb = createAdminClient();
   const { data: form } = await tbl(sb, "public_forms")
-    .select("id, business_id, status, schema").eq("slug", slug).maybeSingle();
+    .select("id, business_id, status, purpose, schema").eq("slug", slug).eq("purpose", "qualification").maybeSingle();
   if (!form || form.status !== "published") return NextResponse.json({ error: "Form not found" }, { status: 404 });
 
   let fd: FormData;

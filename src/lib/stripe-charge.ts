@@ -29,7 +29,7 @@ export async function chargeInvoiceToSavedCard(
   businessId: string,
 ): Promise<ChargeResult> {
   const { data: invoice } = await sb.from("invoices")
-    .select("id, number, total, amount_paid, status, customer_id")
+    .select("id, number, total, amount_paid, status, customer_id, currency")
     .eq("id", invoiceId).eq("business_id", businessId).maybeSingle();
   if (!invoice) return { ok: false, reason: "not_eligible", message: "Invoice not found" };
   if (invoice.status === "cancelled" || invoice.status === "draft") {
@@ -70,7 +70,7 @@ export async function chargeInvoiceToSavedCard(
     return { ok: false, reason: "not_eligible", message: "Customer has autopay disabled" };
   }
 
-  const currency = (biz.currency || "GBP").toLowerCase();
+  const currency = String(invoice.currency).toLowerCase();
   const surcharge = computeSurcharge(balance, {
     enabled: biz.card_surcharge_enabled,
     percent: biz.card_surcharge_percent,
@@ -113,6 +113,7 @@ export async function chargeInvoiceToSavedCard(
         invoiceId: invoice.id,
         piId: pi.id,
         amount: balance,
+        grossAmount: chargeTotal,
         currency: currency.toUpperCase(),
         connectedAcct: biz.stripe_account_id,
         portalToken: null,
