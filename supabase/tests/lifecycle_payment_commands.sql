@@ -1,7 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(33);
+SELECT plan(34);
 
 INSERT INTO auth.users(id,aud,role,email,created_at,updated_at) VALUES
 ('11000000-0000-0000-0000-000000000001','authenticated','authenticated','p2-owner@test.local',now(),now()),
@@ -113,6 +113,23 @@ SELECT ok((SELECT count(*)=1 FROM public.lifecycle_events WHERE event_type='cust
 SELECT ok((SELECT status='won' FROM public.leads WHERE id='41000000-0000-0000-0000-000000000002'),'second payment closes only Lead B');
 
 -- Refund is append-only, repairs balance, and never demotes historical Customer.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims','{"role":"authenticated","sub":"11000000-0000-0000-0000-000000000001"}',true);
+DO $$ BEGIN
+  BEGIN
+    PERFORM * FROM public.record_payment_reversal(
+      '21000000-0000-0000-0000-000000000001',
+      (SELECT id FROM public.payments WHERE evidence_key='stripe:pi_late'),
+      'correction',1,'2026-09-12T09:00:00Z','61000000-0000-0000-0000-000000000009',
+      'manual provider correction','11000000-0000-0000-0000-000000000001',NULL,NULL);
+    RAISE EXCEPTION 'authenticated provider correction succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+SELECT pass('authenticated owner cannot manually correct provider-backed evidence');
+RESET ROLE;
+SET LOCAL ROLE service_role;
+SELECT set_config('request.jwt.claims','{"role":"service_role"}',true);
+
 SELECT * FROM public.record_payment_reversal(
  '21000000-0000-0000-0000-000000000001',:'late_payment_id','refund',40,'2026-09-12T10:00:00Z',
  '61000000-0000-0000-0000-000000000003','full refund',NULL,'stripe','re_late'
