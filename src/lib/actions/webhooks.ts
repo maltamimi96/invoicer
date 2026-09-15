@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getActiveBizId } from "@/lib/active-business";
 import { canManageSettings, type Role } from "@/lib/permissions";
+import { resolveWebhookDestination } from "@/lib/webhook-destination";
 import type { BusinessWebhook, WebhookEvent, WebhookDelivery } from "@/types/database";
 
 import { getUser } from "@/lib/auth";
@@ -58,13 +59,13 @@ export async function createWebhook(input: {
   if (!input.url || !input.label) throw new Error("URL and label are required");
   if (!input.events.length) throw new Error("Select at least one event");
 
-  try { new URL(input.url); } catch { throw new Error("Invalid URL"); }
+  const destination = await resolveWebhookDestination(input.url);
 
   const sb = createAdminClient();
   const { data, error } = await tbl(sb, "business_webhooks")
     .insert({
       business_id: businessId,
-      url: input.url,
+      url: destination.url.toString(),
       label: input.label,
       events: input.events,
       secret: input.secret || null,
@@ -81,6 +82,12 @@ export async function createWebhook(input: {
 export async function updateWebhookEnabled(id: string, enabled: boolean): Promise<void> {
   const { businessId } = await getCallerContext();
   const sb = createAdminClient();
+  if (enabled) {
+    const { data: existing, error: readError } = await tbl(sb, "business_webhooks")
+      .select("url").eq("id", id).eq("business_id", businessId).single();
+    if (readError || !existing?.url) throw new Error("Webhook not found");
+    await resolveWebhookDestination(existing.url);
+  }
   const { error } = await tbl(sb, "business_webhooks")
     .update({ enabled, updated_at: new Date().toISOString() })
     .eq("id", id)

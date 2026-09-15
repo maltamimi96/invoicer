@@ -12,6 +12,10 @@
  */
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  postWebhookToValidatedDestination,
+  WebhookDestinationError,
+} from "@/lib/webhook-destination";
 import type { WebhookEvent, BusinessWebhook } from "@/types/database";
 
 interface WebhookPayload {
@@ -59,25 +63,17 @@ async function deliverWebhook(
 
   let statusCode: number | null = null;
   let success = false;
-  let responseBody: string | null = null;
   let error: string | null = null;
 
   try {
-    const res = await fetch(webhook.url, {
-      method: "POST",
-      headers,
-      body,
-      signal: AbortSignal.timeout(10_000),
-    });
-
-    statusCode = res.status;
-    success = res.ok;
-    responseBody = await res.text().catch(() => null);
-    if (responseBody && responseBody.length > 1000) {
-      responseBody = responseBody.slice(0, 1000);
-    }
+    statusCode = await postWebhookToValidatedDestination(webhook.url, body, headers);
+    success = statusCode >= 200 && statusCode < 300;
+    if (!success) error = `Webhook endpoint returned HTTP ${statusCode}`;
   } catch (e) {
-    error = e instanceof Error ? e.message : String(e);
+    error = e instanceof WebhookDestinationError
+      ? "Webhook destination was rejected by policy"
+      : e instanceof Error && e.message === "Webhook redirect refused"
+        ? e.message : "Webhook delivery failed";
   }
 
   // Log delivery
@@ -90,7 +86,9 @@ async function deliverWebhook(
       status_code: statusCode,
       success,
       payload,
-      response_body: responseBody,
+      // Response bodies may contain credentials or internal service data. They
+      // are deliberately never read, stored, logged, or returned.
+      response_body: null,
       error,
     })
     .then(() => {});
