@@ -766,7 +766,7 @@ const TOOLS: Anthropic.Tool[] = [
     input_schema: {
       type: "object" as const,
       properties: {
-        status: { type: "string", enum: ["draft", "sent", "accepted", "rejected", "expired"] },
+        status: { type: "string", enum: ["draft", "sent", "rejected", "expired"] },
         customer_id: { type: "string" },
         limit: { type: "number", description: "Max results, default 10" },
       },
@@ -790,7 +790,7 @@ const TOOLS: Anthropic.Tool[] = [
       type: "object" as const,
       properties: {
         quote_id: { type: "string" },
-        status: { type: "string", enum: ["draft", "sent", "accepted", "rejected", "expired"] },
+        status: { type: "string", enum: ["draft", "sent", "rejected", "expired"] },
       },
       required: ["quote_id", "status"],
     },
@@ -1169,6 +1169,7 @@ async function executeTool(
         .from("customers")
         .select("id, name, company, email, phone")
         .eq("business_id", ctx.businessId)
+        .eq("lifecycle_stage", "client")
         .eq("archived", false)
         .or(ilikeAcross(["name", "email", "company"], input.query))
         .limit(8);
@@ -1191,8 +1192,9 @@ async function executeTool(
         tax_number: null,
         notes: null,
         archived: false,
+        operation_id: crypto.randomUUID(),
       });
-      return { id: c.id, name: c.name, email: c.email, message: `Customer "${c.name}" created` };
+      return { id: c.id, name: c.name, email: c.email, message: `Lead account "${c.name}" created` };
     }
 
     case "update_customer": {
@@ -1204,7 +1206,8 @@ async function executeTool(
     case "get_customer_details": {
       const sb = await getRawSupabase();
       const [customerRes, quotesRes, invoicesRes, workOrdersRes] = await Promise.all([
-        sb.from("customers").select("*").eq("id", input.customer_id).eq("business_id", ctx.businessId).single(),
+        sb.from("customers").select("*").eq("id", input.customer_id).eq("business_id", ctx.businessId)
+          .eq("lifecycle_stage", "client").single(),
         sb.from("quotes").select("id, number, status, total, issue_date").eq("customer_id", input.customer_id).eq("business_id", ctx.businessId).order("created_at", { ascending: false }).limit(5),
         sb.from("invoices").select("id, number, status, total, due_date, amount_paid").eq("customer_id", input.customer_id).eq("business_id", ctx.businessId).order("created_at", { ascending: false }).limit(5),
         sb.from("work_orders").select("id, number, title, status, scheduled_date").eq("customer_id", input.customer_id).eq("business_id", ctx.businessId).order("created_at", { ascending: false }).limit(5),

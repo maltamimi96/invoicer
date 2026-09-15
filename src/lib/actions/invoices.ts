@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveBizId } from "@/lib/active-business";
 import { recordCommittedPayment } from "@/lib/lifecycle/payments";
+import { projectPaymentNow } from "@/lib/lifecycle/projector";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { sendEmail, buildBusinessFrom } from "@/lib/email";
 import { invoiceEmailHtml, invoiceEmailSubject } from "@/lib/emails/invoice";
@@ -334,7 +336,7 @@ export async function createProgressInvoice(input: {
 
 export async function addPayment(invoiceId: string, payment: {
   amount: number; date: string; method?: string; reference?: string; notes?: string; operation_id: string;
-}): Promise<void> {
+}): Promise<{ projection: "projected" | "pending" }> {
   const supabase = await createClient();
   const user = await getUser();
 
@@ -370,6 +372,9 @@ export async function addPayment(invoiceId: string, payment: {
     notes: payment.notes ?? null,
     operationId: payment.operation_id,
   });
+  const projection = await projectPaymentNow(
+    createAdminClient(), recorded.outboxId, `manual:${payment.operation_id}`,
+  );
 
   revalidatePath(`/invoices/${invoiceId}`);
   revalidatePath("/invoices");
@@ -378,8 +383,9 @@ export async function addPayment(invoiceId: string, payment: {
     invoice_id: invoiceId,
     payment_id: recorded.paymentId,
     amount: payment.amount,
-    projection: recorded.projection,
+    projection,
   });
+  return { projection };
 }
 
 export async function getPayments(invoiceId: string): Promise<Payment[]> {

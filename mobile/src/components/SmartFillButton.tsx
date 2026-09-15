@@ -118,21 +118,18 @@ export function SmartFillButton({
       } else if (result.new_customer?.name) {
         // Mint the new customer right here so the form has a real id
         const { data: { user } } = await supabase.auth.getUser();
-        const { data: created, error: cErr } = await supabase
-          .from("customers").insert({
-            business_id: businessId, user_id: user?.id,
-            name:    result.new_customer.name,
-            company: result.new_customer.company ?? null,
-            email:   result.new_customer.email ?? null,
-            phone:   result.new_customer.phone ?? null,
-            address: result.new_customer.address ?? null,
-            city:    result.new_customer.city ?? null,
-            postcode: result.new_customer.postcode ?? null,
-            country: result.new_customer.country ?? "Australia",
-            archived: false,
-          })
-          .select("id, name").single();
-        if (!cErr && created) resolved = created as { id: string; name: string };
+        if (!user?.id) throw new Error("You must be signed in");
+        const { data: created, error: cErr } = await supabase.rpc("create_lead_account", {
+          p_business_id: businessId, p_actor_id: user.id,
+          p_operation_key: `mobile-smart-fill:${Date.now()}:${Math.random()}`,
+          p_name: result.new_customer.name, p_company: result.new_customer.company ?? null,
+          p_email: result.new_customer.email ?? null, p_phone: result.new_customer.phone ?? null,
+          p_address: result.new_customer.address ?? null, p_city: result.new_customer.city ?? null,
+          p_postcode: result.new_customer.postcode ?? null, p_country: result.new_customer.country ?? "Australia",
+          p_tax_number: null, p_notes: null,
+        }).single();
+        const createdRow = created as { customer_id?: string } | null;
+        if (!cErr && createdRow?.customer_id) resolved = { id: createdRow.customer_id, name: result.new_customer.name };
       }
 
       const items: LineItem[] = (result.line_items ?? []).map((li) => {

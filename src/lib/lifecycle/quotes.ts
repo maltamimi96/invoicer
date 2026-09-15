@@ -7,6 +7,28 @@ export interface AcceptQuoteResult {
   alreadyAccepted: boolean;
 }
 
+export async function convertAcceptedQuoteToInvoice(
+  db: LifecycleDb,
+  input: { businessId: string; quoteId: string; actorUserId: string; dueDays?: number },
+): Promise<{ quoteId: string; invoiceId: string; invoiceNumber: string; kind: "created" | "reused" }> {
+  const dueDays = input.dueDays ?? 30;
+  if (!Number.isInteger(dueDays) || dueDays < 0 || dueDays > 365) throw new Error("Invalid invoice due period");
+  const { data, error } = await db.rpc("convert_accepted_quote_to_invoice", {
+    p_business_id: input.businessId,
+    p_quote_id: input.quoteId,
+    p_actor_id: input.actorUserId,
+    p_due_days: dueDays,
+  }).single();
+  if (error) throw new Error(error.message ?? "Could not convert accepted quote");
+  if (!data?.quote_id || !data?.invoice_id || !data?.invoice_number) throw new Error("Quote conversion returned no invoice");
+  return {
+    quoteId: data.quote_id,
+    invoiceId: data.invoice_id,
+    invoiceNumber: data.invoice_number,
+    kind: data.already_converted ? "reused" : "created",
+  };
+}
+
 export async function issueQuoteAcceptanceCapability(
   db: LifecycleDb,
   input: { businessId: string; quoteId: string; actorUserId: string; expiresAt?: string },

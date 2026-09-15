@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveBizId } from "@/lib/active-business";
 import { getOnboardingSettings, getOnboardingForms, getOnboardingRequests } from "@/lib/actions/onboarding";
-import { getCustomers } from "@/lib/actions/customers";
+import { listCustomers } from "@/lib/actions/customers";
 import { OnboardingFormsClient } from "@/components/onboarding/onboarding-forms-client";
 
 export default async function OnboardingFormsPage() {
@@ -20,7 +20,7 @@ export default async function OnboardingFormsPage() {
   const [forms, requests, customers] = await Promise.all([
     getOnboardingForms(),
     getOnboardingRequests(),
-    getCustomers(),
+    listCustomers(),
   ]);
 
   return <OnboardingFormsClient enabled forms={forms} requests={requests} customers={customers} />;

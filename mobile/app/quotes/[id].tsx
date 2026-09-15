@@ -72,6 +72,10 @@ export default function QuoteDetail() {
 
   const setStatus = async (status: QuoteFull["status"]) => {
     if (!quote) return;
+    if (status === "accepted") {
+      Alert.alert("Recipient acceptance required", "Send the quote acceptance link to the recipient.");
+      return;
+    }
     setBusy(true);
     const { error } = await supabase.from("quotes").update({ status }).eq("id", quote.id);
     if (error) {
@@ -131,39 +135,14 @@ export default function QuoteDetail() {
     if (!quote || !active) return;
     setBusy(true);
     try {
-      const { data: biz } = await supabase
-        .from("businesses").select("invoice_prefix, invoice_next_number")
-        .eq("id", active.id).single();
-      const prefix = (biz as { invoice_prefix?: string; invoice_next_number?: number })?.invoice_prefix ?? "INV";
-      const nextNum = (biz as { invoice_prefix?: string; invoice_next_number?: number })?.invoice_next_number ?? 1;
-      const number = `${prefix}-${String(nextNum).padStart(4, "0")}`;
-      await supabase.from("businesses").update({ invoice_next_number: nextNum + 1 }).eq("id", active.id);
-
       const { data: { user } } = await supabase.auth.getUser();
-      const today = new Date().toISOString().split("T")[0];
-      const due = new Date(Date.now() + 14 * 86_400_000).toISOString().split("T")[0];
-
-      const { data: created, error } = await supabase
-        .from("invoices")
-        .insert({
-          user_id: user?.id, business_id: active.id, number,
-          status: "draft",
-          customer_id: quote.customer_id,
-          issue_date: today, due_date: due,
-          line_items: quote.line_items,
-          subtotal: quote.subtotal, tax_total: quote.tax_total, total: quote.total,
-          amount_paid: 0, notes: quote.notes, terms: quote.terms,
-        })
-        .select("id").single();
+      if (!user?.id) throw new Error("You must be signed in");
+      const { data: created, error } = await supabase.rpc("convert_accepted_quote_to_invoice", {
+        p_business_id: active.id, p_quote_id: quote.id, p_actor_id: user.id, p_due_days: 14,
+      }).single();
       if (error) throw error;
-
-      // Link the quote → invoice + mark accepted (idempotent if already)
-      await supabase.from("quotes")
-        .update({ invoice_id: (created as { id: string }).id, status: "accepted" })
-        .eq("id", quote.id);
-
-      Alert.alert("Invoice created", `Created ${number} from quote ${quote.number}`);
-      router.replace(`/invoices/${(created as { id: string }).id}` as never);
+      Alert.alert("Invoice created", `Created ${(created as { invoice_number: string }).invoice_number} from quote ${quote.number}`);
+      router.replace(`/invoices/${(created as { invoice_id: string }).invoice_id}` as never);
     } catch (e) {
       Alert.alert("Couldn't convert", e instanceof Error ? e.message : "Unknown error");
     } finally {

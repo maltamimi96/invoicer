@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveBizId } from "@/lib/active-business";
 import { getContracts, getContractTemplates } from "@/lib/actions/contracts";
-import { getCustomers } from "@/lib/actions/customers";
+import { listCustomers } from "@/lib/actions/customers";
 import { ContractsClient } from "@/components/contracts/contracts-client";
 
 export default async function ContractsPage() {
@@ -14,7 +14,7 @@ export default async function ContractsPage() {
 
   const [contracts, customers, templates] = await Promise.all([
     getContracts(),
-    getCustomers(),
+    listCustomers(),
     getContractTemplates(),
   ]);
 

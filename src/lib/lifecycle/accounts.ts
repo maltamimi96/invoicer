@@ -16,6 +16,64 @@ export interface AccountForLeadResult {
   resolution: "linked" | "matched" | "created";
 }
 
+export interface CreateLeadAccountInput {
+  businessId: string;
+  actorUserId: string;
+  operationKey: string;
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  city?: string | null;
+  postcode?: string | null;
+  country?: string | null;
+  company?: string | null;
+  taxNumber?: string | null;
+  notes?: string | null;
+}
+
+export interface CreateLeadAccountResult {
+  leadId: string;
+  accountId: string;
+  kind: "created" | "reused";
+}
+
+/**
+ * Create an unpaid account shell and its originating lead as one idempotent
+ * operation. A new contact is never a paying customer merely because staff
+ * entered it in a customer-shaped form.
+ */
+export async function createLeadAccount(
+  db: LifecycleDb,
+  input: CreateLeadAccountInput,
+): Promise<CreateLeadAccountResult> {
+  if (!input.operationKey.trim()) throw new Error("A stable account operation key is required");
+  if (!input.name.trim()) throw new Error("Account name is required");
+
+  const { data, error } = await db.rpc("create_lead_account", {
+    p_business_id: input.businessId,
+    p_actor_id: input.actorUserId,
+    p_operation_key: input.operationKey,
+    p_name: input.name.trim(),
+    p_email: input.email?.trim() || null,
+    p_phone: input.phone?.trim() || null,
+    p_address: input.address?.trim() || null,
+    p_city: input.city?.trim() || null,
+    p_postcode: input.postcode?.trim() || null,
+    p_country: input.country?.trim() || null,
+    p_company: input.company?.trim() || null,
+    p_tax_number: input.taxNumber?.trim() || null,
+    p_notes: input.notes?.trim() || null,
+  }).single();
+  if (error) throw new Error(error.message ?? "Could not create lead account");
+  if (!data?.lead_id || !data?.customer_id) throw new Error("Lead account command returned no identity");
+  return {
+    leadId: data.lead_id,
+    accountId: data.customer_id,
+    kind: data.already_created ? "reused" : "created",
+  };
+}
+
 const LEAD_ACCOUNT_COLUMNS = [
   "id", "user_id", "name", "email", "phone", "address", "suburb", "customer_id", "source",
 ].join(", ");

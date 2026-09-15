@@ -33,6 +33,7 @@ export default function CustomersList() {
       .from("customers")
       .select("id, name, company, email, phone")
       .eq("business_id", active.id)
+      .eq("lifecycle_stage", "client")
       .eq("archived", false)
       .order("name", { ascending: true }).limit(100);
     setCustomers((data ?? []) as CustomerRow[]);

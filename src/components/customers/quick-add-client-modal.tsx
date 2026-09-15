@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -33,6 +34,7 @@ interface QuickAddClientModalProps {
 }
 
 export function QuickAddClientModal({ open, onOpenChange, onCreated }: QuickAddClientModalProps) {
+  const operationId = useRef<string | null>(null);
   const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm<FormData>({
     resolver: zodResolver(schema),
   });
@@ -51,8 +53,10 @@ export function QuickAddClientModal({ open, onOpenChange, onCreated }: QuickAddC
         country: null,
         notes: null,
         archived: false,
+        operation_id: operationId.current ??= crypto.randomUUID(),
       });
-      toast.success("Client created");
+      toast.success("Lead account created");
+      operationId.current = null;
       reset();
       onCreated(customer);
       onOpenChange(false);
@@ -67,7 +71,7 @@ export function QuickAddClientModal({ open, onOpenChange, onCreated }: QuickAddC
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <UserPlus className="w-4 h-4" />
-            Add new client
+            Add lead account
           </DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -97,7 +101,7 @@ export function QuickAddClientModal({ open, onOpenChange, onCreated }: QuickAddC
             </Button>
             <Button type="submit" className="flex-1" disabled={isSubmitting}>
               {isSubmitting && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
-              Create client
+              Create lead account
             </Button>
           </div>
         </form>

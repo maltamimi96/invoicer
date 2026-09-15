@@ -83,7 +83,7 @@ const TOOLS: Anthropic.Tool[] = [
     description: "Update a quote's status. Use after user confirms.",
     input_schema: {
       type: "object" as const,
-      properties: { quote_id: { type: "string" }, status: { type: "string", enum: ["draft", "sent", "accepted", "rejected", "expired"] } },
+      properties: { quote_id: { type: "string" }, status: { type: "string", enum: ["draft", "sent", "rejected", "expired"] } },
       required: ["quote_id", "status"],
     },
   },
@@ -109,6 +109,7 @@ async function runTool(name: string, input: Record<string, unknown>, ctx: ToolCo
     let query = supa.from("customers")
       .select("id, name, company, email, phone, archived")
       .eq("business_id", businessId)
+      .eq("lifecycle_stage", "client")
       .eq("archived", false)
       .limit(20);
     if (q) query = query.or(ilikeAcross(["name", "company", "email"], q));
@@ -244,17 +245,7 @@ async function runTool(name: string, input: Record<string, unknown>, ctx: ToolCo
   }
 
   if (name === "mark_quote_status") {
-    if (input.status === "accepted") {
-      const { data: quote } = await supa.from("quotes").select("customer_id")
-        .eq("id", input.quote_id).eq("business_id", businessId).maybeSingle();
-      if (!quote?.customer_id) return { error: "Quote not found or missing account provenance" };
-      const { error } = await supa.rpc("accept_quote_for_lead", {
-        p_business_id: businessId,
-        p_quote_id: input.quote_id,
-        p_customer_id: quote.customer_id,
-      });
-      return error ? { error: error.message } : { ok: true };
-    }
+    if (input.status === "accepted") return { error: "Quote acceptance requires the recipient's quote-scoped acceptance link." };
     const { error } = await supa.from("quotes").update({ status: input.status }).eq("id", input.quote_id).eq("business_id", businessId);
     return error ? { error: error.message } : { ok: true };
   }

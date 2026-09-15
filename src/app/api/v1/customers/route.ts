@@ -11,6 +11,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { authenticateApiKey, requireScope } from "@/lib/api-auth";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { ilikeAcross } from "@/lib/pg-filter";
+import { createLeadAccount } from "@/lib/lifecycle/accounts";
 
 function err(msg: string, status: number) {
   return NextResponse.json({ error: msg }, { status });
@@ -24,40 +25,30 @@ export async function POST(req: NextRequest) {
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return err("Invalid JSON", 400); }
 
-  const { name, email, phone, company, address, city, postcode, country, tax_number, notes } =
+  const { name, email, phone, company, address, city, postcode, country, tax_number, notes, operation_id } =
     body as Record<string, string>;
 
   if (!name) return err("name is required", 400);
+  if (!operation_id) return err("operation_id is required for idempotency", 400);
 
   const sb = createAdminClient();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error } = await (sb as any)
-    .from("customers")
-    .insert({
-      name,
-      email: email || null,
-      phone: phone || null,
-      company: company || null,
-      address: address || null,
-      city: city || null,
-      postcode: postcode || null,
-      country: country || null,
-      tax_number: tax_number || null,
-      notes: notes || null,
-      archived: false,
-      business_id: ctx.businessId,
-      user_id: ctx.userId,
-    })
-    .select("id, name, email, company")
-    .single();
-
-  if (error) {
-    console.error("Customer create error:", error);
-    return err("Failed to create customer", 500);
+  try {
+    const created = await createLeadAccount(sb, {
+      businessId: ctx.businessId,
+      actorUserId: ctx.userId,
+      operationKey: operation_id,
+      name, email, phone, company, address, city, postcode, country, taxNumber: tax_number, notes,
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data } = await (sb as any).from("customers")
+      .select("id, name, email, company, lifecycle_stage")
+      .eq("id", created.accountId).eq("business_id", ctx.businessId).single();
+    dispatchWebhook(ctx.businessId, "lead.created", { ...data, id: created.leadId, account_id: data.id });
+    return NextResponse.json({ ok: true, account: data, lead_id: created.leadId }, { status: created.kind === "created" ? 201 : 200 });
+  } catch (error) {
+    console.error("Lead account create error:", error);
+    return err("Failed to create lead account", 500);
   }
-
-  dispatchWebhook(ctx.businessId, "customer.created", data);
-  return NextResponse.json({ ok: true, customer: data }, { status: 201 });
 }
 
 export async function GET(req: NextRequest) {
@@ -75,6 +66,7 @@ export async function GET(req: NextRequest) {
     .from("customers")
     .select("id, name, email, phone, company, address, city, postcode, country")
     .eq("business_id", ctx.businessId)
+    .eq("lifecycle_stage", "client")
     .eq("archived", false)
     .order("name")
     .limit(limit);

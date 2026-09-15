@@ -157,7 +157,6 @@ export function QuoteDetailClient({ quote: initial, customers, products, materia
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onClick={() => handleStatusChange("draft")}>Reset to draft</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => handleStatusChange("sent")}>Mark as sent</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => handleStatusChange("accepted")}>Mark as accepted</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => handleStatusChange("rejected")}>Mark as rejected</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => handleStatusChange("expired")}>Mark as expired</DropdownMenuItem>
                 <DropdownMenuSeparator />

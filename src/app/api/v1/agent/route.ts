@@ -21,6 +21,8 @@ import { v4 as uuidv4 } from "uuid";
 import type { LineItem } from "@/types/database";
 import { ilikeAcross } from "@/lib/pg-filter";
 import { AI_MODELS } from "@/lib/ai/models";
+import { createLeadAccount } from "@/lib/lifecycle/accounts";
+import { convertAcceptedQuoteToInvoice } from "@/lib/lifecycle/quotes";
 
 // ── Rate limiter ─────────────────────────────────────────────────────────────
 
@@ -187,7 +189,7 @@ const TOOLS: Anthropic.Tool[] = [
     input_schema: {
       type: "object" as const,
       properties: {
-        status: { type: "string", enum: ["draft", "sent", "accepted", "rejected", "expired"] },
+        status: { type: "string", enum: ["draft", "sent", "rejected", "expired"] },
         customer_id: { type: "string" },
         limit: { type: "number" },
       },
@@ -392,6 +394,7 @@ async function executeTool(name: string, input: Record<string, any>, ctx: BizCon
       const { data } = await tbl("customers")
         .select("id, name, company, email, phone, address")
         .eq("business_id", ctx.businessId)
+        .eq("lifecycle_stage", "client")
         .eq("archived", false)
         .or(ilikeAcross(["name", "email", "company"], input.query))
         .limit(8);
@@ -399,29 +402,20 @@ async function executeTool(name: string, input: Record<string, any>, ctx: BizCon
     }
 
     case "create_customer": {
-      const { data, error } = await tbl("customers")
-        .insert({
-          name: input.name,
-          company: input.company ?? null,
-          email: input.email ?? null,
-          phone: input.phone ?? null,
-          address: input.address ?? null,
-          city: input.city ?? null,
-          postcode: input.postcode ?? null,
-          country: input.country ?? "Australia",
-          archived: false,
-          business_id: ctx.businessId,
-          user_id: ctx.userId,
-        })
-        .select("id, name, email")
-        .single();
-      if (error) throw new Error(`Failed to create customer: ${error.message}`);
-      return { id: data.id, name: data.name, email: data.email, message: `Customer "${data.name}" created` };
+      const created = await createLeadAccount(sb, {
+        businessId: ctx.businessId, actorUserId: ctx.userId,
+        operationKey: input.operation_id ?? uuidv4(), name: input.name,
+        company: input.company, email: input.email, phone: input.phone,
+        address: input.address, city: input.city, postcode: input.postcode,
+        country: input.country ?? "Australia",
+      });
+      return { id: created.accountId, lead_id: created.leadId, message: "Lead account created" };
     }
 
     case "get_customer_details": {
       const [customerRes, quotesRes, invoicesRes, workOrdersRes] = await Promise.all([
-        tbl("customers").select("*").eq("id", input.customer_id).eq("business_id", ctx.businessId).single(),
+        tbl("customers").select("*").eq("id", input.customer_id).eq("business_id", ctx.businessId)
+          .eq("lifecycle_stage", "client").single(),
         tbl("quotes").select("id, number, status, total, issue_date").eq("customer_id", input.customer_id).eq("business_id", ctx.businessId).order("created_at", { ascending: false }).limit(5),
         tbl("invoices").select("id, number, status, total, due_date, amount_paid").eq("customer_id", input.customer_id).eq("business_id", ctx.businessId).order("created_at", { ascending: false }).limit(5),
         tbl("work_orders").select("id, number, title, status, scheduled_date").eq("customer_id", input.customer_id).eq("business_id", ctx.businessId).order("created_at", { ascending: false }).limit(5),
@@ -570,49 +564,11 @@ async function executeTool(name: string, input: Record<string, any>, ctx: BizCon
     }
 
     case "convert_quote_to_invoice": {
-      const { data: quote } = await tbl("quotes")
-        .select("*")
-        .eq("id", input.quote_id)
-        .eq("business_id", ctx.businessId)
-        .single();
-      if (!quote) throw new Error("Quote not found");
-
-      const { data: biz } = await tbl("businesses")
-        .select("invoice_prefix, invoice_next_number")
-        .eq("id", ctx.businessId)
-        .single();
-      const number = `${biz?.invoice_prefix ?? "INV"}-${String(biz?.invoice_next_number ?? 1).padStart(4, "0")}`;
-      await tbl("businesses").update({ invoice_next_number: (biz?.invoice_next_number ?? 1) + 1 }).eq("id", ctx.businessId);
-
-      const today = new Date().toISOString().split("T")[0];
-      const { data: invoice, error } = await tbl("invoices")
-        .insert({
-          customer_id: quote.customer_id,
-          lead_id: quote.lead_id ?? null,
-          status: "draft",
-          issue_date: today,
-          due_date: addDays(30),
-          line_items: quote.line_items,
-          subtotal: quote.subtotal,
-          discount_type: quote.discount_type,
-          discount_value: quote.discount_value,
-          discount_amount: quote.discount_amount,
-          tax_total: quote.tax_total,
-          total: quote.total,
-          amount_paid: 0,
-          notes: quote.notes,
-          terms: quote.terms,
-          number,
-          business_id: ctx.businessId,
-          user_id: ctx.userId,
-        })
-        .select("id, number")
-        .single();
-      if (error) throw new Error(`Failed to create invoice: ${error.message}`);
-
-      await tbl("quotes").update({ status: "accepted", invoice_id: invoice.id }).eq("id", input.quote_id);
-
-      return { id: invoice.id, number: invoice.number, message: `Invoice ${invoice.number} created from quote ${quote.number}` };
+      const converted = await convertAcceptedQuoteToInvoice(sb, {
+        businessId: ctx.businessId, quoteId: input.quote_id,
+        actorUserId: ctx.userId, dueDays: 30,
+      });
+      return { id: converted.invoiceId, number: converted.invoiceNumber, message: `Invoice ${converted.invoiceNumber} created from accepted quote` };
     }
 
     // ── Invoices ──────────────────────────────────────────────────────────────

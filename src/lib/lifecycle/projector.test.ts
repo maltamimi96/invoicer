@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { projectPendingPayments } from "./projector";
+import { projectPaymentNow, projectPendingPayments } from "./projector";
 
 function chain(result: unknown) {
   const maybeSingle = vi.fn().mockResolvedValue(result);
@@ -40,5 +40,12 @@ describe("projectPendingPayments", () => {
       reviewRequired: 0,
     });
     expect(rpc).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("projectPaymentNow", () => {
+  it("reports pending honestly when the exact projection cannot be claimed", async () => {
+    const rpc = vi.fn(() => ({ single: vi.fn().mockResolvedValue({ data: null, error: { code: "55000" } }) }));
+    await expect(projectPaymentNow({ rpc }, "outbox-1", "webhook-1")).resolves.toBe("pending");
   });
 });

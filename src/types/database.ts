@@ -99,7 +99,9 @@ export interface Customer {
    * lead-created contact silently took the 'client' default — which is why
    * the Lead tag never appeared anywhere.
    */
-  lifecycle_stage: LifecycleStage;
+  lifecycle_stage: "lead" | "client";
+  customer_since: string | null;
+  first_payment_id: string | null;
   id: string;
   user_id: string;
   business_id: string;
@@ -271,6 +273,7 @@ export interface DocumentTemplate {
 
 export interface Payment {
   id: string;
+  business_id: string;
   invoice_id: string;
   user_id: string;
   amount: number;
@@ -278,6 +281,17 @@ export interface Payment {
   method: string | null;
   reference: string | null;
   notes: string | null;
+  effective_at: string;
+  operation_id: string;
+  provider: string | null;
+  provider_payment_id: string | null;
+  provider_final_status: string | null;
+  provider_session_id: string | null;
+  provider_fee: number | null;
+  provider_platform_fee: number | null;
+  currency: string | null;
+  reversed_payment_id: string | null;
+  reversal_kind: string | null;
   created_at: string;
 }
 

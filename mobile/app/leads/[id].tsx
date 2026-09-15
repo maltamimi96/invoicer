@@ -84,33 +84,10 @@ export default function LeadDetail() {
    *  (lib/actions/leads.ts) inline against supabase + RLS. */
   const convertToCustomer = async () => {
     if (!lead || !active) return;
-    setBusy(true);
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      const { data: created, error } = await supabase
-        .from("customers")
-        .insert({
-          business_id: active.id, user_id: user?.id,
-          name: lead.name,
-          phone: lead.phone,
-          email: lead.email,
-          city: lead.suburb,
-          country: "Australia",
-          notes: lead.notes,
-          archived: false,
-        })
-        .select("id").single();
-      if (error) throw error;
-      const { error: leadError } = await supabase
-        .from("leads").update({ status: "won", converted_at: new Date().toISOString() }).eq("id", lead.id);
-      if (leadError) throw leadError;
-      Alert.alert("Customer created", `${lead.name} added to your customer list.`);
-      router.replace(`/customers/${(created as { id: string }).id}` as never);
-    } catch (e) {
-      Alert.alert("Couldn't convert", e instanceof Error ? e.message : "Unknown error");
-    } finally {
-      setBusy(false);
-    }
+    Alert.alert(
+      "Payment required",
+      "A lead becomes a customer automatically after an attributed successful payment.",
+    );
   };
 
   /** Convert this lead into a draft quote. Reuses an existing customer
@@ -123,29 +100,15 @@ export default function LeadDetail() {
     try {
       const { data: { user } } = await supabase.auth.getUser();
 
-      // Find or create a customer for this lead
-      let customerId: string | null = null;
-      if (lead.email || lead.phone) {
-        const filters = [lead.email && `email.eq.${lead.email}`, lead.phone && `phone.eq.${lead.phone}`].filter(Boolean).join(",");
-        const { data: existing } = await supabase
-          .from("customers").select("id")
-          .eq("business_id", active.id).eq("archived", false)
-          .or(filters).limit(1).maybeSingle();
-        customerId = (existing as { id: string } | null)?.id ?? null;
+      if (!user?.id) throw new Error("You must be signed in");
+      const { data: account, error: accountError } = await supabase.rpc("ensure_account_for_lead", {
+        p_business_id: active.id, p_lead_id: lead.id, p_actor_id: user.id,
+      }).single();
+      const accountRow = account as { customer_id?: string; resolution?: string } | null;
+      if (accountError || !accountRow?.customer_id || accountRow.resolution === "review_required") {
+        throw new Error(accountError?.message ?? "Account identity needs review");
       }
-      if (!customerId) {
-        const { data: created, error: cErr } = await supabase
-          .from("customers")
-          .insert({
-            business_id: active.id, user_id: user?.id,
-            name: lead.name, phone: lead.phone, email: lead.email,
-            city: lead.suburb, country: "Australia", notes: lead.notes,
-            archived: false,
-          })
-          .select("id").single();
-        if (cErr) throw cErr;
-        customerId = (created as { id: string }).id;
-      }
+      const customerId = accountRow.customer_id;
 
       // Mint a fresh quote number
       const { data: biz } = await supabase
@@ -163,7 +126,7 @@ export default function LeadDetail() {
         .insert({
           user_id: user?.id, business_id: active.id, number,
           status: "draft",
-          customer_id: customerId,
+          customer_id: customerId, lead_id: lead.id,
           issue_date: today, expiry_date: expiry,
           line_items: [],
           subtotal: 0, tax_total: 0, total: 0,
@@ -172,7 +135,9 @@ export default function LeadDetail() {
         .select("id").single();
       if (qErr) throw qErr;
 
-      const { error: leadError } = await supabase.from("leads").update({ status: "quoted" }).eq("id", lead.id);
+      const { error: leadError } = await supabase.rpc("set_lead_stage", {
+        p_business_id: active.id, p_lead_id: lead.id, p_stage: "quoted", p_actor_id: user.id,
+      });
       if (leadError) throw leadError;
       Alert.alert("Quote drafted", `${number} created — add line items next.`);
       router.replace(`/quotes/${(quote as { id: string }).id}` as never);

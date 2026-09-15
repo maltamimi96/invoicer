@@ -1,5 +1,5 @@
 import { getConversations, startConversation } from "@/lib/actions/sms";
-import { getCustomers } from "@/lib/actions/customers";
+import { listOperationalAccounts } from "@/lib/actions/customers";
 import { MessagesClient } from "@/components/messages/messages-client";
 
 interface Props {
@@ -11,7 +11,7 @@ export default async function MessagesPage({ searchParams }: Props) {
 
   const [conversations, customers] = await Promise.all([
     getConversations().catch(() => []),
-    getCustomers().catch(() => []),
+    listOperationalAccounts().catch(() => []),
   ]);
 
   // If linked from a customer page, ensure the conversation exists

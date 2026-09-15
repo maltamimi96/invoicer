@@ -1,4 +1,4 @@
-import { getCustomers } from "@/lib/actions/customers";
+import { listOperationalAccounts } from "@/lib/actions/customers";
 import { getProducts } from "@/lib/actions/products";
 import { getMaterials } from "@/lib/actions/materials";
 import { getBusiness } from "@/lib/actions/business";
@@ -7,7 +7,7 @@ import { InvoiceEditor } from "@/components/invoices/invoice-editor";
 export default async function NewInvoicePage({ searchParams }: { searchParams: Promise<{ customer?: string }> }) {
   const { customer } = await searchParams;
   const [customers, products, materials, business] = await Promise.all([
-    getCustomers(),
+    listOperationalAccounts(),
     getProducts(),
     getMaterials().catch(() => []),
     getBusiness(),

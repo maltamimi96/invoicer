@@ -5,7 +5,7 @@ import { processAnswersForStorage, missingRequiredFields, invalidAnswerFields } 
 import { sendEmail, buildBusinessFrom } from "@/lib/email";
 import { esc } from "@/lib/outreach/render";
 import { rateLimit, clientIp } from "@/lib/booking/public";
-import { resolveInvite } from "@/lib/forms/invite";
+import { consumePublicFormInvite } from "@/lib/forms/invite";
 import type { OnboardingField, PublicFormSettings } from "@/types/database";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -59,7 +59,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
   // submission proceeds as ordinary public traffic. Someone answering a form
   // they were sent should never hit an error because the link aged out; their
   // answers land either way, just unattached.
-  const invite = await resolveInvite(sb, form.id, body.invite);
+  let invite: { submission_id: string; lead_id: string | null; customer_id: string | null } | null = null;
+  if (body.invite) {
+    try {
+      invite = await consumePublicFormInvite(sb, form.id, body.invite, stored, meta);
+    } catch {
+      return NextResponse.json({ error: "This form invitation is no longer valid. Ask the sender for a new link." }, { status: 403 });
+    }
+  }
 
   let leadId: string | null = invite?.lead_id ?? null;
   if (!invite && (settings.create_lead ?? true)) {
@@ -149,17 +156,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
     }
   }
 
-  const { error } = await tbl(sb, "public_form_submissions").insert({
-    business_id: form.business_id, form_id: form.id, answers: stored,
-    lead_id: leadId, invite_id: invite?.id ?? null, meta,
-  });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  // Stamp the invite so the lead's card reads "answered" rather than "waiting",
-  // and so a resend reuses nothing that's already been filled in.
-  if (invite) {
-    await tbl(sb, "public_form_invites")
-      .update({ submitted_at: new Date().toISOString() }).eq("id", invite.id);
+  if (!invite) {
+    const { error } = await tbl(sb, "public_form_submissions").insert({
+      business_id: form.business_id, form_id: form.id, answers: stored,
+      lead_id: leadId, meta,
+    });
+    if (error) return NextResponse.json({ error: "Could not save this submission" }, { status: 500 });
   }
 
   // Notify (best-effort).

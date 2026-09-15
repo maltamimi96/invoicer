@@ -293,9 +293,12 @@ export function CustomersClient({
         onOpenChange={setShowImport}
         title="Import customers"
         columns={CUSTOMER_COLUMNS as unknown as import("@/components/shared/bulk-import-modal").ColumnDef[]}
-        onImport={(rows) => bulkImportCustomers(rows as Parameters<typeof bulkImportCustomers>[0])}
+        onImport={(rows) => bulkImportCustomers(rows.map((row) => ({
+          ...row,
+          operation_id: crypto.randomUUID(),
+        })) as Parameters<typeof bulkImportCustomers>[0])}
         onSuccess={(count) => {
-          toast.success(`${count} customer${count !== 1 ? "s" : ""} imported`);
+          toast.success(`${count} lead account${count !== 1 ? "s" : ""} imported`);
           window.location.reload();
         }}
       />

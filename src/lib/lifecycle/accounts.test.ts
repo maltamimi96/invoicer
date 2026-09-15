@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ensureAccountForLead } from "./accounts";
+import { createLeadAccount, ensureAccountForLead } from "./accounts";
 
 type Row = Record<string, unknown>;
 
@@ -69,5 +69,18 @@ describe("ensureAccountForLead contract", () => {
 
     await expect(ensureAccountForLead({ from: vi.fn(() => leads), rpc }, "biz-a", "lead-a"))
       .rejects.toThrow(/could not resolve an account/i);
+  });
+});
+
+describe("createLeadAccount", () => {
+  it("uses the atomic idempotent lead/account command", async () => {
+    const single = vi.fn().mockResolvedValue({ data: { lead_id: "lead-a", customer_id: "account-a", already_created: false }, error: null });
+    const rpc = vi.fn(() => ({ single }));
+    await expect(createLeadAccount({ rpc }, {
+      businessId: "biz-a", actorUserId: "user-a", operationKey: "op-a", name: " Sam ", email: " sam@example.test ",
+    })).resolves.toEqual({ leadId: "lead-a", accountId: "account-a", kind: "created" });
+    expect(rpc).toHaveBeenCalledWith("create_lead_account", expect.objectContaining({
+      p_business_id: "biz-a", p_operation_key: "op-a", p_name: "Sam", p_email: "sam@example.test",
+    }));
   });
 });

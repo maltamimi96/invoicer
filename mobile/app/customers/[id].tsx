@@ -64,7 +64,7 @@ export default function CustomerDetail() {
   const load = async () => {
     if (!id || !active) return;
     const [{ data: c }, { data: invs }, { data: qts }, { data: wos }, { data: ss }] = await Promise.all([
-      supabase.from("customers").select("*").eq("id", id).eq("business_id", active.id).maybeSingle(),
+      supabase.from("customers").select("*").eq("id", id).eq("business_id", active.id).eq("lifecycle_stage", "client").maybeSingle(),
       supabase.from("invoices").select("status, total, amount_paid").eq("customer_id", id).eq("business_id", active.id),
       supabase.from("quotes").select("id").eq("customer_id", id).eq("business_id", active.id),
       supabase.from("work_orders").select("id").eq("customer_id", id).eq("business_id", active.id),

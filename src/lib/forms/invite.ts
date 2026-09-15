@@ -11,7 +11,7 @@
  *
  * Plain module — no "use server", so actions, routes and crons can all use it.
  */
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { appUrl } from "@/lib/app-url";
 import { sendEmail, buildBusinessFrom } from "@/lib/email";
 import { assertFormMayBeSent, type FormPurpose } from "@/lib/lifecycle/forms";
@@ -33,6 +33,14 @@ export function inviteUrl(slug: string, token: string): string {
   return `${appUrl()}/f/${slug}?i=${token}`;
 }
 
+/** @deprecated Invite identity is resolved only while atomically consuming it. */
+export async function resolveInvite(
+  _sb: Sb, _formId: string, token: string | null | undefined,
+): Promise<null> {
+  if (!token) return null;
+  throw new Error("Public form invites must be consumed atomically");
+}
+
 /**
  * Resolve an invite token to its subject.
  *
@@ -42,16 +50,15 @@ export function inviteUrl(slug: string, token: string): string {
  * never see an error because the link aged out. Their answers still land; they
  * just arrive unattached.
  */
-export async function resolveInvite(
-  sb: Sb, formId: string, token: string | null | undefined,
-): Promise<{ id: string; lead_id: string | null; customer_id: string | null } | null> {
-  if (!token) return null;
-  const { data } = await tbl(sb, "public_form_invites")
-    .select("id, form_id, lead_id, customer_id, expires_at")
-    .eq("token", token).maybeSingle();
-  if (!data || data.form_id !== formId) return null;
-  if (data.expires_at && new Date(data.expires_at) < new Date()) return null;
-  return { id: data.id, lead_id: data.lead_id, customer_id: data.customer_id };
+export async function consumePublicFormInvite(
+  sb: Sb, formId: string, token: string, answers: Record<string, unknown>, meta: Record<string, unknown>,
+): Promise<{ submission_id: string; business_id: string; form_id: string; lead_id: string | null; customer_id: string | null }> {
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const { data, error } = await sb.rpc("consume_public_form_invite", {
+    p_token_hash: tokenHash, p_form_id: formId, p_answers: answers, p_meta: meta,
+  }).single();
+  if (error || !data?.submission_id) throw new Error("This form invitation is invalid, expired, revoked, or already used");
+  return data;
 }
 
 /**
@@ -67,8 +74,6 @@ export async function sendPublicFormTo(
   subject: FormSubject,
   opts: { email?: boolean; createdBy?: string | null } = {},
 ): Promise<SendFormResult> {
-  const subjectCol = subject.kind === "lead" ? "lead_id" : "customer_id";
-
   const [{ data: form }, { data: person }, { data: biz }] = await Promise.all([
     tbl(sb, "public_forms").select("id, name, slug, status, purpose, schema")
       .eq("id", formId).eq("business_id", businessId).maybeSingle(),
@@ -94,28 +99,18 @@ export async function sendPublicFormTo(
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "This form cannot be sent" };
   }
-  // Reuse an unsubmitted invite for the same form+person rather than minting a
-  // second token, so "resend" doesn't scatter live links for one questionnaire.
-  const { data: existing } = await tbl(sb, "public_form_invites")
-    .select("id, token").eq("business_id", businessId).eq("form_id", formId)
-    .eq(subjectCol, subject.id).is("submitted_at", null)
-    .order("created_at", { ascending: false }).limit(1).maybeSingle();
-
-  let inviteId: string = existing?.id ?? "";
-  let token: string = existing?.token ?? "";
-
-  if (!inviteId) {
-    token = "inv_" + randomBytes(24).toString("hex");
-    const { data: created, error } = await tbl(sb, "public_form_invites").insert({
-      business_id: businessId, form_id: formId, token,
-      lead_id: subject.kind === "lead" ? subject.id : null,
-      customer_id: subject.kind === "customer" ? subject.id : null,
-      created_by: opts.createdBy ?? null,
-      expires_at: new Date(Date.now() + 90 * 86_400_000).toISOString(),
-    }).select("id").single();
-    if (error) return { ok: false, error: error.message };
-    inviteId = created.id;
-  }
+  const token = "inv_" + randomBytes(24).toString("hex");
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const { data: inviteId, error: issueError } = await sb.rpc("issue_public_form_invite", {
+    p_business_id: businessId,
+    p_form_id: formId,
+    p_lead_id: subject.kind === "lead" ? subject.id : null,
+    p_customer_id: subject.kind === "customer" ? subject.id : null,
+    p_token_hash: tokenHash,
+    p_expires_at: new Date(Date.now() + 90 * 86_400_000).toISOString(),
+    p_actor_id: opts.createdBy ?? null,
+  });
+  if (issueError || !inviteId) return { ok: false, error: issueError?.message ?? "Could not issue form invite" };
 
   const url = inviteUrl(form.slug, token);
 

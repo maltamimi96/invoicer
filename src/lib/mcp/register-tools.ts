@@ -46,8 +46,8 @@ import { registerPaymentDetailTools } from "./tools/payment-detail-tools";
 import { registerOutreachTools } from "./tools/outreach-tools";
 import { registerAssistantTools } from "./tools/assistant-tools";
 import { ilikeAcross } from "@/lib/pg-filter";
-import { ensureAccountForLead } from "@/lib/lifecycle/accounts";
-import { acceptAttributedQuote, issueQuoteAcceptanceCapability } from "@/lib/lifecycle/quotes";
+import { createLeadAccount, ensureAccountForLead } from "@/lib/lifecycle/accounts";
+import { convertAcceptedQuoteToInvoice, issueQuoteAcceptanceCapability } from "@/lib/lifecycle/quotes";
 import { setLeadStage } from "@/lib/lifecycle/stages";
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -164,7 +164,7 @@ export function registerTools(register: ToolFn): void {
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "customers:read");
       let q = t(ctx, "customers").select("id, name, company, email, phone, address, city, postcode, archived")
-        .eq("business_id", ctx.businessId).order("name").limit(args.limit ?? 50);
+        .eq("business_id", ctx.businessId).eq("lifecycle_stage", "client").order("name").limit(args.limit ?? 50);
       if (args.search) q = q.or(ilikeAcross(["name", "email", "company"], args.search));
       const { data, error } = await q;
       if (error) throw error;
@@ -175,7 +175,8 @@ export function registerTools(register: ToolFn): void {
     { customer_id: UUID },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "customers:read");
-      const { data: customer } = await t(ctx, "customers").select("*").eq("id", args.customer_id).eq("business_id", ctx.businessId).maybeSingle();
+      const { data: customer } = await t(ctx, "customers").select("*").eq("id", args.customer_id)
+        .eq("business_id", ctx.businessId).eq("lifecycle_stage", "client").maybeSingle();
       if (!customer) return errorText("Customer not found");
       const [{ data: invoices }, { data: quotes }, { data: workOrders }] = await Promise.all([
         t(ctx, "invoices").select("id, number, status, total, amount_paid, issue_date").eq("customer_id", args.customer_id).eq("business_id", ctx.businessId),
@@ -185,7 +186,7 @@ export function registerTools(register: ToolFn): void {
       return text({ customer, invoices, quotes, workOrders });
     });
 
-  tool("create_customer", "Create a new customer.",
+  tool("create_customer", "Create an unpaid lead and operational account. Payment later promotes it to a customer.",
     {
       name: z.string().min(1), email: z.string().email().optional(), phone: z.string().optional(),
       company: z.string().optional(), address: z.string().optional(), city: z.string().optional(),
@@ -195,15 +196,13 @@ export function registerTools(register: ToolFn): void {
     },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "customers:write");
-      const { data, error } = await t(ctx, "customers").insert({
-        business_id: ctx.businessId, user_id: ctx.userId,
-        name: args.name, email: args.email ?? null, phone: args.phone ?? null,
-        company: args.company ?? null, address: args.address ?? null, city: args.city ?? null,
-        postcode: args.postcode ?? null, notes: args.notes ?? null, archived: false,
-        allowed_payment_methods: args.allowed_payment_methods?.length ? args.allowed_payment_methods : null,
-      }).select().single();
-      if (error) throw error;
-      return text({ created: true, customer: data });
+      const created = await createLeadAccount(ctx.sb, {
+        businessId: ctx.businessId, actorUserId: ctx.userId,
+        operationKey: uuidv4(), name: args.name, email: args.email, phone: args.phone,
+        company: args.company, address: args.address, city: args.city,
+        postcode: args.postcode, notes: args.notes,
+      });
+      return text({ created: created.kind === "created", account_id: created.accountId, lead_id: created.leadId });
     });
 
   tool("update_customer", "Update fields on a customer. Only provided fields change.",
@@ -881,7 +880,7 @@ export function registerTools(register: ToolFn): void {
       quote_id: UUID, notes: z.string().optional(), terms: z.string().optional(),
       customer_id: UUID.optional(),
       expiry_date: z.string().optional(), property_address: z.string().optional(),
-      status: z.enum(["draft", "sent", "accepted", "rejected", "expired"]).optional(),
+      status: z.enum(["draft", "sent", "rejected", "expired"]).optional(),
       line_items: z.array(z.object({ name: z.string(), description: z.string().optional(), quantity: z.number().optional(), unit_price: z.number(), tax_rate: z.number().optional(), discount_percent: z.number().optional() })).optional(),
     },
     async (args, extra) => {
@@ -889,15 +888,8 @@ export function registerTools(register: ToolFn): void {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const patch: any = {};
       for (const k of ["notes", "terms", "expiry_date", "property_address"] as const) if (args[k] !== undefined) patch[k] = args[k];
-      let accepted = false;
       if (args.status === "accepted") {
-        const { data: quote } = await t(ctx, "quotes").select("customer_id")
-          .eq("id", args.quote_id).eq("business_id", ctx.businessId).maybeSingle();
-        if (!quote?.customer_id) return errorText("Quote not found or missing account provenance");
-        await acceptAttributedQuote(ctx.sb, {
-          businessId: ctx.businessId, quoteId: args.quote_id, accountId: quote.customer_id,
-        });
-        accepted = true;
+        return errorText("Quote acceptance requires the recipient's quote-scoped acceptance link.");
       } else if (args.status !== undefined) {
         patch.status = args.status;
       }
@@ -918,7 +910,7 @@ export function registerTools(register: ToolFn): void {
         patch.line_items = items; patch.subtotal = subtotal; patch.tax_total = tax_total; patch.total = total;
       }
       if (Object.keys(patch).length === 0) {
-        return accepted ? text({ updated: true, status: "accepted" }) : errorText("No fields to update.");
+        return errorText("No fields to update.");
       }
       const { data, error } = await t(ctx, "quotes").update(patch).eq("id", args.quote_id).eq("business_id", ctx.businessId).select().single();
       if (error) throw error;
@@ -926,18 +918,10 @@ export function registerTools(register: ToolFn): void {
     });
 
   tool("set_quote_status", "Set a quote's status.",
-    { quote_id: UUID, status: z.enum(["draft", "sent", "accepted", "rejected", "expired"]) },
+    { quote_id: UUID, status: z.enum(["draft", "sent", "rejected", "expired"]) },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "quotes:write");
-      if (args.status === "accepted") {
-        const { data: quote } = await t(ctx, "quotes").select("customer_id")
-          .eq("id", args.quote_id).eq("business_id", ctx.businessId).maybeSingle();
-        if (!quote?.customer_id) return errorText("Quote not found or missing account provenance");
-        await acceptAttributedQuote(ctx.sb, {
-          businessId: ctx.businessId, quoteId: args.quote_id, accountId: quote.customer_id,
-        });
-        return text({ updated: true });
-      }
+      if (args.status === "accepted") return errorText("Quote acceptance requires the recipient's quote-scoped acceptance link.");
       const { error } = await t(ctx, "quotes").update({ status: args.status }).eq("id", args.quote_id).eq("business_id", ctx.businessId);
       if (error) throw error;
       return text({ updated: true });
@@ -956,25 +940,11 @@ export function registerTools(register: ToolFn): void {
     { quote_id: UUID, due_days: z.number().int().optional() },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "quotes:write"); assertScope(ctx, "invoices:write");
-      const { data: quote } = await t(ctx, "quotes").select("*").eq("id", args.quote_id).eq("business_id", ctx.businessId).maybeSingle();
-      if (!quote) return errorText("Quote not found");
-      const { data: biz } = await t(ctx, "businesses").select("invoice_prefix, invoice_next_number").eq("id", ctx.businessId).single();
-      const next = biz?.invoice_next_number ?? 1;
-      const number = `${biz?.invoice_prefix ?? "INV"}-${String(next).padStart(4, "0")}`;
-      await t(ctx, "businesses").update({ invoice_next_number: next + 1 }).eq("id", ctx.businessId);
-      const issue = new Date().toISOString().split("T")[0];
-      const due = new Date(Date.now() + (args.due_days ?? 14) * 86_400_000).toISOString().split("T")[0];
-      const { data: invoice, error } = await t(ctx, "invoices").insert({
-        business_id: ctx.businessId, user_id: ctx.userId, customer_id: quote.customer_id,
-        lead_id: quote.lead_id ?? null, number,
-        issue_date: issue, due_date: due, line_items: quote.line_items,
-        subtotal: quote.subtotal, discount_type: quote.discount_type ?? "fixed", discount_value: quote.discount_value ?? 0,
-        discount_amount: quote.discount_amount ?? 0, tax_total: quote.tax_total, total: quote.total,
-        amount_paid: 0, notes: quote.notes, terms: quote.terms, property_address: quote.property_address, status: "draft",
-      }).select().single();
-      if (error) throw error;
-      await t(ctx, "quotes").update({ invoice_id: invoice.id, status: "accepted" }).eq("id", quote.id);
-      return text({ created: true, invoice });
+      const converted = await convertAcceptedQuoteToInvoice(ctx.sb, {
+        businessId: ctx.businessId, quoteId: args.quote_id,
+        actorUserId: ctx.userId, dueDays: args.due_days ?? 30,
+      });
+      return text({ created: converted.kind === "created", invoice_id: converted.invoiceId, invoice_number: converted.invoiceNumber });
     });
 
   // ===== INVOICES (update / delete / payment / status) =====
@@ -982,7 +952,7 @@ export function registerTools(register: ToolFn): void {
     {
       invoice_id: UUID, notes: z.string().optional(), terms: z.string().optional(),
       due_date: z.string().optional(), property_address: z.string().optional(),
-      status: z.enum(["draft", "sent", "partial", "paid", "overdue", "cancelled"]).optional(),
+      status: z.enum(["draft", "sent", "overdue", "cancelled"]).optional(),
       line_items: z.array(z.object({ name: z.string(), description: z.string().optional(), quantity: z.number().optional(), unit_price: z.number(), tax_rate: z.number().optional(), discount_percent: z.number().optional() })).optional(),
     },
     async (args, extra) => {
@@ -1001,7 +971,7 @@ export function registerTools(register: ToolFn): void {
     });
 
   tool("set_invoice_status", "Set a non-paid invoice status. Paid status is derived from immutable payment evidence.",
-    { invoice_id: UUID, status: z.enum(["draft", "sent", "partial", "paid", "overdue", "cancelled"]) },
+    { invoice_id: UUID, status: z.enum(["draft", "sent", "overdue", "cancelled"]) },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "invoices:write");
       if (args.status === "paid") return errorText("Paid status requires immutable payment evidence. Use add_invoice_payment.");
@@ -1904,7 +1874,7 @@ export function registerTools(register: ToolFn): void {
         status: "draft", invoice_id: null,
       }).select().single();
       if (error) throw error;
-      await t(ctx, "leads").update({ customer_id: customerId, quote_id: quote.id, status: "quoted" }).eq("id", args.lead_id).eq("business_id", ctx.businessId);
+      await setLeadStage(ctx.sb, ctx.businessId, args.lead_id, "quoted", ctx.userId);
       return text({ created: true, quote, customer_id: customerId });
     });
 

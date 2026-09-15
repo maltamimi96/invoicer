@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { resolveInvite, inviteUrl, sendPublicFormTo } from "./invite";
+import { consumePublicFormInvite, resolveInvite, inviteUrl, sendPublicFormTo } from "./invite";
 
 vi.mock("@/lib/email", () => ({
   sendEmail: vi.fn(async () => ({ ok: true })),
@@ -35,7 +35,10 @@ function makeSb(tables: Record<string, any>) {
     };
     return b;
   };
-  return { from: builder, _inserted: inserted, _updated: updated };
+  const rpc = vi.fn((name: string) => name === "issue_public_form_invite"
+    ? Promise.resolve({ data: "new-invite", error: null })
+    : { single: async () => ({ data: null, error: { message: "denied" } }) });
+  return { from: builder, rpc, _inserted: inserted, _updated: updated };
 }
 
 describe("resolveInvite", () => {
@@ -47,31 +50,16 @@ describe("resolveInvite", () => {
     expect(await resolveInvite(sb, "form-1", "")).toBeNull();
   });
 
-  it("refuses a token minted for a DIFFERENT form", async () => {
-    // Otherwise one invite would attach answers from any form on the account.
-    const sb = makeSb({
-      public_form_invites: { id: "i1", form_id: "other-form", lead_id: "L1", customer_id: null, expires_at: null },
-    });
-    expect(await resolveInvite(sb, "form-1", "inv_x")).toBeNull();
+  it("never resolves a supplied token without consuming it", async () => {
+    const sb = makeSb({});
+    await expect(resolveInvite(sb, "form-1", "inv_x")).rejects.toThrow(/atomically/i);
   });
+});
 
-  it("refuses an expired token", async () => {
-    const sb = makeSb({
-      public_form_invites: {
-        id: "i1", form_id: "form-1", lead_id: "L1", customer_id: null,
-        expires_at: "2020-01-01T00:00:00Z",
-      },
-    });
-    expect(await resolveInvite(sb, "form-1", "inv_x")).toBeNull();
-  });
-
-  it("resolves a live token to its lead", async () => {
-    const sb = makeSb({
-      public_form_invites: { id: "i1", form_id: "form-1", lead_id: "L1", customer_id: null, expires_at: null },
-    });
-    expect(await resolveInvite(sb, "form-1", "inv_x")).toEqual({
-      id: "i1", lead_id: "L1", customer_id: null,
-    });
+describe("consumePublicFormInvite", () => {
+  it("fails closed for an invalid or used token", async () => {
+    const sb = makeSb({});
+    await expect(consumePublicFormInvite(sb, "form-1", "inv_x", {}, {})).rejects.toThrow(/invalid|used/i);
   });
 });
 
@@ -90,21 +78,21 @@ describe("sendPublicFormTo", () => {
     if (!res.ok) expect(res.error).toMatch(/published/i);
   });
 
-  it("reuses an unsubmitted invite instead of minting a second link", async () => {
-    // Resending must not scatter live tokens for one questionnaire.
+  it("mints a new one-use hashed capability for every send", async () => {
     const sb = makeSb({
       public_forms: { id: "f1", name: "Intake", slug: "intake", status: "published", purpose: "qualification", schema: [] },
       leads: { id: "L1", name: "Sam", email: "sam@example.com" },
       businesses: { name: "Biz", email: "hi@biz.com", slug: "biz" },
-      public_form_invites: { id: "existing", token: "inv_old" },
     });
     const res = await sendPublicFormTo(sb, BIZ, "f1", { kind: "lead", id: "L1" });
     expect(res.ok).toBe(true);
     if (res.ok) {
-      expect(res.invite_id).toBe("existing");
-      expect(res.url).toContain("inv_old");
+      expect(res.invite_id).toBe("new-invite");
+      expect(res.url).toContain("?i=inv_");
     }
-    expect(sb._inserted.public_form_invites).toBeUndefined();
+    expect(sb.rpc).toHaveBeenCalledWith("issue_public_form_invite", expect.objectContaining({
+      p_token_hash: expect.stringMatching(/^[a-f0-9]{64}$/), p_lead_id: "L1", p_customer_id: null,
+    }));
   });
 
   it("succeeds without an email address, returning a copyable link", async () => {
@@ -134,9 +122,9 @@ describe("sendPublicFormTo", () => {
       public_form_invites: null,
     });
     await sendPublicFormTo(sb, BIZ, "f1", { kind: "lead", id: "L1" });
-    const row = sb._inserted.public_form_invites[0] as { lead_id: string | null; customer_id: string | null };
-    expect(row.lead_id).toBe("L1");
-    expect(row.customer_id).toBeNull();
+    expect(sb.rpc).toHaveBeenCalledWith("issue_public_form_invite", expect.objectContaining({
+      p_lead_id: "L1", p_customer_id: null,
+    }));
   });
 });
 

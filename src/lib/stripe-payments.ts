@@ -1,4 +1,5 @@
 import { recordCommittedPayment } from "@/lib/lifecycle/payments";
+import { projectPaymentNow } from "@/lib/lifecycle/projector";
 /**
  * Shared Stripe payment recording — used by both the webhook (hosted Checkout)
  * and the off-session autopay charge engine, so a payment is recorded exactly
@@ -10,7 +11,7 @@ import { recordCommittedPayment } from "@/lib/lifecycle/payments";
  */
 
 import type Stripe from "stripe";
-import { fromStripeAmount } from "@/lib/stripe";
+import { fromStripeAmount, toStripeAmount } from "@/lib/stripe";
 import { dispatchWebhook } from "@/lib/webhooks";
 
 interface RecordOpts {
@@ -35,21 +36,25 @@ async function lookupFees(
   piId: string,
   connectedAcct: string | null | undefined,
   fallbackCurrency: string,
-): Promise<{ stripeFee: number; applicationFee: number; effectiveAt: string | null }> {
+  expectedAmount: number,
+): Promise<{ stripeFee: number; applicationFee: number; effectiveAt: string }> {
   let stripeFee = 0;
   let applicationFee = 0;
-  let effectiveAt: string | null = null;
-  try {
-    const pi = await stripe.paymentIntents.retrieve(
+  const pi = await stripe.paymentIntents.retrieve(
       piId,
       { expand: ["latest_charge.balance_transaction"] },
       connectedAcct ? { stripeAccount: connectedAcct } : undefined,
     );
+    if (pi.status !== "succeeded") throw new Error("Stripe payment is not final");
+    const expectedCurrency = fallbackCurrency.toLowerCase();
+    if (pi.currency.toLowerCase() !== expectedCurrency || (pi.amount_received || pi.amount) !== toStripeAmount(expectedAmount, fallbackCurrency)) {
+      throw new Error("Stripe payment amount or currency does not match the invoice payment request");
+    }
     const charge = pi.latest_charge && typeof pi.latest_charge === "object"
       ? (pi.latest_charge as Stripe.Charge)
       : null;
-    if (charge) {
-      effectiveAt = new Date(charge.created * 1000).toISOString();
+    if (!charge) throw new Error("Stripe payment has no completed charge");
+    const effectiveAt = new Date(charge.created * 1000).toISOString();
       if (charge.application_fee_amount != null) {
         applicationFee = fromStripeAmount(charge.application_fee_amount, (charge.currency || fallbackCurrency).toUpperCase());
       }
@@ -64,10 +69,6 @@ async function lookupFees(
         );
       }
       if (bt) stripeFee = fromStripeAmount(bt.fee, bt.currency.toUpperCase());
-    }
-  } catch (err) {
-    console.warn("[stripe] couldn't read fees", err);
-  }
   return { stripeFee, applicationFee, effectiveAt };
 }
 
@@ -102,11 +103,6 @@ export async function recordStripePayment(
 ): Promise<boolean> {
   const { businessId, invoiceId, piId } = opts;
 
-  // Idempotency: bail if this PaymentIntent is already recorded.
-  const { data: existing } = await sb.from("payments")
-    .select("id").eq("business_id", businessId).eq("provider_payment_id", piId).maybeSingle();
-  if (existing) return false;
-
   const { data: invoice } = await sb.from("invoices")
     .select("id, total, amount_paid, parent_invoice_id, user_id, status, number, customer_id")
     .eq("id", invoiceId).eq("business_id", businessId).single();
@@ -115,7 +111,7 @@ export async function recordStripePayment(
     return false;
   }
 
-  const fees = await lookupFees(stripe, piId, opts.connectedAcct, opts.currency);
+  const fees = await lookupFees(stripe, piId, opts.connectedAcct, opts.currency, opts.amount);
   const effectiveAt = fees.effectiveAt ?? opts.effectiveAt ?? new Date().toISOString();
 
   const recorded = await recordCommittedPayment(sb, {
@@ -135,6 +131,7 @@ export async function recordStripePayment(
     currency: opts.currency,
     effectiveAt,
   });
+  await projectPaymentNow(sb, recorded.outboxId, `stripe:${piId}`);
   if (recorded.kind === "reused") return false;
 
   await revalidateInvoiceViews(invoiceId);

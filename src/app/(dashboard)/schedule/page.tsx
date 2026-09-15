@@ -1,6 +1,6 @@
 import { getScheduledJobs } from "@/lib/actions/schedule";
 import { getMemberProfiles } from "@/lib/actions/member-profiles";
-import { getCustomers } from "@/lib/actions/customers";
+import { listOperationalAccounts } from "@/lib/actions/customers";
 import { ScheduleClient } from "@/components/schedule/schedule-client";
 
 function weekBoundsForDate(dateStr: string) {
@@ -37,7 +37,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
   const [jobs, profiles, customers] = await Promise.all([
     getScheduledJobs(start, end),
     getMemberProfiles(),
-    getCustomers(),
+    listOperationalAccounts(),
   ]);
 
   return (

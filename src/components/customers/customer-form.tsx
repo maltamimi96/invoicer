@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -93,6 +93,7 @@ export function CustomerForm({
     customer?.account_type,
   );
   const router = useRouter();
+  const createOperationId = useRef<string | null>(null);
   const [custom, setCustom] = useState<Record<string, unknown>>(
     (customer?.custom_fields as Record<string, unknown>) ?? {},
   );
@@ -177,8 +178,12 @@ export function CustomerForm({
       };
       const result = customer
         ? await updateCustomer(customer.id, payload)
-        : await createCustomer({ ...payload, archived: false });
-      toast.success(customer ? "Customer updated" : "Customer created");
+        : await createCustomer({
+            ...payload,
+            archived: false,
+            operation_id: createOperationId.current ??= crypto.randomUUID(),
+          });
+      toast.success(customer ? "Customer updated" : "Lead account created");
 
       // The customer exists now, so the onboarding answers have something to
       // attach to. Anything wrong with them was caught before we got here.

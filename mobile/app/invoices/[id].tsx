@@ -6,7 +6,7 @@ import { ArrowLeft, Send, Copy, MessageSquare, Mail, RotateCcw, DollarSign, Chec
 import { LinearGradient } from "expo-linear-gradient";
 import { supabase } from "@/lib/supabase";
 import { useActiveBusiness } from "@/lib/active-business";
-import { recomputeInvoicePaid, recomputeParentPaid, settleInvoiceToPaid } from "@/lib/payments-ledger";
+import { recordOfflinePayment, settleInvoiceToPaid } from "@/lib/payments-ledger";
 import { colors, gradients, radius, space } from "@/lib/theme";
 import { useResponsive } from "@/lib/responsive";
 import { StatusPill } from "@/components/StatusPill";
@@ -87,6 +87,10 @@ export default function InvoiceDetail() {
    *  but its error is now checked and surfaced rather than assumed. */
   const setStatus = async (status: InvoiceFull["status"]) => {
     if (!invoice || !active) return;
+    if (status === "partial") {
+      Alert.alert("Payment evidence required", "Record the payment amount instead of setting Partial directly.");
+      return;
+    }
     const wasPaid = invoice.status === "paid";
     setBusy(true);
     try {
@@ -95,11 +99,8 @@ export default function InvoiceDetail() {
         const result = await settleInvoiceToPaid(supabase, {
           businessId: active.id, invoiceId: invoice.id, userId: user?.id,
         });
-        if (invoice.parent_invoice_id) {
-          await recomputeParentPaid(supabase, active.id, invoice.parent_invoice_id);
-        }
-        setInvoice({ ...invoice, status: "paid", amount_paid: result.amountPaid });
-        if (!wasPaid) setConfettiKey((k) => k + 1);
+        Alert.alert("Payment recorded", "The invoice and customer lifecycle update is pending projection.");
+        if (!wasPaid && result.projection === "pending") await load();
       } else {
         const { error } = await supabase
           .from("invoices").update({ status }).eq("id", invoice.id).eq("business_id", active.id);
@@ -126,19 +127,11 @@ export default function InvoiceDetail() {
     try {
       const { data: { user } } = await supabase.auth.getUser();
 
-      const { error: insertError } = await supabase.from("payments").insert({
-        invoice_id: invoice.id, user_id: user?.id, business_id: active.id,
-        amount, date: new Date().toISOString().split("T")[0], method,
+      if (!user?.id) throw new Error("You must be signed in to record a payment");
+      await recordOfflinePayment(supabase, {
+        businessId: active.id, invoiceId: invoice.id, userId: user.id, amount, method,
       });
-      if (insertError) throw insertError;
-
-      const result = await recomputeInvoicePaid(supabase, active.id, invoice.id, num(invoice.total));
-      if (invoice.parent_invoice_id) {
-        await recomputeParentPaid(supabase, active.id, invoice.parent_invoice_id);
-      }
-
-      if (result.status === "paid" && invoice.status !== "paid") setConfettiKey((k) => k + 1);
-      Alert.alert("Payment recorded", `${fmtMoney(amount, currency)} marked as ${method}`);
+      Alert.alert("Payment recorded", `${fmtMoney(amount, currency)} recorded; lifecycle projection is pending.`);
       setPaymentOpen(false);
       load();
     } catch (e) {

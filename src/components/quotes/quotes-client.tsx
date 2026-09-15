@@ -218,9 +218,6 @@ export function QuotesClient({ quotes: initial, currency = "GBP" }: { quotes: Qu
                       <DropdownMenuItem onClick={() => handleStatusChange(quote.id, "sent")} className="gap-2" disabled={quote.status === "sent"}>
                         <Send className="w-3.5 h-3.5" />Sent
                       </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => handleStatusChange(quote.id, "accepted")} className="gap-2" disabled={quote.status === "accepted"}>
-                        <CheckCircle className="w-3.5 h-3.5" />Accepted
-                      </DropdownMenuItem>
                       <DropdownMenuItem onClick={() => handleStatusChange(quote.id, "rejected")} className="gap-2" disabled={quote.status === "rejected"}>
                         <XCircle className="w-3.5 h-3.5" />Rejected
                       </DropdownMenuItem>

@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { DetailSkeleton } from "@/components/layout/detail-skeleton";
-import { getCustomer } from "@/lib/actions/customers";
+import { getCustomerOnly } from "@/lib/actions/customers";
 import { getInvoices } from "@/lib/actions/invoices";
 import { getQuotes } from "@/lib/actions/quotes";
 import { getBusiness } from "@/lib/actions/business";
@@ -132,7 +132,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
 async function CustomerDetailContent({ id }: { id: string }) {
   try {
     const [customer, invoices, quotes, business, workOrders, reports, properties, contacts, notes, billingProfiles, onboarding, fieldConfig, vault, paymentDetails] = await Promise.all([
-      getCustomer(id),
+      getCustomerOnly(id),
       getInvoices({ customer_id: id }),
       getQuotes({ customer_id: id }),
       getBusiness(),

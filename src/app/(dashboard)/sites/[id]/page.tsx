@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { getSite, getSiteContactsFull, getSiteJobs } from "@/lib/actions/sites";
-import { getCustomer } from "@/lib/actions/customers";
+import { getOperationalAccount } from "@/lib/actions/customers";
 import { getSiteAssets } from "@/lib/actions/site-assets";
 import { getBillingProfilesForAccount, getSiteBilling } from "@/lib/actions/billing-profiles";
 import { SiteDetailClient } from "@/components/sites/site-detail-client";
@@ -14,7 +14,7 @@ export default async function SiteDetailPage({ params }: { params: Promise<{ id:
   // was archived, contacts table empty, etc) we still want the page to
   // render — show what we have, don't 500 on the user.
   const [account, siteContacts, assets, jobs, billingProfiles, siteBilling] = await Promise.all([
-    getCustomer(site.account_id).catch(() => null),
+    getOperationalAccount(site.account_id).catch(() => null),
     getSiteContactsFull(id).catch(() => []),
     getSiteAssets(id).catch(() => []),
     getSiteJobs(id).catch(() => []),

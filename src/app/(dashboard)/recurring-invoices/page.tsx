@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getActiveBizId } from "@/lib/active-business";
 import { canEdit, type Role } from "@/lib/permissions";
 import { getRecurringInvoices } from "@/lib/actions/recurring-invoices";
-import { getCustomers } from "@/lib/actions/customers";
+import { listCustomers } from "@/lib/actions/customers";
 import { getProducts } from "@/lib/actions/products";
 import { RecurringInvoicesClient } from "@/components/recurring/recurring-invoices-client";
 
@@ -28,7 +28,7 @@ export default async function RecurringInvoicesPage() {
 
   const [schedules, customers, products] = await Promise.all([
     getRecurringInvoices(),
-    getCustomers(),
+    listCustomers(),
     getProducts(),
   ]);
 

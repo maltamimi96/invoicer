@@ -151,6 +151,7 @@ export function SmartFillModal({
           tax_number: null,
           notes: null,
           archived: false,
+          operation_id: crypto.randomUUID(),
         });
         customerId = newCustomer.id;
       }

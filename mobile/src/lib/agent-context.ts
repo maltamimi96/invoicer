@@ -55,7 +55,7 @@ export async function fetchAgentSnapshot(
 
     supabase.from("customers")
       .select("id, name, company")
-      .eq("business_id", businessId).eq("archived", false)
+      .eq("business_id", businessId).eq("lifecycle_stage", "client").eq("archived", false)
       .order("updated_at", { ascending: false }).limit(8),
 
     supabase.from("invoices")

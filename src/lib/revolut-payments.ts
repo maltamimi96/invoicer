@@ -7,6 +7,7 @@
 
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordCommittedPayment } from "@/lib/lifecycle/payments";
+import { projectPaymentNow } from "@/lib/lifecycle/projector";
 
 interface RecordOpts {
   businessId: string;
@@ -45,10 +46,6 @@ export async function recordRevolutPayment(
 ): Promise<boolean> {
   const { businessId, invoiceId, orderId } = opts;
 
-  const { data: existing } = await sb.from("payments")
-    .select("id").eq("business_id", businessId).eq("provider_payment_id", orderId).maybeSingle();
-  if (existing) return false;
-
   const { data: invoice } = await sb.from("invoices")
     .select("id, total, amount_paid, parent_invoice_id, user_id, status, number, customer_id")
     .eq("id", invoiceId).eq("business_id", businessId).single();
@@ -75,6 +72,7 @@ export async function recordRevolutPayment(
     currency: opts.currency,
     effectiveAt: opts.effectiveAt,
   });
+  await projectPaymentNow(sb, recorded.outboxId, `revolut:${orderId}`);
   if (recorded.kind === "reused") return false;
 
   await revalidateInvoiceViews(invoiceId);

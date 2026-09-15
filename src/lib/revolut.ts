@@ -179,5 +179,5 @@ export async function ensureRevolutWebhook(
 /** True when an order's state means the money is in. */
 export function revolutOrderIsPaid(state: string | undefined): boolean {
   const s = (state ?? "").toLowerCase();
-  return s === "completed" || s === "paid" || s === "authorised" || s === "authorized";
+  return s === "completed" || s === "paid";
 }

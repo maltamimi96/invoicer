@@ -6,6 +6,21 @@ export type ProjectionRunResult = {
   reviewRequired: number;
 };
 
+/** Best-effort exact projection for the evidence just committed by a server adapter. */
+export async function projectPaymentNow(
+  db: LifecycleDb,
+  outboxId: string,
+  workerId: string,
+): Promise<"projected" | "pending"> {
+  if (!outboxId || !workerId.trim()) return "pending";
+  const { data, error } = await db.rpc("project_customer_lifecycle_payment_now", {
+    p_outbox_id: outboxId,
+    p_worker_id: workerId,
+  }).single();
+  if (error || !data?.payment_id) return "pending";
+  return "projected";
+}
+
 /** Drain a bounded number of payment lifecycle effects using leased DB claims. */
 export async function projectPendingPayments(
   db: LifecycleDb,

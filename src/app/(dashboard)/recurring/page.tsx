@@ -1,5 +1,5 @@
 import { getRecurringJobs } from "@/lib/actions/recurring-jobs";
-import { getCustomers } from "@/lib/actions/customers";
+import { listCustomers } from "@/lib/actions/customers";
 import { getMemberProfiles } from "@/lib/actions/member-profiles";
 import { getProducts } from "@/lib/actions/products";
 import { createClient } from "@/lib/supabase/server";
@@ -9,7 +9,7 @@ import { RecurringJobsClient } from "@/components/recurring/recurring-jobs-clien
 export default async function RecurringPage() {
   const [schedules, customers, profiles, products] = await Promise.all([
     getRecurringJobs(),
-    getCustomers(),
+    listCustomers(),
     getMemberProfiles(),
     getProducts(),
   ]);

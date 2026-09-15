@@ -32,25 +32,18 @@ export default function NewCustomer() {
     setBusy(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
-      const { data, error } = await supabase
-        .from("customers")
-        .insert({
-          business_id: active.id, user_id: user?.id,
-          name: name.trim(),
-          company: company.trim() || null,
-          phone: phone.trim() || null,
-          email: email.trim() || null,
-          address: addr.address.trim() || null,
-          city: addr.city.trim() || null,
-          state: addr.state.trim() || null,
-          postcode: addr.postcode.trim() || null,
-          country: addr.country.trim() || "Australia",
-          notes: notes.trim() || null,
-          archived: false,
-        })
-        .select("id").single();
+      if (!user?.id) throw new Error("You must be signed in");
+      const { data, error } = await supabase.rpc("create_lead_account", {
+        p_business_id: active.id, p_actor_id: user.id,
+        p_operation_key: `mobile:${Date.now()}:${Math.random()}`,
+        p_name: name.trim(), p_company: company.trim() || null,
+        p_phone: phone.trim() || null, p_email: email.trim() || null,
+        p_address: addr.address.trim() || null, p_city: addr.city.trim() || null,
+        p_postcode: addr.postcode.trim() || null, p_country: addr.country.trim() || "Australia",
+        p_tax_number: null, p_notes: notes.trim() || null,
+      }).single();
       if (error) throw error;
-      router.replace(`/customers/${(data as { id: string }).id}` as never);
+      router.replace(`/customers/${(data as { customer_id: string }).customer_id}` as never);
     } catch (e) {
       Alert.alert("Couldn't save", e instanceof Error ? e.message : "Unknown error");
     } finally {

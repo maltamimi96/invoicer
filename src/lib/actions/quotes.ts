@@ -9,7 +9,7 @@ import { appUrl } from "@/lib/app-url";
 import { quoteEmailHtml, quoteEmailSubject } from "@/lib/emails/quote";
 import { getResolvedEmailTemplate } from "@/lib/emails/templates";
 import { randomBytes } from "node:crypto";
-import { acceptAttributedQuote, issueQuoteAcceptanceCapability } from "@/lib/lifecycle/quotes";
+import { convertAcceptedQuoteToInvoice, issueQuoteAcceptanceCapability } from "@/lib/lifecycle/quotes";
 import { setLeadStage } from "@/lib/lifecycle/stages";
 import type { Customer, Quote, QuoteWithCustomer, Invoice, LineItem } from "@/types/database";
 
@@ -97,17 +97,11 @@ export async function updateQuote(id: string, payload: Partial<Quote>): Promise<
   if (!existing) throw new Error("Quote not found");
 
   const { status, ...fields } = payload;
-  // Accepted is a lifecycle command, not an arbitrary quote patch.
   if (status === "accepted") {
-    if (!existing.customer_id) throw new Error("Quote has no account provenance");
-    await acceptAttributedQuote(supabase, {
-      businessId,
-      quoteId: id,
-      accountId: existing.customer_id,
-    });
+    throw new Error("Quote acceptance requires the recipient's quote-scoped acceptance link");
   }
 
-  const patch = status === "accepted" ? fields : payload;
+  const patch = status === undefined ? fields : payload;
   const result = Object.keys(patch).length > 0
     ? await tbl(supabase, "quotes").update(patch)
         .eq("id", id).eq("business_id", businessId).select().single()
@@ -162,51 +156,12 @@ export async function convertQuoteToInvoice(quoteId: string): Promise<Invoice> {
 
   const businessId = await getActiveBizId(supabase, user.id);
 
-  const { data: quote } = await tbl(supabase, "quotes").select("*").eq("id", quoteId).single();
-  if (!quote) throw new Error("Quote not found");
-
-  const { data: business } = await tbl(supabase, "businesses")
-    .select("invoice_prefix, invoice_next_number")
-    .eq("id", businessId)
-    .single();
-
-  const number = `${business?.invoice_prefix ?? "INV"}-${String(business?.invoice_next_number ?? 1).padStart(4, "0")}`;
-  await tbl(supabase, "businesses")
-    .update({ invoice_next_number: (business?.invoice_next_number ?? 1) + 1 })
-    .eq("id", businessId);
-
-  const dueDate = new Date();
-  dueDate.setDate(dueDate.getDate() + 30);
-
+  const converted = await convertAcceptedQuoteToInvoice(supabase, {
+    businessId, quoteId, actorUserId: user.id, dueDays: 30,
+  });
   const { data: invoice, error } = await tbl(supabase, "invoices")
-    .insert({
-      user_id: user.id,
-      business_id: businessId,
-      number,
-      status: "draft",
-      customer_id: quote.customer_id,
-      lead_id: quote.lead_id ?? null,
-      issue_date: new Date().toISOString().split("T")[0],
-      due_date: dueDate.toISOString().split("T")[0],
-      line_items: quote.line_items,
-      subtotal: quote.subtotal,
-      discount_type: quote.discount_type,
-      discount_value: quote.discount_value,
-      discount_amount: quote.discount_amount,
-      tax_total: quote.tax_total,
-      total: quote.total,
-      amount_paid: 0,
-      notes: quote.notes,
-      terms: quote.terms,
-      site_id: quote.site_id ?? null,
-      property_address: quote.property_address ?? null,
-    })
-    .select()
-    .single();
-
-  if (error) throw error;
-
-  await tbl(supabase, "quotes").update({ invoice_id: invoice.id, status: "accepted" }).eq("id", quoteId);
+    .select("*").eq("id", converted.invoiceId).eq("business_id", businessId).single();
+  if (error || !invoice) throw error ?? new Error("Converted invoice not found");
 
   revalidatePath("/quotes");
   revalidatePath("/invoices");

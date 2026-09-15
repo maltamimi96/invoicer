@@ -220,7 +220,7 @@ async function runTool(name: string, input: Record<string, unknown>, ctx: Quotin
     const q = String(input.query ?? "").trim();
     const { data } = await tbl(supabase, "customers")
       .select("id, name, email, phone, company")
-      .eq("business_id", businessId).eq("archived", false)
+      .eq("business_id", businessId).eq("lifecycle_stage", "client").eq("archived", false)
       .or(ilikeAcross(["name", "email", "company"], q))
       .limit(10);
     return data ?? [];
@@ -240,6 +240,7 @@ async function runTool(name: string, input: Record<string, unknown>, ctx: Quotin
       tax_number: null,
       notes:      null,
       archived:   false,
+      operation_id: crypto.randomUUID(),
     });
     return { id: c.id, name: c.name };
   }

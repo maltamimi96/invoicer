@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { acceptAttributedQuote, consumeQuoteAcceptanceCapability } from "./quotes";
+import { acceptAttributedQuote, consumeQuoteAcceptanceCapability, convertAcceptedQuoteToInvoice } from "./quotes";
 
 function rpcResult(data: unknown, error: unknown = null) {
   const single = vi.fn().mockResolvedValue({ data, error });
@@ -86,5 +86,17 @@ describe("quote acceptance lifecycle contract", () => {
       quoteId: "quote-from-biz-b",
       accountId: "account-from-biz-b",
     })).rejects.toThrow(/not found or access denied/i);
+  });
+});
+
+describe("accepted quote conversion", () => {
+  it("delegates invoice creation and quote linkage to one atomic command", async () => {
+    const { db, rpc } = rpcResult({ quote_id: "quote-a", invoice_id: "invoice-a", invoice_number: "INV-1", already_converted: false });
+    await expect(convertAcceptedQuoteToInvoice(db, {
+      businessId: "biz-a", quoteId: "quote-a", actorUserId: "user-a", dueDays: 14,
+    })).resolves.toMatchObject({ invoiceId: "invoice-a", kind: "created" });
+    expect(rpc).toHaveBeenCalledWith("convert_accepted_quote_to_invoice", {
+      p_business_id: "biz-a", p_quote_id: "quote-a", p_actor_id: "user-a", p_due_days: 14,
+    });
   });
 });

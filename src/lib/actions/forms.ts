@@ -108,6 +108,11 @@ export async function createPublicForm(input: { name: string; description?: stri
     theme: { show_branding: true },
   }).select().single();
   if (error) throw error;
+  const { error: purposeError } = await (supabase as any).rpc("classify_form_purpose", {
+    p_business_id: businessId, p_form_kind: "public", p_form_id: data.id,
+    p_purpose: "qualification", p_actor_id: user.id,
+  });
+  if (purposeError) throw purposeError;
   revalidatePath("/forms");
   return data as PublicForm;
 }
