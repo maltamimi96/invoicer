@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getActiveBizId } from "@/lib/active-business";
 import { assertOfflinePaymentCorrectable, recordCommittedPayment, recordPaymentReversal } from "@/lib/lifecycle/payments";
 import { projectPaymentNow } from "@/lib/lifecycle/projector";
+import { getLifecycleRolloutForBusiness, recordLifecycleRolloutObservation } from "@/lib/lifecycle/rollout";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { sendEmail, buildBusinessFrom } from "@/lib/email";
@@ -355,6 +356,7 @@ export async function createProgressInvoice(input: {
 export async function addPayment(invoiceId: string, payment: {
   amount: number; date: string; method?: string; reference?: string; notes?: string; operation_id: string;
 }): Promise<{ projection: "projected" | "pending" }> {
+  const acceptanceStartedAt = Date.now();
   const supabase = await createClient();
   const user = await getUser();
 
@@ -390,9 +392,24 @@ export async function addPayment(invoiceId: string, payment: {
     notes: payment.notes ?? null,
     operationId: payment.operation_id,
   });
+  const acceptanceMs = Date.now() - acceptanceStartedAt;
+  const admin = createAdminClient();
+  const projectionStartedAt = Date.now();
   const projection = await projectPaymentNow(
-    createAdminClient(), recorded.outboxId, `manual:${payment.operation_id}`,
+    admin, recorded.outboxId, `manual:${payment.operation_id}`,
   );
+  const projectionMs = Date.now() - projectionStartedAt;
+  if (recorded.kind === "created") {
+    const rollout = await getLifecycleRolloutForBusiness(admin, businessId);
+    if (rollout.writer_enabled) {
+      await recordLifecycleRolloutObservation(admin, {
+        operationKey: recorded.paymentId, businessId, acceptanceMs, projectionMs,
+        succeeded: projection === "projected",
+        mismatchKind: projection === "pending" ? "projection_pending" : null,
+        occurredAt: new Date().toISOString(),
+      });
+    }
+  }
 
   revalidatePath(`/invoices/${invoiceId}`);
   revalidatePath("/invoices");

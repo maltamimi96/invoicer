@@ -458,6 +458,7 @@ function PaymentModal({ open, balance, currency, onClose, onSubmit, busy }: {
           <View style={{ gap: 6 }}>
             <Text style={{ fontSize: 12, color: colors.muted }}>Amount ({currency})</Text>
             <TextInput
+              accessibilityLabel={`Payment amount in ${currency}`}
               value={amount}
               onChangeText={setAmount}
               keyboardType="decimal-pad"
@@ -472,6 +473,9 @@ function PaymentModal({ open, balance, currency, onClose, onSubmit, busy }: {
             <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
               {["bank_transfer", "cash", "card", "cheque", "other"].map((m) => (
                 <Pressable key={m} onPress={() => setMethod(m)}
+                  accessibilityRole="radio"
+                  accessibilityLabel={m.replace("_", " ")}
+                  accessibilityState={{ selected: method === m }}
                   style={({ pressed }) => ({
                     paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999,
                     backgroundColor: method === m ? colors.primary : pressed ? colors.muted : "transparent",

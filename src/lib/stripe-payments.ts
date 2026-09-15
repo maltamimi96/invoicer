@@ -1,5 +1,6 @@
 import { recordCommittedPayment } from "@/lib/lifecycle/payments";
 import { projectPaymentNow } from "@/lib/lifecycle/projector";
+import { getLifecycleRolloutForBusiness, recordLifecycleRolloutObservation } from "@/lib/lifecycle/rollout";
 /**
  * Shared Stripe payment recording — used by both the webhook (hosted Checkout)
  * and the off-session autopay charge engine, so a payment is recorded exactly
@@ -125,6 +126,7 @@ export async function recordStripePayment(
   stripe: Stripe,
   opts: RecordOpts,
 ): Promise<{ created: boolean; projection: "projected" | "pending" }> {
+  const acceptanceStartedAt = Date.now();
   const { businessId, invoiceId, piId } = opts;
 
   const { data: business } = await sb.from("businesses")
@@ -162,8 +164,21 @@ export async function recordStripePayment(
     currency: opts.currency,
     effectiveAt,
   });
+  const acceptanceMs = Date.now() - acceptanceStartedAt;
+  const projectionStartedAt = Date.now();
   const projection = await projectPaymentNow(sb, recorded.outboxId, `stripe:${piId}`);
+  const projectionMs = Date.now() - projectionStartedAt;
   if (recorded.kind === "reused") return { created: false, projection };
+
+  const rollout = await getLifecycleRolloutForBusiness(sb, businessId);
+  if (rollout.writer_enabled) {
+    await recordLifecycleRolloutObservation(sb, {
+      operationKey: recorded.paymentId, businessId, acceptanceMs, projectionMs,
+      succeeded: projection === "projected",
+      mismatchKind: projection === "pending" ? "projection_pending" : null,
+      occurredAt: new Date().toISOString(),
+    });
+  }
 
   await revalidateInvoiceViews(invoiceId);
 

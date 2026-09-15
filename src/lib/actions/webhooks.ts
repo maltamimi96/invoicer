@@ -120,10 +120,15 @@ export async function getRecentDeliveries(webhookId: string): Promise<WebhookDel
   if (!wh) throw new Error("Webhook not found");
 
   const { data } = await tbl(sb, "webhook_deliveries")
-    .select("*")
+    .select("id, webhook_id, event, status_code, success, created_at")
     .eq("webhook_id", webhookId)
     .order("created_at", { ascending: false })
     .limit(10);
 
-  return (data ?? []) as WebhookDelivery[];
+  return (data ?? []).map((delivery: Omit<WebhookDelivery, "payload" | "response_body" | "error">) => ({
+    ...delivery,
+    payload: null,
+    response_body: null,
+    error: delivery.success ? null : "Delivery failed",
+  })) as WebhookDelivery[];
 }

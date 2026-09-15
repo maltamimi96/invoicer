@@ -16,5 +16,11 @@ describe("webhook action destination boundary", () => {
     expect(text).toContain("response_body: null");
     expect(text).not.toContain("response.text()");
     expect(text).not.toContain("redirect: \"follow\"");
+    const policy = readFileSync(resolve(process.cwd(), "src/lib/webhook-destination.ts"), "utf8");
+    expect(policy).toContain("lookup: (_hostname, _options, callback) => callback(null, destination.address, destination.family)");
+    expect(policy).toContain("response.resume()");
+    const actions = readFileSync(resolve(process.cwd(), "src/lib/actions/webhooks.ts"), "utf8");
+    expect(actions).toContain('.select("id, webhook_id, event, status_code, success, created_at")');
+    expect(actions).toContain('error: delivery.success ? null : "Delivery failed"');
   });
 });

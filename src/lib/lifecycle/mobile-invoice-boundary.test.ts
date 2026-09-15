@@ -19,5 +19,8 @@ describe("mobile invoice payment boundary", () => {
     expect(detail).toContain("recordOfflinePayment");
     expect(ledger).toContain("p_amount: opts.amount");
     expect(ledger).toContain("p_method: opts.method");
+    expect(detail).toContain("accessibilityLabel={`Payment amount in ${currency}`}");
+    expect(detail).toContain('accessibilityRole="radio"');
+    expect(detail).toContain("accessibilityState={{ selected: method === m }}");
   });
 });

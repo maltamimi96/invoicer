@@ -20,14 +20,16 @@ describe("durable post-payment effect boundary", () => {
     expect(assistantBridge).not.toContain('mark_invoice_paid: "invoice.paid"');
   });
 
-  it("schedules a fail-closed lifecycle worker every five minutes", () => {
+  it("schedules a fail-closed lifecycle worker every minute", () => {
     const config = JSON.parse(source("vercel.json")) as { crons: Array<{ path: string; schedule: string }> };
-    expect(config.crons).toContainEqual({ path: "/api/cron/payment-lifecycle", schedule: "*/5 * * * *" });
+    expect(config.crons).toContainEqual({ path: "/api/cron/payment-lifecycle", schedule: "* * * * *" });
     const route = source("src/app/api/cron/payment-lifecycle/route.ts");
     expect(route).toContain('value === "true"');
     expect(route).toContain("requireCron(request)");
     expect(route).toContain("beginLifecycleEffectRun");
     expect(route).toContain("finishLifecycleEffectRun");
+    expect(route).toContain("evaluateLifecycleRollout");
+    expect(route).toContain("processLifecycleOpsAlerts");
     expect(route).toContain("lifecycleHealthIsAlertable");
   });
 
@@ -36,6 +38,15 @@ describe("durable post-payment effect boundary", () => {
     const webhooks = source("src/lib/webhooks.ts");
     expect(webhooks).toContain('headers["Idempotency-Key"] = deliveryKey');
     expect(webhooks).toContain('headers["X-Kirei-Delivery-Id"] = deliveryKey');
+  });
+
+  it("resolves an active tenant-scoped portal link at receipt delivery time", () => {
+    const effects = source("src/lib/lifecycle/effects.ts");
+    expect(effects).toContain('from("customer_portal_tokens")');
+    expect(effects).toContain('.eq("business_id", effect.business_id)');
+    expect(effects).toContain('.eq("customer_id", effect.customer_id)');
+    expect(effects).toContain('.is("revoked_at", null)');
+    expect(effects).toContain("/invoice/${effect.invoice_id}");
   });
 
   it("binds payment correction labels to their controls", () => {

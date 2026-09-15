@@ -7,6 +7,7 @@
 
 import { recordCommittedPayment } from "@/lib/lifecycle/payments";
 import { projectPaymentNow } from "@/lib/lifecycle/projector";
+import { getLifecycleRolloutForBusiness, recordLifecycleRolloutObservation } from "@/lib/lifecycle/rollout";
 
 interface RecordOpts {
   businessId: string;
@@ -43,6 +44,7 @@ export async function recordRevolutPayment(
   sb: any,
   opts: RecordOpts,
 ): Promise<{ created: boolean; projection: "projected" | "pending" }> {
+  const acceptanceStartedAt = Date.now();
   const { businessId, invoiceId, orderId } = opts;
 
   const { data: invoice } = await sb.from("invoices")
@@ -74,8 +76,21 @@ export async function recordRevolutPayment(
     currency: opts.currency,
     effectiveAt: opts.effectiveAt,
   });
+  const acceptanceMs = Date.now() - acceptanceStartedAt;
+  const projectionStartedAt = Date.now();
   const projection = await projectPaymentNow(sb, recorded.outboxId, `revolut:${orderId}`);
+  const projectionMs = Date.now() - projectionStartedAt;
   if (recorded.kind === "reused") return { created: false, projection };
+
+  const rollout = await getLifecycleRolloutForBusiness(sb, businessId);
+  if (rollout.writer_enabled) {
+    await recordLifecycleRolloutObservation(sb, {
+      operationKey: recorded.paymentId, businessId, acceptanceMs, projectionMs,
+      succeeded: projection === "projected",
+      mismatchKind: projection === "pending" ? "projection_pending" : null,
+      occurredAt: new Date().toISOString(),
+    });
+  }
 
   await revalidateInvoiceViews(invoiceId);
 

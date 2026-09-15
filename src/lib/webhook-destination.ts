@@ -72,7 +72,10 @@ export function isPublicIpv6(address: string): boolean {
   // Only global unicast (2000::/3) is eligible. Explicitly exclude documentation
   // and IPv4-mapped/compatible forms even when their embedded address is public.
   if ((words[0] & 0xe000) !== 0x2000) return false;
+  if (words[0] === 0x2001 && words[1] < 0x0200) return false;
   if (words[0] === 0x2001 && words[1] === 0x0db8) return false;
+  if (words[0] === 0x2002) return false;
+  if (words[0] === 0x3fff && (words[1] & 0xf000) === 0) return false;
   if (words.slice(0, 5).every((word) => word === 0) && (words[5] === 0 || words[5] === 0xffff)) return false;
   return true;
 }
@@ -109,11 +112,22 @@ export async function resolveWebhookDestination(
   }
   const hostname = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
   if (!hostname || hostname === "localhost" || hostname.endsWith(".localhost")) throw new WebhookDestinationError();
-  const addresses = await resolver(hostname);
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  let addresses: string[];
+  try {
+    addresses = await Promise.race([
+      resolver(hostname),
+      new Promise<string[]>((_, reject) => {
+        timeout = setTimeout(() => reject(new WebhookDestinationError()), 3_000);
+      }),
+    ]);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
   if (!addresses.length || addresses.some((address) => !isPublicWebhookAddress(address))) {
     throw new WebhookDestinationError();
   }
-  const address = addresses[0];
+  const address = addresses.find((candidate) => isIP(candidate) === 4) ?? addresses[0];
   return { url, address, family: isIP(address) as 4 | 6 };
 }
 

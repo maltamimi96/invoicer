@@ -65,7 +65,7 @@
     },
     {
       "path": "/api/cron/payment-lifecycle",
-      "schedule": "*/5 * * * *"
+      "schedule": "* * * * *"
     }
   ]
 }

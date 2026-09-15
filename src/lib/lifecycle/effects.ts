@@ -1,11 +1,12 @@
 import { buildBusinessFrom, sendEmail } from "@/lib/email";
+import { appUrl } from "@/lib/app-url";
 import { paymentReceiptEmailHtml, paymentReceiptEmailSubject } from "@/lib/emails/payment-receipt";
 import { getResolvedEmailTemplate } from "@/lib/emails/templates";
 import { deliverDurableWebhook } from "@/lib/webhooks";
 import type { Business, Customer, Invoice, WebhookEvent } from "@/types/database";
 import type { LifecycleDb } from "./accounts";
 
-export type LifecycleEffectType = "payment_receipt" | "customer_webhook" | "invoice_webhook";
+export type LifecycleEffectType = "payment_receipt" | "payment_webhook" | "customer_webhook" | "invoice_webhook";
 
 export interface LifecycleEffectClaim {
   id: string;
@@ -79,6 +80,18 @@ async function deliverReceipt(db: LifecycleDb, effect: LifecycleEffectClaim): Pr
     .eq("id", effect.business_id)
     .single();
   if (error || !business) throw new Error(error?.message ?? "Effect business not found");
+  const { data: portal, error: portalError } = await db.from("customer_portal_tokens")
+    .select("token")
+    .eq("business_id", effect.business_id)
+    .eq("customer_id", effect.customer_id)
+    .is("revoked_at", null)
+    .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (portalError) throw new Error(portalError.message ?? "Could not resolve receipt portal link");
+  const portalUrl = typeof portal?.token === "string" && portal.token
+    ? `${appUrl()}/portal/${portal.token}/invoice/${effect.invoice_id}` : null;
 
   const invoiceSnapshot = {
     id: effect.invoice_id,
@@ -107,7 +120,7 @@ async function deliverReceipt(db: LifecycleDb, effect: LifecycleEffectClaim): Pr
   await sendEmail({
     to: customerEmail,
     subject: paymentReceiptEmailSubject(args, template),
-    html: paymentReceiptEmailHtml({ ...args, portalUrl: null, template }),
+    html: paymentReceiptEmailHtml({ ...args, portalUrl, template }),
     from: buildBusinessFrom({ name: businessSnapshot.name, localPart: "invoices" }),
     replyTo: businessSnapshot.email || undefined,
     tags: { business_id: effect.business_id, doc_type: "payment_receipt", doc_id: effect.invoice_id },
@@ -160,6 +173,13 @@ export async function processLifecycleEffects(
     try {
       if (effect.effect_type === "payment_receipt") {
         await adapters.receipt(db, effect);
+      } else if (effect.effect_type === "payment_webhook") {
+        const payment = object(effect.payload.payment, "payment snapshot");
+        await adapters.webhook(effect, "payment.received", {
+          invoice_id: effect.invoice_id,
+          customer_id: effect.customer_id,
+          ...payment,
+        });
       } else if (effect.effect_type === "customer_webhook") {
         await adapters.webhook(effect, "customer.updated", object(effect.payload.customer, "customer snapshot"));
       } else if (effect.effect_type === "invoice_webhook") {
@@ -211,9 +231,11 @@ export type LifecycleHealth = {
   processing_count: number;
   dead_letter_count: number;
   expired_lease_count: number;
+  stale_expired_lease_count: number;
   lag_seconds: number;
   projection_backlog_count: number;
   projection_expired_lease_count: number;
+  projection_stale_expired_lease_count: number;
   projection_lag_seconds: number;
   last_worker_started_at: string | null;
   last_worker_completed_at: string | null;
@@ -221,6 +243,8 @@ export type LifecycleHealth = {
   worker_running: boolean;
   worker_last_error: string | null;
   scheduler_missed_run: boolean;
+  backlog_breach: boolean;
+  lease_breach: boolean;
   missed_run: boolean;
   health_status: "healthy" | "backlog" | "missed_run" | "expired_lease" | "dead_letter";
 };
@@ -233,5 +257,6 @@ export async function readLifecycleHealth(db: LifecycleDb): Promise<LifecycleHea
 
 export function lifecycleHealthIsAlertable(rows: LifecycleHealth[]): boolean {
   return rows.some((row) => row.health_status === "dead_letter"
-    || row.health_status === "expired_lease" || row.health_status === "missed_run");
+    || row.health_status === "expired_lease" || row.health_status === "missed_run"
+    || row.health_status === "backlog");
 }

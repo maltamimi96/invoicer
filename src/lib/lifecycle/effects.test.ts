@@ -72,6 +72,20 @@ describe("processLifecycleEffects", () => {
     });
   });
 
+  it("restores payment.received through the durable effect path", async () => {
+    const paymentClaim = { ...claim, effect_type: "payment_webhook" as const,
+      effect_key: "payment_webhook:payment-1" };
+    const rpc = vi.fn()
+      .mockResolvedValueOnce({ data: [paymentClaim], error: null })
+      .mockResolvedValueOnce({ data: true, error: null });
+    const webhook = vi.fn().mockResolvedValue(undefined);
+    await processLifecycleEffects({ rpc }, "worker-1", 10, { receipt: vi.fn(), webhook });
+    expect(webhook).toHaveBeenCalledWith(paymentClaim, "payment.received", {
+      invoice_id: "invoice-1", customer_id: "customer-1",
+      amount: 25, effective_at: "2026-09-15T00:00:00Z",
+    });
+  });
+
   it("reports dead letters as alertable failures", async () => {
     const rpc = vi.fn()
       .mockResolvedValueOnce({ data: [claim], error: null })
@@ -82,11 +96,13 @@ describe("processLifecycleEffects", () => {
     expect(result.deadLettered).toBe(1);
     expect(lifecycleHealthIsAlertable([{
       business_id: "business-1", ready_count: 0, processing_count: 0,
-      dead_letter_count: 1, expired_lease_count: 0, lag_seconds: 0,
+      dead_letter_count: 1, expired_lease_count: 0, stale_expired_lease_count: 0, lag_seconds: 0,
       projection_backlog_count: 0, projection_expired_lease_count: 0,
+      projection_stale_expired_lease_count: 0,
       projection_lag_seconds: 0, last_worker_started_at: null,
       last_worker_completed_at: null, last_worker_failed_at: null,
       worker_running: false, worker_last_error: null, scheduler_missed_run: false,
+      backlog_breach: false, lease_breach: false,
       missed_run: false, health_status: "dead_letter",
     }])).toBe(true);
   });
