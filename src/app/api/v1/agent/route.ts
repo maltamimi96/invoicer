@@ -836,10 +836,12 @@ async function executeTool(name: string, input: Record<string, any>, ctx: BizCon
       if (input.status === "won") {
         throw new Error("A lead becomes Won only after an attributed successful payment");
       }
-      const { error } = await tbl("leads")
-        .update({ status: input.status })
-        .eq("id", input.lead_id)
-        .eq("business_id", ctx.businessId);
+      const { error } = await (sb as any).rpc("set_lead_stage", {
+        p_business_id: ctx.businessId,
+        p_lead_id: input.lead_id,
+        p_stage: input.status,
+        p_actor_id: ctx.userId,
+      });
       if (error) throw new Error(`Failed to update lead: ${error.message}`);
       return { message: `Lead moved to "${input.status}"` };
     }

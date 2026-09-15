@@ -9,7 +9,7 @@ import { emitAutomationEvent } from "@/lib/automations/emit";
 import { createQuote } from "@/lib/actions/quotes";
 import { createWorkOrder } from "@/lib/actions/work-orders";
 import { ensureAccountForLead } from "@/lib/lifecycle/accounts";
-import { assertCallerMaySetLeadStage } from "@/lib/lifecycle/stages";
+import { assertCallerMaySetLeadStage, setLeadStage } from "@/lib/lifecycle/stages";
 import type { Lead, LeadStatus, LeadNote, LeadTagPreset, LineItem } from "@/types/database";
 
 import { getUser } from "@/lib/auth";
@@ -129,12 +129,7 @@ export async function updateLeadStatus(id: string, status: LeadStatus): Promise<
 
   const businessId = await getActiveBizId(supabase, user.id);
 
-  const { error } = await tbl(supabase, "leads")
-    .update({ status })
-    .eq("id", id)
-    .eq("business_id", businessId);
-
-  if (error) throw error;
+  await setLeadStage(supabase, businessId, id, status);
   revalidatePath("/leads");
   dispatchWebhook(businessId, "lead.updated", { id, status });
 }
@@ -146,12 +141,15 @@ export async function updateLead(id: string, updates: Partial<Lead>): Promise<vo
 
   const businessId = await getActiveBizId(supabase, user.id);
 
-  const { error } = await tbl(supabase, "leads")
-    .update(updates)
-    .eq("id", id)
-    .eq("business_id", businessId);
-
-  if (error) throw error;
+  const { status, ...fields } = updates;
+  if (status) await setLeadStage(supabase, businessId, id, status);
+  if (Object.keys(fields).length > 0) {
+    const { error } = await tbl(supabase, "leads")
+      .update(fields)
+      .eq("id", id)
+      .eq("business_id", businessId);
+    if (error) throw error;
+  }
 
   // Editing a lead used to write `leads` and stop there — but every sender
   // (onboarding forms, quotes, invoices, contracts) reads the linked CUSTOMER's

@@ -267,7 +267,12 @@ async function runTool(name: string, input: Record<string, unknown>, ctx: ToolCo
     if (input.status === "won") {
       return { error: "A lead becomes Won only after an attributed successful payment" };
     }
-    const { error } = await supa.from("leads").update({ status: input.status }).eq("id", input.lead_id).eq("business_id", businessId);
+    const { error } = await supa.rpc("set_lead_stage", {
+      p_business_id: businessId,
+      p_lead_id: input.lead_id,
+      p_stage: input.status,
+      p_actor_id: ctx.userId,
+    });
     return error ? { error: error.message } : { ok: true };
   }
 

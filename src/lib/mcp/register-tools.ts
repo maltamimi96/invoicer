@@ -48,6 +48,7 @@ import { registerAssistantTools } from "./tools/assistant-tools";
 import { ilikeAcross } from "@/lib/pg-filter";
 import { ensureAccountForLead } from "@/lib/lifecycle/accounts";
 import { acceptAttributedQuote } from "@/lib/lifecycle/quotes";
+import { setLeadStage } from "@/lib/lifecycle/stages";
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -448,8 +449,7 @@ export function registerTools(register: ToolFn): void {
     { lead_id: UUID, status: z.enum(["new", "contacted", "quoted", "lost"]) },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "leads:write");
-      const { error } = await t(ctx, "leads").update({ status: args.status }).eq("id", args.lead_id).eq("business_id", ctx.businessId);
-      if (error) throw error;
+      await setLeadStage(ctx.sb, ctx.businessId, args.lead_id, args.status, ctx.userId);
       return text({ updated: true });
     });
 
