@@ -81,6 +81,9 @@ VALUES ('50000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-00000000
 SELECT ok((SELECT lead_id=:'first_lead_id' FROM public.invoices WHERE id='50000000-0000-0000-0000-000000000002'), 'child inherits lead provenance');
 
 -- Quote acceptance is idempotent and moves only its attributed lead.
+RESET ROLE;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"role":"authenticated","sub":"10000000-0000-0000-0000-000000000001"}', true);
 SELECT * FROM public.accept_quote_for_lead(
   '20000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000001',:'first_customer_id'
 ) \gset accepted_
@@ -91,23 +94,25 @@ SELECT ok(:'accepted_already_accepted'='f' AND :'accepted_retry_already_accepted
 SELECT ok((SELECT status='awaiting_payment' FROM public.leads WHERE id=:'first_lead_id'), 'attributed lead awaits payment');
 SELECT ok((SELECT status='new' FROM public.leads WHERE id=:'second_lead_id'), 'unrelated lead does not advance');
 
--- Provider/service insert snapshots provenance and queues exactly one projection.
-INSERT INTO public.payments (
-  id,invoice_id,user_id,business_id,amount,date,method,provider,provider_payment_id,effective_at
-) VALUES (
-  '60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000001',
-  '10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001',10,current_date,'card','stripe','pi_lifecycle',now()
-);
-SELECT ok((SELECT customer_id=:'first_customer_id' AND lead_id=:'first_lead_id' AND currency='AUD' AND evidence_key='stripe:pi_lifecycle' FROM public.payments WHERE id='60000000-0000-0000-0000-000000000001'), 'payment snapshots provenance');
-SELECT ok((SELECT count(*)=1 FROM public.customer_lifecycle_projection_outbox WHERE payment_id='60000000-0000-0000-0000-000000000001'), 'payment queues one projection atomically');
+-- Provider command snapshots provenance and queues exactly one projection.
+RESET ROLE;
+SET LOCAL ROLE service_role;
+SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
+SELECT * FROM public.record_provider_payment(
+  '20000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000001',
+  'stripe','pi_lifecycle','succeeded',10,'AUD',now(),
+  '60000000-0000-0000-0000-000000000001',NULL
+) \gset provider_
+SELECT ok((SELECT customer_id=:'first_customer_id' AND lead_id=:'first_lead_id' AND currency='AUD' AND evidence_key='stripe:pi_lifecycle' FROM public.payments WHERE id=:'provider_payment_id'), 'payment snapshots provenance');
+SELECT ok((SELECT count(*)=1 FROM public.customer_lifecycle_projection_outbox WHERE payment_id=:'provider_payment_id'), 'payment queues one projection atomically');
 
 DO $$ BEGIN
   BEGIN
-    UPDATE public.payments SET amount=11 WHERE id='60000000-0000-0000-0000-000000000001';
+    UPDATE public.payments SET amount=11 WHERE evidence_key='stripe:pi_lifecycle';
     RAISE EXCEPTION 'payment update unexpectedly succeeded';
   EXCEPTION WHEN SQLSTATE '55000' THEN NULL; END;
   BEGIN
-    DELETE FROM public.payments WHERE id='60000000-0000-0000-0000-000000000001';
+    DELETE FROM public.payments WHERE evidence_key='stripe:pi_lifecycle';
     RAISE EXCEPTION 'payment delete unexpectedly succeeded';
   EXCEPTION WHEN SQLSTATE '55000' THEN NULL; END;
 END $$;
@@ -119,8 +124,9 @@ SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', '{"role":"authenticated","sub":"10000000-0000-0000-0000-000000000003"}', true);
 DO $$ BEGIN
   BEGIN
-    INSERT INTO public.payments (invoice_id,user_id,business_id,amount,date,method,reference,operation_id)
-    VALUES ('50000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-000000000001',5,current_date,'cash','editor denied',gen_random_uuid());
+    PERFORM * FROM public.record_offline_payment(
+      '20000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000002',5,now(),
+      'cash','editor denied',NULL,gen_random_uuid(),'10000000-0000-0000-0000-000000000003');
     RAISE EXCEPTION 'editor payment insert unexpectedly succeeded';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
@@ -129,8 +135,9 @@ SELECT pass('editor cannot append payment evidence');
 SELECT set_config('request.jwt.claims', '{"role":"authenticated","sub":"10000000-0000-0000-0000-000000000004"}', true);
 DO $$ BEGIN
   BEGIN
-    INSERT INTO public.payments (invoice_id,user_id,business_id,amount,date,method,reference,operation_id)
-    VALUES ('50000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000004','20000000-0000-0000-0000-000000000001',5,current_date,'cash','viewer denied',gen_random_uuid());
+    PERFORM * FROM public.record_offline_payment(
+      '20000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000002',5,now(),
+      'cash','viewer denied',NULL,gen_random_uuid(),'10000000-0000-0000-0000-000000000004');
     RAISE EXCEPTION 'viewer payment insert unexpectedly succeeded';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
@@ -139,22 +146,25 @@ SELECT pass('viewer cannot append payment evidence');
 SELECT set_config('request.jwt.claims', '{"role":"authenticated","sub":"10000000-0000-0000-0000-000000000005"}', true);
 DO $$ BEGIN
   BEGIN
-    INSERT INTO public.payments (invoice_id,user_id,business_id,amount,date,method,reference,operation_id)
-    VALUES ('50000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000005','20000000-0000-0000-0000-000000000001',5,current_date,'cash','worker denied',gen_random_uuid());
+    PERFORM * FROM public.record_offline_payment(
+      '20000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000002',5,now(),
+      'cash','worker denied',NULL,gen_random_uuid(),'10000000-0000-0000-0000-000000000005');
     RAISE EXCEPTION 'worker payment insert unexpectedly succeeded';
   EXCEPTION WHEN insufficient_privilege OR foreign_key_violation THEN NULL; END;
 END $$;
 SELECT pass('worker cannot append payment evidence');
 
 SELECT set_config('request.jwt.claims', '{"role":"authenticated","sub":"10000000-0000-0000-0000-000000000001"}', true);
-INSERT INTO public.payments (invoice_id,user_id,business_id,amount,date,method,reference,operation_id)
-VALUES ('50000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001',5,current_date,'cash','owner accepted','70000000-0000-0000-0000-000000000002');
+SELECT * FROM public.record_offline_payment(
+  '20000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000002',5,now(),
+  'cash','owner accepted',NULL,'70000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001');
 SELECT ok((SELECT count(*)=2 FROM public.payments), 'owner may append complete offline payment evidence');
 
 DO $$ BEGIN
   BEGIN
-    INSERT INTO public.payments (invoice_id,user_id,business_id,amount,date,method,reference)
-    VALUES ('50000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001',5,current_date,'cash','missing operation');
+    PERFORM * FROM public.record_offline_payment(
+      '20000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000002',5,now(),
+      'cash','missing operation',NULL,NULL,'10000000-0000-0000-0000-000000000001');
     RAISE EXCEPTION 'offline payment without operation id unexpectedly succeeded';
   EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
 END $$;
@@ -162,16 +172,18 @@ SELECT pass('offline payment requires caller idempotency key');
 
 DO $$ BEGIN
   BEGIN
-    INSERT INTO public.payments (invoice_id,user_id,business_id,amount,date,method,reference,operation_id,provider,provider_payment_id)
-    VALUES ('50000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001',5,current_date,'card','spoofed provider',gen_random_uuid(),'stripe','pi_spoofed');
+    PERFORM * FROM public.record_provider_payment(
+      '20000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000002',
+      'stripe','pi_spoofed','succeeded',5,'AUD',now(),gen_random_uuid(),'10000000-0000-0000-0000-000000000001');
     RAISE EXCEPTION 'owner provider spoof unexpectedly succeeded';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 SELECT pass('provider evidence requires trusted service ingestion');
 
 SELECT set_config('request.jwt.claims', '{"role":"authenticated","sub":"10000000-0000-0000-0000-000000000002"}', true);
-INSERT INTO public.payments (invoice_id,user_id,business_id,amount,date,method,reference,operation_id)
-VALUES ('50000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000001',5,current_date,'bank','admin accepted','70000000-0000-0000-0000-000000000001');
+SELECT * FROM public.record_offline_payment(
+  '20000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000002',5,now(),
+  'bank','admin accepted',NULL,'70000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002');
 
 SELECT ok((SELECT count(*)=3 FROM public.payments), 'admin may append complete offline payment evidence');
 
