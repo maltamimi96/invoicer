@@ -207,6 +207,7 @@ export interface Invoice {
   number: string;
   status: "draft" | "sent" | "paid" | "overdue" | "cancelled" | "partial";
   customer_id: string | null;
+  lead_id?: string | null;
   issue_date: string;
   due_date: string;
   line_items: LineItem[];
@@ -233,6 +234,7 @@ export interface Quote {
   number: string;
   status: "draft" | "sent" | "accepted" | "rejected" | "expired";
   customer_id: string | null;
+  lead_id?: string | null;
   issue_date: string;
   expiry_date: string;
   line_items: LineItem[];
@@ -414,6 +416,7 @@ export interface WorkOrder {
   title: string;
   description: string | null;
   customer_id: string | null;
+  lead_id?: string | null;
   property_address: string | null;
   status: WorkOrderStatus;
   assigned_to: string | null;
@@ -565,6 +568,7 @@ export interface OnboardingField {
 }
 
 export type OnboardingFormStatus = 'draft' | 'active' | 'archived';
+export type FormPurpose = 'unclassified' | 'qualification' | 'customer_onboarding';
 
 export interface OnboardingForm {
   id: string;
@@ -572,6 +576,7 @@ export interface OnboardingForm {
   name: string;
   description: string | null;
   status: OnboardingFormStatus;
+  purpose?: FormPurpose;
   schema: OnboardingField[];
   settings: { thank_you_message?: string; allow_edit_after_submit?: boolean };
   created_at: string;
@@ -641,6 +646,7 @@ export interface PublicForm {
   slug: string;
   description: string | null;
   status: PublicFormStatus;
+  purpose?: FormPurpose;
   schema: OnboardingField[];   // reuses the onboarding field model
   settings: PublicFormSettings;
   theme: PublicFormTheme;

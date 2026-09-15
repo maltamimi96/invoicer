@@ -6,9 +6,10 @@ import { createClient } from "@/lib/supabase/server";
 import { getActiveBizId } from "@/lib/active-business";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { emitAutomationEvent } from "@/lib/automations/emit";
-import { createCustomer } from "@/lib/actions/customers";
 import { createQuote } from "@/lib/actions/quotes";
 import { createWorkOrder } from "@/lib/actions/work-orders";
+import { ensureAccountForLead } from "@/lib/lifecycle/accounts";
+import { assertCallerMaySetLeadStage } from "@/lib/lifecycle/stages";
 import type { Lead, LeadStatus, LeadNote, LeadTagPreset, LineItem } from "@/types/database";
 
 import { getUser } from "@/lib/auth";
@@ -122,6 +123,7 @@ export async function createLead(payload: {
 }
 
 export async function updateLeadStatus(id: string, status: LeadStatus): Promise<void> {
+  assertCallerMaySetLeadStage(status);
   const supabase = await createClient();
   const user = await getUser();
 
@@ -138,6 +140,7 @@ export async function updateLeadStatus(id: string, status: LeadStatus): Promise<
 }
 
 export async function updateLead(id: string, updates: Partial<Lead>): Promise<void> {
+  if (updates.status) assertCallerMaySetLeadStage(updates.status);
   const supabase = await createClient();
   const user = await getUser();
 
@@ -162,7 +165,8 @@ export async function updateLead(id: string, updates: Partial<Lead>): Promise<vo
       .select("id, name, email, phone, address, suburb, customer_id, notes")
       .eq("id", id).eq("business_id", businessId).maybeSingle();
     if (lead?.customer_id) {
-      await backfillCustomerFromLead(supabase, businessId, lead.customer_id, lead as Lead);
+      // The shared resolver also performs gap-filling for linked accounts.
+      await ensureAccountForLead(supabase, businessId, id, user.id);
       revalidatePath(`/customers/${lead.customer_id}`);
     }
   }
@@ -303,118 +307,17 @@ export async function deleteLeadNote(noteId: string): Promise<void> {
  * marked as still being a lead"; the marking was never wired up, so the Lead
  * tag it exists to drive could never appear anywhere.
  */
-/** Digits only, so "0485 542 633" and "+61485542633" compare equal. */
-function normalisePhone(v: string | null | undefined): string {
-  return String(v ?? "").replace(/\D/g, "").replace(/^61/, "0");
-}
-
-/**
- * The customer a lead belongs to — reusing the existing record wherever there
- * is one.
- *
- * This only checked `lead.customer_id`, so a lead captured without that link
- * minted a NEW customer even when the same person was already on file. That is
- * how one contact ended up with two records sharing an email and a phone, her
- * history on the first and a new quote on the second. Undoing it is expensive:
- * quotes, invoices, reports and portal tokens all hang off the id.
- *
- * Matches on email first, then phone, both normalised. Deliberately NOT on
- * name — two different Smiths are common, and wrongly merging them is worse
- * than the duplicate this prevents.
- */
-/**
- * Fill contact details the linked customer is missing from the lead.
- *
- * Gap-filling only — writes a field solely when the customer's copy is null or
- * blank, so a corrected contact is never clobbered by a staler lead. Mirrors
- * `backfillContactFromLead` in `src/lib/leads/promote.ts`; both exist because
- * this codebase has two independent lead→customer paths. Consolidating them is
- * a separate change.
- *
- * Best-effort: never fail the caller's real work over a tidy-up.
- */
-async function backfillCustomerFromLead(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any, businessId: string, customerId: string, lead: Lead,
-): Promise<void> {
-  try {
-    const { data: customer } = await tbl(supabase, "customers")
-      .select("email, phone, address, city")
-      .eq("id", customerId).eq("business_id", businessId).maybeSingle();
-    if (!customer) return;
-
-    const blank = (v: unknown) => v == null || String(v).trim() === "";
-    const patch: Record<string, string> = {};
-    if (blank(customer.email)   && !blank(lead.email))   patch.email   = String(lead.email).trim();
-    if (blank(customer.phone)   && !blank(lead.phone))   patch.phone   = String(lead.phone).trim();
-    if (blank(customer.address) && !blank(lead.address)) patch.address = String(lead.address).trim();
-    if (blank(customer.city)    && !blank(lead.suburb))  patch.city    = String(lead.suburb).trim();
-    if (Object.keys(patch).length === 0) return;
-
-    await tbl(supabase, "customers").update(patch).eq("id", customerId).eq("business_id", businessId);
-  } catch (err) {
-    console.warn("[leads] couldn't backfill customer from lead", customerId, err);
-  }
-}
-
-async function ensureCustomerForLead(lead: Lead): Promise<string> {
+async function accountForLead(lead: Lead): Promise<string> {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
-
-  if (lead.customer_id) {
-    // Same defect as ensureContactForLead: the contact was minted once from
-    // whatever the lead knew then, and every sender reads the CONTACT's email,
-    // not the lead's. Returning here without looking left a lead first captured
-    // without an email permanently un-emailable — no form, no quote, no
-    // invoice — with no way to correct it from the lead.
-    //
-    // Gap-fill only: never overwrites a value a human put on the contact.
-    await backfillCustomerFromLead(supabase, businessId, lead.customer_id, lead);
-    return lead.customer_id;
-  }
-
-  const email = (lead.email ?? "").trim();
-  if (email) {
-    const { data } = await tbl(supabase, "customers")
-      .select("id").eq("business_id", businessId).eq("archived", false)
-      .ilike("email", email).limit(1).maybeSingle();
-    if (data?.id) return data.id as string;
-  }
-  const wanted = normalisePhone(lead.phone);
-  if (wanted.length >= 8) {
-    const { data: rows } = await tbl(supabase, "customers")
-      .select("id, phone").eq("business_id", businessId).eq("archived", false)
-      .not("phone", "is", null).limit(500);
-    const hit = (rows ?? []).find((r: { phone: string | null }) => normalisePhone(r.phone) === wanted);
-    if (hit) return hit.id as string;
-  }
-
-  const customer = await createCustomer({
-    lifecycle_stage: "lead",
-    name: lead.name,
-    email: lead.email ?? null,
-    phone: lead.phone ?? null,
-    address: lead.address ?? null,
-    city: lead.suburb ?? null,
-    postcode: null,
-    country: null,
-    company: null,
-    tax_number: null,
-    notes: lead.notes ?? null,
-    archived: false,
-  });
-  return customer.id;
+  const result = await ensureAccountForLead(supabase, businessId, lead.id, user.id);
+  return result.accountId;
 }
 
 export async function convertLeadToCustomer(leadId: string): Promise<{ customer_id: string; lead_id: string }> {
-  const lead = await getLead(leadId);
-  const customerId = await ensureCustomerForLead(lead);
-  await updateLead(leadId, {
-    customer_id: customerId,
-    status: lead.status === "new" ? "contacted" : lead.status,
-  } as Partial<Lead>);
-  return { customer_id: customerId, lead_id: leadId };
+  void leadId;
+  throw new Error("A lead becomes a customer only after a successful payment is recorded");
 }
 
 export async function convertLeadToQuote(
@@ -427,7 +330,7 @@ export async function convertLeadToQuote(
   } = {},
 ): Promise<{ quote_id: string; quote_number: string; customer_id: string }> {
   const lead = await getLead(leadId);
-  const customerId = await ensureCustomerForLead(lead);
+  const customerId = await accountForLead(lead);
   const issueDate = new Date().toISOString().split("T")[0];
   const expiryDate = new Date(Date.now() + (options.expiry_days ?? 30) * 86400000).toISOString().split("T")[0];
 
@@ -439,6 +342,7 @@ export async function convertLeadToQuote(
   const quote = await createQuote({
     status: "draft",
     customer_id: customerId,
+    lead_id: leadId,
     issue_date: issueDate,
     expiry_date: expiryDate,
     // Was hardcoded empty, so a converted lead always produced a $0 quote that
@@ -471,12 +375,13 @@ export async function convertLeadToWorkOrder(
   options: { scheduled_date?: string | null; member_profile_ids?: string[] } = {},
 ): Promise<{ work_order_id: string; work_order_number: string; customer_id: string }> {
   const lead = await getLead(leadId);
-  const customerId = await ensureCustomerForLead(lead);
+  const customerId = await accountForLead(lead);
 
   const wo = await createWorkOrder({
     title: lead.service ? `${lead.service} — ${lead.name}` : lead.name,
     description: lead.notes ?? undefined,
     customer_id: customerId,
+    lead_id: leadId,
     property_address: lead.address ?? undefined,
     scheduled_date: options.scheduled_date ?? null,
     member_profile_ids: options.member_profile_ids,
@@ -485,7 +390,6 @@ export async function convertLeadToWorkOrder(
 
   await updateLead(leadId, {
     customer_id: customerId,
-    status: "won",
   } as Partial<Lead>);
 
   return { work_order_id: wo.id, work_order_number: wo.number, customer_id: customerId };

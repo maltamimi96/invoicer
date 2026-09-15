@@ -247,6 +247,7 @@ export async function getLeadForms(leadId: string): Promise<LeadFormsData> {
   const [{ data: forms }, { data: invites }] = await Promise.all([
     tbl(supabase, "public_forms")
       .select("id, name, slug").eq("business_id", businessId).eq("status", "published")
+      .eq("purpose", "qualification")
       .order("name", { ascending: true }).limit(200),
     tbl(supabase, "public_form_invites")
       .select("id, form_id, token, sent_at, submitted_at")

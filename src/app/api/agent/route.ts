@@ -599,7 +599,7 @@ const TOOLS: Anthropic.Tool[] = [
     input_schema: {
       type: "object" as const,
       properties: {
-        status: { type: "string", enum: ["new", "contacted", "quoted", "won", "lost"] },
+        status: { type: "string", enum: ["new", "contacted", "engaged", "qualified", "quoted", "proposal_sent", "awaiting_payment", "won", "lost", "disqualified"] },
       },
     },
   },
@@ -624,19 +624,19 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: "update_lead_status",
-    description: "Move a lead between pipeline stages (new → contacted → quoted → won/lost)",
+    description: "Move a lead between non-payment pipeline stages. Won is set only by an attributed successful payment.",
     input_schema: {
       type: "object" as const,
       properties: {
         lead_id: { type: "string" },
-        status: { type: "string", enum: ["new", "contacted", "quoted", "won", "lost"] },
+        status: { type: "string", enum: ["new", "contacted", "engaged", "qualified", "quoted", "proposal_sent", "awaiting_payment", "lost", "disqualified"] },
       },
       required: ["lead_id", "status"],
     },
   },
   {
     name: "convert_lead_to_customer",
-    description: "Promote a lead into a customer record. Idempotent — if the lead already has a customer, returns it. Lead status moves to 'contacted'.",
+    description: "Deprecated. Customer status requires a successful payment; use a quote, invoice or work-order workflow to prepare an account.",
     input_schema: {
       type: "object" as const,
       properties: { lead_id: { type: "string" } },
@@ -658,7 +658,7 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: "convert_lead_to_work_order",
-    description: "Create a draft work order from a lead (auto-creates the customer if needed). Lead status moves to 'won'. Use schedule_work_order afterwards if a date is known.",
+    description: "Create a provisional draft work order from a lead. This does not make the lead Won or the account a Customer.",
     input_schema: {
       type: "object" as const,
       properties: {

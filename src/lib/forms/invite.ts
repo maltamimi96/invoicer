@@ -14,6 +14,7 @@
 import { randomBytes } from "node:crypto";
 import { appUrl } from "@/lib/app-url";
 import { sendEmail, buildBusinessFrom } from "@/lib/email";
+import { assertFormMayBeSent, type FormPurpose } from "@/lib/lifecycle/forms";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Sb = any;
@@ -69,21 +70,30 @@ export async function sendPublicFormTo(
   const subjectCol = subject.kind === "lead" ? "lead_id" : "customer_id";
 
   const [{ data: form }, { data: person }, { data: biz }] = await Promise.all([
-    tbl(sb, "public_forms").select("id, name, slug, status")
+    tbl(sb, "public_forms").select("id, name, slug, status, purpose, schema")
       .eq("id", formId).eq("business_id", businessId).maybeSingle(),
     tbl(sb, subject.kind === "lead" ? "leads" : "customers")
-      .select("id, name, email").eq("id", subject.id).eq("business_id", businessId).maybeSingle(),
+      .select("id, name, email, lifecycle_stage").eq("id", subject.id).eq("business_id", businessId).maybeSingle(),
     tbl(sb, "businesses").select("name, email, slug").eq("id", businessId).single(),
   ]);
 
   if (!form) return { ok: false, error: "Form not found" };
   if (!person) return { ok: false, error: subject.kind === "lead" ? "Lead not found" : "Customer not found" };
-  // A draft form 404s at /f/<slug>. Sending its link would be sending a dead
-  // end — catch it here, for the business, not in front of their lead.
+  // A draft form 404s at /f/<slug>; report that before classification so the
+  // operator gets the most immediate actionable error.
   if (form.status !== "published") {
     return { ok: false, error: `“${form.name}” isn't published yet — publish it, then send.` };
   }
-
+  try {
+    assertFormMayBeSent({
+      purpose: form.purpose as FormPurpose,
+      recipient: subject.kind,
+      isPaidCustomer: subject.kind === "customer" && person.lifecycle_stage === "client",
+      hasSecureFields: Array.isArray(form.schema) && form.schema.some((field: { type?: string }) => field?.type === "secure"),
+    });
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "This form cannot be sent" };
+  }
   // Reuse an unsubmitted invite for the same form+person rather than minting a
   // second token, so "resend" doesn't scatter live links for one questionnaire.
   const { data: existing } = await tbl(sb, "public_form_invites")

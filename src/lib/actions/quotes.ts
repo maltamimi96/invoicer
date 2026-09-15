@@ -9,6 +9,8 @@ import { appUrl } from "@/lib/app-url";
 import { quoteEmailHtml, quoteEmailSubject } from "@/lib/emails/quote";
 import { getResolvedEmailTemplate } from "@/lib/emails/templates";
 import { randomBytes } from "node:crypto";
+import { acceptAttributedQuote } from "@/lib/lifecycle/quotes";
+import { setLeadStage } from "@/lib/lifecycle/stages";
 import type { Customer, Quote, QuoteWithCustomer, Invoice, LineItem } from "@/types/database";
 
 import { getUser } from "@/lib/auth";
@@ -25,7 +27,7 @@ export async function getQuotes(filters?: { status?: string; customer_id?: strin
   // JSONB line_items is the dominant payload cost.
   let query = tbl(supabase, "quotes")
     .select(`
-      id, user_id, number, status, customer_id,
+      id, user_id, number, status, customer_id, lead_id,
       issue_date, expiry_date, total, invoice_id,
       created_at, updated_at,
       customers(id, name, email, company, lifecycle_stage)
@@ -86,12 +88,32 @@ export async function updateQuote(id: string, payload: Partial<Quote>): Promise<
 
   const businessId = await getActiveBizId(supabase, user.id);
 
-  const { data, error } = await tbl(supabase, "quotes")
-    .update(payload)
+  const { data: existing, error: existingError } = await tbl(supabase, "quotes")
+    .select("id, customer_id, lead_id")
     .eq("id", id)
     .eq("business_id", businessId)
-    .select()
-    .single();
+    .maybeSingle();
+  if (existingError) throw existingError;
+  if (!existing) throw new Error("Quote not found");
+
+  const { status, ...fields } = payload;
+  // Accepted is a lifecycle command, not an arbitrary quote patch.
+  if (status === "accepted") {
+    if (!existing.customer_id) throw new Error("Quote has no account provenance");
+    await acceptAttributedQuote(supabase, {
+      businessId,
+      quoteId: id,
+      accountId: existing.customer_id,
+    });
+  }
+
+  const patch = status === "accepted" ? fields : payload;
+  const result = Object.keys(patch).length > 0
+    ? await tbl(supabase, "quotes").update(patch)
+        .eq("id", id).eq("business_id", businessId).select().single()
+    : await tbl(supabase, "quotes").select("*")
+        .eq("id", id).eq("business_id", businessId).single();
+  const { data, error } = result;
   if (error) throw error;
   revalidatePath("/quotes");
   revalidatePath(`/quotes/${id}`);
@@ -115,6 +137,7 @@ export async function duplicateQuote(id: string): Promise<Quote> {
   // / invoice_id link don't carry over. createQuote mints fresh values.
   return createQuote({
     customer_id:    quote.customer_id,
+    lead_id:        quote.lead_id ?? null,
     site_id:        quote.site_id,
     issue_date:     new Date().toISOString().split("T")[0],
     expiry_date:    quote.expiry_date,
@@ -162,6 +185,7 @@ export async function convertQuoteToInvoice(quoteId: string): Promise<Invoice> {
       number,
       status: "draft",
       customer_id: quote.customer_id,
+      lead_id: quote.lead_id ?? null,
       issue_date: new Date().toISOString().split("T")[0],
       due_date: dueDate.toISOString().split("T")[0],
       line_items: quote.line_items,
@@ -280,6 +304,7 @@ export async function sendQuoteEmail(id: string, opts?: { recipients?: string[];
       .eq("id", id);
     revalidatePath(`/quotes/${id}`);
     dispatchWebhook(businessId, "quote.sent", { id, number: quoteData.number, customer_email: recipients.join(", ") });
+    if (quoteData.lead_id) await setLeadStage(supabase, businessId, quoteData.lead_id, "proposal_sent");
   }
 }
 
@@ -331,5 +356,6 @@ export async function sendQuoteSms(id: string, opts: { to: string; body?: string
     await tbl(supabase, "quotes").update({ status: "sent" }).eq("id", id);
     revalidatePath(`/quotes/${id}`);
     dispatchWebhook(businessId, "quote.sent", { id, number: quoteData.number, channel: "sms", to: opts.to });
+    if (quoteData.lead_id) await setLeadStage(supabase, businessId, quoteData.lead_id, "proposal_sent");
   }
 }

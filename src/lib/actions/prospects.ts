@@ -12,6 +12,7 @@ import { getActiveBizId } from "@/lib/active-business";
 import { getUser } from "@/lib/auth";
 import { sendToProspects } from "@/lib/prospects/outreach";
 import { ilikeAcross } from "@/lib/pg-filter";
+import { promoteProspectToLead } from "@/lib/lifecycle/prospects";
 import type { Prospect, ProspectStatus } from "@/types/database";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -182,31 +183,26 @@ export async function listProspectActivities(prospectId: string) {
   return (data ?? []) as Array<{ id: string; type: string; summary: string; created_at: string }>;
 }
 
-/** Convert a prospect into a Lead (dedup via upsert_lead) + mark converted. */
+/** Convert a prospect through the transactional lifecycle command. */
 export async function convertProspectToLead(id: string): Promise<{ lead_id: string | null }> {
-  const { supabase, businessId } = await ctx();
-  const { data: p } = await tbl(supabase, "prospects").select("*").eq("id", id).eq("business_id", businessId).maybeSingle();
-  if (!p) throw new Error("Prospect not found");
-  const { data: business } = await tbl(supabase, "businesses").select("user_id").eq("id", businessId).maybeSingle();
+  const { supabase, user, businessId } = await ctx();
+  const result = await promoteProspectToLead(supabase, {
+    businessId,
+    prospectId: id,
+    actorUserId: user.id,
+    // A prospect represents one source opportunity. Repeated clicks and
+    // retries use the same key and must return the same lead.
+    promotionKey: `prospect:${id}`,
+  });
+  if (result.kind === "review_required") {
+    throw new Error(`Promotion needs identity review: ${result.reason}`);
+  }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data: lead, error } = await (supabase as any).rpc("upsert_lead", {
-    p_business_id: businessId, p_user_id: business?.user_id, p_name: p.name || p.email || "Prospect",
-    p_email: p.email, p_phone: p.phone, p_address: null, p_suburb: null, p_service: null,
-    p_property_type: null, p_timing: null,
-    p_notes: `Converted from prospect${p.company ? ` (${p.company})` : ""}`, p_source: "prospect", p_source_ref: id,
-  }).single();
-  if (error) throw error;
-  await tbl(supabase, "prospects").update({ status: "converted", lead_id: lead?.id ?? null }).eq("id", id).eq("business_id", businessId);
-
-  // This path calls upsert_lead directly rather than createLead(), so without
-  // this it fired nothing — the same gap the public form submit route had.
-  // A converted prospect IS a new lead as far as an automation is concerned.
-  if (lead?.id) {
-    await emitAutomationEvent(supabase, businessId, "lead.created", "lead", lead.id);
+  if (result.kind === "created") {
+    await emitAutomationEvent(supabase, businessId, "lead.created", "lead", result.leadId);
   }
 
   revalidatePath("/prospects");
   revalidatePath(`/prospects/${id}`);
-  return { lead_id: lead?.id ?? null };
+  return { lead_id: result.leadId };
 }

@@ -7,6 +7,7 @@ import { assertScope, t, text, errorText } from "../context";
 import { ctxFrom, UUID, type ToolFn } from "./shared";
 import { sendToProspects } from "@/lib/prospects/outreach";
 import { ilikeAcross } from "@/lib/pg-filter";
+import { promoteProspectToLead } from "@/lib/lifecycle/prospects";
 
 const STATUS = z.enum(["new", "contacted", "responded", "qualified", "unqualified", "converted"]);
 const PFIELDS = {
@@ -127,20 +128,17 @@ export function registerProspectTools(tool: ToolFn): void {
       return text(res);
     });
 
-  tool("convert_prospect", "Convert a prospect into a Lead (deduped) and mark it converted.",
+  tool("convert_prospect", "Atomically convert a prospect into its source opportunity and stop future outreach.",
     { prospect_id: UUID },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "prospects:write"); assertScope(ctx, "leads:write");
-      const { data: p } = await t(ctx, "prospects").select("*").eq("id", args.prospect_id).eq("business_id", ctx.businessId).maybeSingle();
-      if (!p) return errorText("Prospect not found");
-      const { data: biz } = await t(ctx, "businesses").select("user_id").eq("id", ctx.businessId).maybeSingle();
-      const { data: lead, error } = await ctx.sb.rpc("upsert_lead", {
-        p_business_id: ctx.businessId, p_user_id: biz?.user_id, p_name: p.name || p.email || "Prospect",
-        p_email: p.email, p_phone: p.phone, p_address: null, p_suburb: null, p_service: null,
-        p_property_type: null, p_timing: null, p_notes: `Converted from prospect${p.company ? ` (${p.company})` : ""}`, p_source: "prospect", p_source_ref: args.prospect_id,
-      }).single();
-      if (error) throw error;
-      await t(ctx, "prospects").update({ status: "converted", lead_id: lead?.id ?? null }).eq("id", args.prospect_id).eq("business_id", ctx.businessId);
-      return text({ converted: true, lead_id: lead?.id ?? null });
+      const result = await promoteProspectToLead(ctx.sb, {
+        businessId: ctx.businessId,
+        prospectId: args.prospect_id,
+        actorUserId: ctx.userId,
+        promotionKey: `prospect:${args.prospect_id}`,
+      });
+      if (result.kind === "review_required") return text(result);
+      return text({ converted: true, kind: result.kind, lead_id: result.leadId, account_id: result.accountId });
     });
 }

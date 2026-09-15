@@ -12,6 +12,7 @@ import { appUrl } from "@/lib/app-url";
 import { sendEmail, buildBusinessFrom } from "@/lib/email";
 import { secureFieldsAvailable } from "./crypto";
 import { ensureContactForLead } from "@/lib/leads/promote";
+import { assertFormMayBeSent, type FormPurpose, type FormRecipientKind } from "@/lib/lifecycle/forms";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Sb = any;
@@ -68,11 +69,11 @@ export async function sendOnboardingFormFor(
   businessId: string,
   formId: string,
   customerId: string,
-  opts: { email?: boolean; createdBy?: string | null } = {},
+  opts: { email?: boolean; createdBy?: string | null; recipient?: FormRecipientKind } = {},
 ): Promise<SendOnboardingResult> {
   const [{ data: form }, { data: customer }, { data: biz, error: bizErr }] = await Promise.all([
-    tbl(sb, "onboarding_forms").select("id, name, status, schema").eq("id", formId).eq("business_id", businessId).maybeSingle(),
-    tbl(sb, "customers").select("id, name, email").eq("id", customerId).eq("business_id", businessId).maybeSingle(),
+    tbl(sb, "onboarding_forms").select("id, name, status, schema, purpose").eq("id", formId).eq("business_id", businessId).maybeSingle(),
+    tbl(sb, "customers").select("id, name, email, lifecycle_stage").eq("id", customerId).eq("business_id", businessId).maybeSingle(),
     // NOT `slug` — businesses has no such column, only audit_slug. Asking for it
     // made PostgREST reject the whole select, and because only `data` was
     // destructured the error went unread: biz came back null and every one of
@@ -95,6 +96,16 @@ export async function sendOnboardingFormFor(
   // client.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const hasSecure = ((form.schema ?? []) as any[]).some((f) => f?.type === "secure");
+  try {
+    assertFormMayBeSent({
+      purpose: form.purpose as FormPurpose,
+      recipient: opts.recipient ?? "customer",
+      isPaidCustomer: customer.lifecycle_stage === "client",
+      hasSecureFields: hasSecure,
+    });
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "This form cannot be sent" };
+  }
   if (hasSecure && !secureFieldsAvailable()) {
     return {
       ok: false,
@@ -203,7 +214,7 @@ export async function sendOnboardingFormToLead(
     return { ok: false, error: e instanceof Error ? e.message : "Could not prepare this lead" };
   }
 
-  const res = await sendOnboardingFormFor(sb, businessId, formId, customerId, opts);
+  const res = await sendOnboardingFormFor(sb, businessId, formId, customerId, { ...opts, recipient: "lead" });
   if (res.ok || !res.code) return res;
 
   // sendOnboardingFormFor speaks about "the customer" and points at a "Copy

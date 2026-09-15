@@ -334,7 +334,7 @@ const TOOLS: Anthropic.Tool[] = [
     input_schema: {
       type: "object" as const,
       properties: {
-        status: { type: "string", enum: ["new", "contacted", "quoted", "won", "lost"] },
+        status: { type: "string", enum: ["new", "contacted", "engaged", "qualified", "quoted", "proposal_sent", "awaiting_payment", "won", "lost", "disqualified"] },
         limit: { type: "number" },
       },
     },
@@ -346,7 +346,7 @@ const TOOLS: Anthropic.Tool[] = [
       type: "object" as const,
       properties: {
         lead_id: { type: "string" },
-        status: { type: "string", enum: ["new", "contacted", "quoted", "won", "lost"] },
+        status: { type: "string", enum: ["new", "contacted", "engaged", "qualified", "quoted", "proposal_sent", "awaiting_payment", "lost", "disqualified"] },
       },
       required: ["lead_id", "status"],
     },
@@ -587,6 +587,7 @@ async function executeTool(name: string, input: Record<string, any>, ctx: BizCon
       const { data: invoice, error } = await tbl("invoices")
         .insert({
           customer_id: quote.customer_id,
+          lead_id: quote.lead_id ?? null,
           status: "draft",
           issue_date: today,
           due_date: addDays(30),
@@ -832,6 +833,9 @@ async function executeTool(name: string, input: Record<string, any>, ctx: BizCon
     }
 
     case "update_lead_status": {
+      if (input.status === "won") {
+        throw new Error("A lead becomes Won only after an attributed successful payment");
+      }
       const { error } = await tbl("leads")
         .update({ status: input.status })
         .eq("id", input.lead_id)

@@ -49,6 +49,19 @@ export async function getCustomers(
   )();
 }
 
+/** Customer-directory boundary: unpaid account shells are always excluded. */
+export async function listCustomers(includeArchived = false): Promise<Customer[]> {
+  return getCustomers(includeArchived, "client");
+}
+
+/**
+ * Document/work boundary: includes account shells for unpaid leads. Consumers
+ * must label these as accounts/leads rather than customers.
+ */
+export async function listOperationalAccounts(includeArchived = false): Promise<Customer[]> {
+  return getCustomers(includeArchived);
+}
+
 export async function getCustomer(id: string): Promise<Customer> {
   const supabase = await createClient();
   const user = await getUser();
@@ -63,6 +76,23 @@ export async function getCustomer(id: string): Promise<Customer> {
   if (error) throw error;
   return data as Customer;
 }
+
+export async function getCustomerOnly(id: string): Promise<Customer> {
+  const supabase = await createClient();
+  const user = await getUser();
+  const businessId = await getActiveBizId(supabase, user.id);
+  const { data, error } = await tbl(supabase, "customers")
+    .select("*")
+    .eq("id", id)
+    .eq("business_id", businessId)
+    .eq("lifecycle_stage", "client")
+    .single();
+  if (error) throw error;
+  return data as Customer;
+}
+
+/** Explicit detail lookup for billing/workflow account shells. */
+export const getOperationalAccount = getCustomer;
 
 /**
  * `lifecycle_stage` is part of the input on purpose.

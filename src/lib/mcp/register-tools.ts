@@ -46,6 +46,8 @@ import { registerPaymentDetailTools } from "./tools/payment-detail-tools";
 import { registerOutreachTools } from "./tools/outreach-tools";
 import { registerAssistantTools } from "./tools/assistant-tools";
 import { ilikeAcross } from "@/lib/pg-filter";
+import { ensureAccountForLead } from "@/lib/lifecycle/accounts";
+import { acceptAttributedQuote } from "@/lib/lifecycle/quotes";
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -442,8 +444,8 @@ export function registerTools(register: ToolFn): void {
       return text({ created: true, lead: data });
     });
 
-  tool("set_lead_status", "Update a lead's pipeline status (new/contacted/quoted/won/lost).",
-    { lead_id: UUID, status: z.enum(["new", "contacted", "quoted", "won", "lost"]) },
+  tool("set_lead_status", "Update a lead's pipeline status. Won is payment-derived and cannot be set directly.",
+    { lead_id: UUID, status: z.enum(["new", "contacted", "quoted", "lost"]) },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "leads:write");
       const { error } = await t(ctx, "leads").update({ status: args.status }).eq("id", args.lead_id).eq("business_id", ctx.businessId);
@@ -886,7 +888,19 @@ export function registerTools(register: ToolFn): void {
       const ctx = ctxFrom(extra); assertScope(ctx, "quotes:write");
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const patch: any = {};
-      for (const k of ["notes", "terms", "expiry_date", "property_address", "status"] as const) if (args[k] !== undefined) patch[k] = args[k];
+      for (const k of ["notes", "terms", "expiry_date", "property_address"] as const) if (args[k] !== undefined) patch[k] = args[k];
+      let accepted = false;
+      if (args.status === "accepted") {
+        const { data: quote } = await t(ctx, "quotes").select("customer_id")
+          .eq("id", args.quote_id).eq("business_id", ctx.businessId).maybeSingle();
+        if (!quote?.customer_id) return errorText("Quote not found or missing account provenance");
+        await acceptAttributedQuote(ctx.sb, {
+          businessId: ctx.businessId, quoteId: args.quote_id, accountId: quote.customer_id,
+        });
+        accepted = true;
+      } else if (args.status !== undefined) {
+        patch.status = args.status;
+      }
 
       // customer_id was not updatable, so a quote raised against the wrong
       // record — which the duplicate-customer bug above made easy — could not
@@ -903,7 +917,9 @@ export function registerTools(register: ToolFn): void {
         const { items, subtotal, tax_total, total } = buildLineItems(args.line_items);
         patch.line_items = items; patch.subtotal = subtotal; patch.tax_total = tax_total; patch.total = total;
       }
-      if (Object.keys(patch).length === 0) return errorText("No fields to update.");
+      if (Object.keys(patch).length === 0) {
+        return accepted ? text({ updated: true, status: "accepted" }) : errorText("No fields to update.");
+      }
       const { data, error } = await t(ctx, "quotes").update(patch).eq("id", args.quote_id).eq("business_id", ctx.businessId).select().single();
       if (error) throw error;
       return text({ updated: true, quote: data });
@@ -913,6 +929,15 @@ export function registerTools(register: ToolFn): void {
     { quote_id: UUID, status: z.enum(["draft", "sent", "accepted", "rejected", "expired"]) },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "quotes:write");
+      if (args.status === "accepted") {
+        const { data: quote } = await t(ctx, "quotes").select("customer_id")
+          .eq("id", args.quote_id).eq("business_id", ctx.businessId).maybeSingle();
+        if (!quote?.customer_id) return errorText("Quote not found or missing account provenance");
+        await acceptAttributedQuote(ctx.sb, {
+          businessId: ctx.businessId, quoteId: args.quote_id, accountId: quote.customer_id,
+        });
+        return text({ updated: true });
+      }
       const { error } = await t(ctx, "quotes").update({ status: args.status }).eq("id", args.quote_id).eq("business_id", ctx.businessId);
       if (error) throw error;
       return text({ updated: true });
@@ -940,7 +965,8 @@ export function registerTools(register: ToolFn): void {
       const issue = new Date().toISOString().split("T")[0];
       const due = new Date(Date.now() + (args.due_days ?? 14) * 86_400_000).toISOString().split("T")[0];
       const { data: invoice, error } = await t(ctx, "invoices").insert({
-        business_id: ctx.businessId, user_id: ctx.userId, customer_id: quote.customer_id, number,
+        business_id: ctx.businessId, user_id: ctx.userId, customer_id: quote.customer_id,
+        lead_id: quote.lead_id ?? null, number,
         issue_date: issue, due_date: due, line_items: quote.line_items,
         subtotal: quote.subtotal, discount_type: quote.discount_type ?? "fixed", discount_value: quote.discount_value ?? 0,
         discount_amount: quote.discount_amount ?? 0, tax_total: quote.tax_total, total: quote.total,
@@ -1347,35 +1373,20 @@ export function registerTools(register: ToolFn): void {
     });
 
   tool("mark_lead_as_client",
-    "Promote a lead to a paying client by hand — for cash, a bank transfer settled outside Kirei, or simply deciding. A payment does this automatically; this is the manual override. Creates their contact row first if they don't have one.",
+    "Deprecated. A lead becomes a customer only through a successful payment record.",
     { lead_id: UUID },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "leads:write"); assertScope(ctx, "customers:write");
-      const { ensureContactForLead, markContactAsClient } = await import("@/lib/leads/promote");
-      try {
-        const { customerId } = await ensureContactForLead(ctx.sb, ctx.businessId, args.lead_id);
-        const ok = await markContactAsClient(ctx.sb, ctx.businessId, customerId);
-        if (!ok) return errorText("Couldn't update their record.");
-        return text({ ok: true, customer_id: customerId, lifecycle_stage: "client" });
-      } catch (e) {
-        return errorText(e instanceof Error ? e.message : "Couldn't convert this lead");
-      }
+      void args;
+      return errorText("A lead becomes a customer only after a successful payment is recorded.");
     });
 
-  tool("convert_lead_to_customer", "Create a customer from a lead and link them (sets lead status to contacted).",
+  tool("convert_lead_to_customer", "Deprecated. Prepare an account through a quote, invoice or work-order workflow; payment creates Customer status.",
     { lead_id: UUID },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "leads:write"); assertScope(ctx, "customers:write");
-      const { data: lead } = await t(ctx, "leads").select("*").eq("id", args.lead_id).eq("business_id", ctx.businessId).maybeSingle();
-      if (!lead) return errorText("Lead not found");
-      const { data: customer, error } = await t(ctx, "customers").insert({
-        business_id: ctx.businessId, user_id: ctx.userId, name: lead.name,
-        email: lead.email ?? null, phone: lead.phone ?? null, city: lead.suburb ?? null,
-        notes: lead.notes ?? null, archived: false,
-      }).select().single();
-      if (error) throw error;
-      await t(ctx, "leads").update({ customer_id: customer.id, status: lead.status === "new" ? "contacted" : lead.status }).eq("id", lead.id);
-      return text({ created: true, customer });
+      void args;
+      return errorText("Direct customer conversion is disabled. Record a successful payment instead.");
     });
 
   // ===== WORK ORDERS (get / update / delete / status / assign / note) =====
@@ -1895,8 +1906,7 @@ export function registerTools(register: ToolFn): void {
     },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "leads:write"); assertScope(ctx, "quotes:write");
-      const customerId = await ensureCustomerForLead(ctx, args.lead_id);
-      if (!customerId) return errorText("Lead not found");
+      const { accountId: customerId } = await ensureAccountForLead(ctx.sb, ctx.businessId, args.lead_id, ctx.userId);
       const number = await mintNumber(ctx, "quote_prefix", "quote_next_number", "QT");
       const issue = new Date().toISOString().split("T")[0];
       const expiry = new Date(Date.now() + (args.expiry_days ?? 30) * 86_400_000).toISOString().split("T")[0];
@@ -1906,7 +1916,7 @@ export function registerTools(register: ToolFn): void {
       // update_quote, via the shared buildLineItems.
       const priced = args.line_items?.length ? buildLineItems(args.line_items) : null;
       const { data: quote, error } = await t(ctx, "quotes").insert({
-        business_id: ctx.businessId, user_id: ctx.userId, customer_id: customerId, number,
+        business_id: ctx.businessId, user_id: ctx.userId, customer_id: customerId, lead_id: args.lead_id, number,
         issue_date: issue, expiry_date: expiry,
         line_items: priced?.items ?? [], subtotal: priced?.subtotal ?? 0,
         discount_type: "fixed", discount_value: 0, discount_amount: 0,
@@ -1923,18 +1933,17 @@ export function registerTools(register: ToolFn): void {
     { lead_id: UUID, scheduled_date: z.string().optional() },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "leads:write"); assertScope(ctx, "work_orders:write");
-      const customerId = await ensureCustomerForLead(ctx, args.lead_id);
-      if (!customerId) return errorText("Lead not found");
+      const { accountId: customerId } = await ensureAccountForLead(ctx.sb, ctx.businessId, args.lead_id, ctx.userId);
       const { data: lead } = await t(ctx, "leads").select("name, service, suburb, notes").eq("id", args.lead_id).eq("business_id", ctx.businessId).maybeSingle();
       const number = await mintNumber(ctx, "work_order_prefix", "work_order_next_number", "WO");
       const { data: wo, error } = await t(ctx, "work_orders").insert({
         business_id: ctx.businessId, user_id: ctx.userId, number,
         title: lead?.service ? `${lead.service} — ${lead?.name ?? ""}`.trim() : (lead?.name ?? "New job"),
-        customer_id: customerId, property_address: lead?.suburb ?? null,
+        customer_id: customerId, lead_id: args.lead_id, property_address: lead?.suburb ?? null,
         reported_issue: lead?.notes ?? null, scheduled_date: args.scheduled_date ?? null, status: "draft", photos: [],
       }).select().single();
       if (error) throw error;
-      await t(ctx, "leads").update({ customer_id: customerId, status: "won" }).eq("id", args.lead_id).eq("business_id", ctx.businessId);
+      await t(ctx, "leads").update({ customer_id: customerId }).eq("id", args.lead_id).eq("business_id", ctx.businessId);
       return text({ created: true, work_order: wo, customer_id: customerId });
     });
 
@@ -2389,73 +2398,4 @@ export function registerTools(register: ToolFn): void {
       if (error) throw error;
       return text({ deleted: true });
     });
-}
-
-/** Find or create the customer for a lead (mirrors ensureCustomerForLead in
- *  the web app). Returns the customer id, or null if the lead is missing. */
-/**
- * The customer a lead belongs to — reusing the existing record wherever there
- * is one.
- *
- * This only ever checked `lead.customer_id`, so a lead captured without that
- * link minted a NEW customer even when the same person was already on file.
- * That is how Anne Sculley ended up with two records sharing an email and a
- * phone number, her history stranded on the first and a new quote on the
- * second. A duplicate customer is expensive to undo — quotes, invoices,
- * reports and portal tokens all hang off the id.
- *
- * So before creating one, look for a live customer with the same email, or
- * failing that the same phone. Both are normalised: emails case-insensitively,
- * phones stripped of the spaces and punctuation people type inconsistently.
- * Matching on name is deliberately NOT done — two different Smiths are common,
- * and merging them would be worse than the duplicate this avoids.
- */
-/** Digits only — "0485 542 633", "+61485542633" and "0485542633" are one number. */
-function normalisePhone(v: string | null | undefined): string {
-  return String(v ?? "").replace(/\D/g, "").replace(/^61/, "0");
-}
-
-/** An existing, non-archived customer matching this email or phone. */
-async function findCustomerByContact(
-  ctx: McpContext, email: string | null | undefined, phone: string | null | undefined,
-): Promise<string | null> {
-  const cleanEmail = String(email ?? "").trim();
-  if (cleanEmail) {
-    const { data } = await t(ctx, "customers")
-      .select("id").eq("business_id", ctx.businessId).eq("archived", false)
-      .ilike("email", cleanEmail).limit(1).maybeSingle();
-    if (data?.id) return data.id;
-  }
-  const wanted = normalisePhone(phone);
-  if (wanted.length >= 8) {
-    // Stored phones are free text, so compare normalised in app code rather
-    // than trusting the column to be in any one format.
-    const { data: rows } = await t(ctx, "customers")
-      .select("id, phone").eq("business_id", ctx.businessId).eq("archived", false)
-      .not("phone", "is", null).limit(500);
-    const hit = (rows ?? []).find((r: { phone: string | null }) => normalisePhone(r.phone) === wanted);
-    if (hit) return hit.id;
-  }
-  return null;
-}
-
-async function ensureCustomerForLead(ctx: McpContext, leadId: string): Promise<string | null> {
-  const { data: lead } = await t(ctx, "leads").select("*").eq("id", leadId).eq("business_id", ctx.businessId).maybeSingle();
-  if (!lead) return null;
-  if (lead.customer_id) return lead.customer_id;
-
-  const existingId = await findCustomerByContact(ctx, lead.email, lead.phone);
-  if (existingId) {
-    await t(ctx, "leads").update({ customer_id: existingId }).eq("id", leadId).eq("business_id", ctx.businessId);
-    return existingId;
-  }
-
-  const { data: customer, error } = await t(ctx, "customers").insert({
-    business_id: ctx.businessId, user_id: ctx.userId, name: lead.name,
-    email: lead.email ?? null, phone: lead.phone ?? null, city: lead.suburb ?? null,
-    notes: lead.notes ?? null, archived: false,
-  }).select("id").single();
-  if (error) throw error;
-  await t(ctx, "leads").update({ customer_id: customer.id }).eq("id", leadId).eq("business_id", ctx.businessId);
-  return customer.id;
 }

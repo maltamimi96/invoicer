@@ -92,7 +92,7 @@ const TOOLS: Anthropic.Tool[] = [
     description: "Update a lead's status (new, contacted, quoted, won, lost).",
     input_schema: {
       type: "object" as const,
-      properties: { lead_id: { type: "string" }, status: { type: "string", enum: ["new", "contacted", "quoted", "won", "lost"] } },
+      properties: { lead_id: { type: "string" }, status: { type: "string", enum: ["new", "contacted", "engaged", "qualified", "quoted", "proposal_sent", "awaiting_payment", "lost", "disqualified"] } },
       required: ["lead_id", "status"],
     },
   },
@@ -248,11 +248,25 @@ async function runTool(name: string, input: Record<string, unknown>, ctx: ToolCo
   }
 
   if (name === "mark_quote_status") {
+    if (input.status === "accepted") {
+      const { data: quote } = await supa.from("quotes").select("customer_id")
+        .eq("id", input.quote_id).eq("business_id", businessId).maybeSingle();
+      if (!quote?.customer_id) return { error: "Quote not found or missing account provenance" };
+      const { error } = await supa.rpc("accept_quote_for_lead", {
+        p_business_id: businessId,
+        p_quote_id: input.quote_id,
+        p_customer_id: quote.customer_id,
+      });
+      return error ? { error: error.message } : { ok: true };
+    }
     const { error } = await supa.from("quotes").update({ status: input.status }).eq("id", input.quote_id).eq("business_id", businessId);
     return error ? { error: error.message } : { ok: true };
   }
 
   if (name === "set_lead_status") {
+    if (input.status === "won") {
+      return { error: "A lead becomes Won only after an attributed successful payment" };
+    }
     const { error } = await supa.from("leads").update({ status: input.status }).eq("id", input.lead_id).eq("business_id", businessId);
     return error ? { error: error.message } : { ok: true };
   }

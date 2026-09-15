@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { DEFAULT_DEPOSIT_PERCENT } from "@/lib/stripe";
 import { customerAllowsCard } from "@/lib/payment-methods";
+import { acceptAttributedQuote } from "@/lib/lifecycle/quotes";
 
 /**
  * Public, token-gated. Customer accepts a quote AND pays a deposit by card:
@@ -56,6 +57,9 @@ export async function POST(
     .eq("customer_id", link.customer_id)
     .maybeSingle();
   if (!quote) return NextResponse.json({ error: "Quote not found" }, { status: 404 });
+  if (!quote.lead_id) {
+    return NextResponse.json({ error: "Quote is missing lead provenance and needs staff review" }, { status: 409 });
+  }
   if (quote.status === "rejected" || quote.status === "expired") {
     return NextResponse.json({ error: `Quote is ${quote.status}` }, { status: 409 });
   }
@@ -104,6 +108,7 @@ export async function POST(
       number,
       status: "sent",
       customer_id: quote.customer_id,
+      lead_id: quote.lead_id ?? null,
       issue_date: new Date().toISOString().split("T")[0],
       due_date: dueDate.toISOString().split("T")[0],
       line_items: quote.line_items,
@@ -124,9 +129,19 @@ export async function POST(
     }
     parentInvoiceId = parent.id;
     parentNumber = parent.number;
-    await tbl(sb, "quotes").update({ invoice_id: parent.id, status: "accepted", updated_at: new Date().toISOString() }).eq("id", id);
-  } else if (quote.status !== "accepted") {
-    await tbl(sb, "quotes").update({ status: "accepted", updated_at: new Date().toISOString() }).eq("id", id);
+    await tbl(sb, "quotes").update({ invoice_id: parent.id, updated_at: new Date().toISOString() }).eq("id", id);
+  }
+
+  // Acceptance is the only lifecycle transition here. It advances exactly the
+  // quote-attributed lead to awaiting_payment; payment later owns Won/Customer.
+  try {
+    await acceptAttributedQuote(sb, {
+      businessId: link.business_id,
+      quoteId: id,
+      accountId: link.customer_id,
+    });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Couldn't accept quote" }, { status: 409 });
   }
 
   // 2) Reuse an existing unpaid deposit child, or mint one.
@@ -149,6 +164,7 @@ export async function POST(
       number: depNumber,
       status: "sent",
       customer_id: quote.customer_id,
+      lead_id: quote.lead_id ?? null,
       issue_date: new Date().toISOString().split("T")[0],
       due_date: new Date().toISOString().split("T")[0],
       line_items: [{

@@ -73,11 +73,11 @@ export async function getLeadDocuments(leadId: string): Promise<LeadDocuments> {
   const [{ data: quotes }, { data: invoices }, { data: contact }] = await Promise.all([
     tbl(supabase, "quotes")
       .select("id, number, status, total, issue_date, expiry_date")
-      .eq("business_id", businessId).eq("customer_id", customerId)
+      .eq("business_id", businessId).eq("customer_id", customerId).eq("lead_id", leadId)
       .order("created_at", { ascending: false }).limit(50),
     tbl(supabase, "invoices")
       .select("id, number, status, total, amount_paid, issue_date, due_date")
-      .eq("business_id", businessId).eq("customer_id", customerId)
+      .eq("business_id", businessId).eq("customer_id", customerId).eq("lead_id", leadId)
       .order("created_at", { ascending: false }).limit(50),
     tbl(supabase, "customers")
       .select("lifecycle_stage").eq("id", customerId).eq("business_id", businessId).maybeSingle(),
@@ -139,23 +139,9 @@ export async function getLeadPortalLink(
 export async function markLeadAsClient(
   leadId: string,
 ): Promise<{ ok: true; customerId: string } | { ok: false; error: string }> {
-  const supabase = await createClient();
-  const user = await getUser();
-  const businessId = await getActiveBizId(supabase, user.id);
-
-  try {
-    const { customerId } = await ensureContactForLead(supabase, businessId, leadId);
-    const { markContactAsClient } = await import("@/lib/leads/promote");
-    const promoted = await markContactAsClient(supabase, businessId, customerId);
-    if (!promoted) {
-      return { ok: false, error: "Couldn't update their record. Try again in a moment." };
-    }
-    revalidatePath(`/leads/${leadId}`);
-    revalidatePath("/leads");
-    revalidatePath("/customers");
-    revalidatePath(`/customers/${customerId}`);
-    return { ok: true, customerId };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "Couldn't convert this lead" };
-  }
+  void leadId;
+  return {
+    ok: false,
+    error: "A lead becomes a customer only after a successful payment is recorded.",
+  };
 }

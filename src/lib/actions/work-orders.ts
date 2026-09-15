@@ -64,6 +64,8 @@ export async function createWorkOrder(payload: {
   title: string;
   description?: string;
   customer_id?: string | null;
+  /** Originating sales opportunity. Creating work never marks it Won. */
+  lead_id?: string | null;
   property_address?: string;
   assigned_to?: string | null;
   assigned_to_email?: string | null;
@@ -114,6 +116,7 @@ export async function createWorkOrder(payload: {
     title: payload.title,
     description: payload.description ?? null,
     customer_id: uid(payload.customer_id),
+    lead_id: uid(payload.lead_id),
     property_address: payload.property_address ?? null,
     assigned_to: uid(payload.assigned_to),
     assigned_to_email: payload.assigned_to_email ?? null,

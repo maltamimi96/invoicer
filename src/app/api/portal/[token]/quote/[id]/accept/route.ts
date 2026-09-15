@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { acceptAttributedQuote } from "@/lib/lifecycle/quotes";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const tbl = (sb: any, name: string) => sb.from(name);
@@ -33,20 +34,20 @@ export async function POST(
   if (!quote) {
     return NextResponse.json({ error: "Quote not found" }, { status: 404 });
   }
-  if (quote.status === "accepted") {
-    return NextResponse.json({ ok: true, already: true });
-  }
   if (quote.status === "rejected" || quote.status === "expired") {
     return NextResponse.json({ error: `Quote is ${quote.status}` }, { status: 409 });
   }
 
-  const { error } = await tbl(sb, "quotes")
-    .update({ status: "accepted", updated_at: new Date().toISOString() })
-    .eq("id", id);
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  try {
+    const result = await acceptAttributedQuote(sb, {
+      businessId: link.business_id,
+      quoteId: id,
+      accountId: link.customer_id,
+    });
+    return NextResponse.json({ ok: true, already: result.alreadyAccepted });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not accept quote";
+    const status = /no longer|not found|denied/i.test(message) ? 409 : 500;
+    return NextResponse.json({ error: message }, { status });
   }
-
-  return NextResponse.json({ ok: true });
 }
