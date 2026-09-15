@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStripe, fromStripeAmount } from "@/lib/stripe";
-import { recordStripePayment } from "@/lib/stripe-payments";
+import { assertStripeConnectedAccount, faceCreditFromProviderGross, recordStripePayment } from "@/lib/stripe-payments";
 import { recordPaymentReversal } from "@/lib/lifecycle/payments";
 import { projectPaymentNow } from "@/lib/lifecycle/projector";
 
@@ -40,6 +40,7 @@ export async function POST(request: NextRequest) {
         projection = await handlePaymentIntentSucceeded(event);
         break;
       case "refund.created":
+      case "refund.updated":
       case "charge.dispute.created":
         projection = await handlePaymentCorrection(event);
         break;
@@ -69,7 +70,8 @@ async function handlePaymentCorrection(event: Stripe.Event): Promise<"projected"
   let currency = "";
   let effectiveAt = "";
   let kind: "refund" | "dispute";
-  if (event.type === "refund.created") {
+  let providerEventId: string;
+  if (event.type === "refund.created" || event.type === "refund.updated") {
     const refund = event.data.object as Stripe.Refund;
     if (refund.status && refund.status !== "succeeded") throw new Error("Stripe refund is not final");
     const chargeId = typeof refund.charge === "string" ? refund.charge : refund.charge?.id;
@@ -77,6 +79,7 @@ async function handlePaymentCorrection(event: Stripe.Event): Promise<"projected"
     const charge = await stripe.charges.retrieve(chargeId, {}, { stripeAccount: connectedAcct });
     paymentIntentId = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id ?? null;
     amountMinor = refund.amount; currency = refund.currency; effectiveAt = new Date(refund.created * 1000).toISOString(); kind = "refund";
+    providerEventId = `refund:${refund.id}`;
   } else {
     const dispute = event.data.object as Stripe.Dispute;
     const chargeId = typeof dispute.charge === "string" ? dispute.charge : dispute.charge?.id;
@@ -84,21 +87,26 @@ async function handlePaymentCorrection(event: Stripe.Event): Promise<"projected"
     const charge = await stripe.charges.retrieve(chargeId, {}, { stripeAccount: connectedAcct });
     paymentIntentId = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id ?? null;
     amountMinor = dispute.amount; currency = dispute.currency; effectiveAt = new Date(dispute.created * 1000).toISOString(); kind = "dispute";
+    providerEventId = `dispute:${dispute.id}`;
   }
   if (!paymentIntentId) throw new Error("Stripe correction has no payment intent");
 
   const sb = createAdminClient();
   const { data: original } = await (sb as any).from("payments")
-    .select("id, business_id").eq("provider", "stripe").eq("provider_payment_id", paymentIntentId).maybeSingle();
+    .select("id, business_id, amount, provider_gross_amount").eq("provider", "stripe").eq("provider_payment_id", paymentIntentId).maybeSingle();
   if (!original) throw new Error("Original Stripe payment evidence was not found");
   const { data: business } = await (sb as any).from("businesses")
     .select("stripe_account_id").eq("id", original.business_id).maybeSingle();
   if (business?.stripe_account_id !== connectedAcct) throw new Error("Stripe connected account does not match this business");
+  const grossCorrection = fromStripeAmount(amountMinor, currency.toUpperCase());
+  const originalGross = Number(original.provider_gross_amount ?? original.amount);
+  const faceAmount = Number(original.amount);
+  const faceCorrection = faceCreditFromProviderGross(faceAmount, originalGross, grossCorrection);
   const reversal = await recordPaymentReversal(sb, {
     businessId: original.business_id, originalPaymentId: original.id, kind,
-    amount: fromStripeAmount(amountMinor, currency.toUpperCase()), effectiveAt,
+    amount: faceCorrection, effectiveAt,
     reason: kind === "refund" ? "Stripe refund" : "Stripe dispute",
-    provider: "stripe", providerEventId: event.id,
+    provider: "stripe", providerEventId,
   });
   return projectPaymentNow(sb, reversal.outboxId, `stripe-correction:${event.id}`);
 }
@@ -193,6 +201,10 @@ async function handleCardSaved(session: Stripe.Checkout.Session, connectedAcct: 
   const setupIntentId = typeof session.setup_intent === "string" ? session.setup_intent : session.setup_intent?.id;
   if (!setupIntentId) return;
 
+  const sb = createAdminClient();
+  const { data: business } = await (sb as any).from("businesses")
+    .select("stripe_account_id").eq("id", businessId).maybeSingle();
+  assertStripeConnectedAccount(business?.stripe_account_id, connectedAcct);
   const stripe = getStripe();
   const opts = connectedAcct ? { stripeAccount: connectedAcct } : undefined;
 
@@ -206,7 +218,6 @@ async function handleCardSaved(session: Stripe.Checkout.Session, connectedAcct: 
   const card = pm?.card ?? null;
   const stripeCustomerId = typeof session.customer === "string" ? session.customer : session.customer?.id ?? null;
 
-  const sb = createAdminClient();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   await (sb as any).from("customers").update({
     stripe_customer_id: stripeCustomerId,

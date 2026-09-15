@@ -112,9 +112,12 @@ export async function createPublicForm(input: { name: string; description?: stri
     p_business_id: businessId, p_form_kind: "public", p_form_id: data.id,
     p_purpose: "qualification", p_actor_id: user.id,
   });
-  if (purposeError) throw purposeError;
+  if (purposeError) {
+    await tbl(supabase, "public_forms").delete().eq("id", data.id).eq("business_id", businessId);
+    throw purposeError;
+  }
   revalidatePath("/forms");
-  return data as PublicForm;
+  return { ...data, purpose: "qualification" } as PublicForm;
 }
 
 export async function updatePublicForm(id: string, updates: {

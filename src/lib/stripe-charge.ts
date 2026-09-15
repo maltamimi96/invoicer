@@ -14,7 +14,7 @@ import { customerAllowsCard } from "@/lib/payment-methods";
 import { recordStripePayment } from "@/lib/stripe-payments";
 
 export type ChargeResult =
-  | { ok: true; paymentIntentId: string; amount: number }
+  | { ok: true; paymentIntentId: string; amount: number; projection: "projected" | "pending" }
   | { ok: false; reason: "not_eligible" | "requires_action" | "card_declined" | "error"; message: string };
 
 /**
@@ -108,7 +108,7 @@ export async function chargeInvoiceToSavedCard(
     if (pi.status === "succeeded") {
       // Record inline so the invoice flips to paid + receipt sends immediately,
       // independent of webhook delivery. Idempotent if the webhook also fires.
-      await recordStripePayment(sb, stripe, {
+      const recorded = await recordStripePayment(sb, stripe, {
         businessId,
         invoiceId: invoice.id,
         piId: pi.id,
@@ -118,7 +118,7 @@ export async function chargeInvoiceToSavedCard(
         connectedAcct: biz.stripe_account_id,
         portalToken: null,
       });
-      return { ok: true, paymentIntentId: pi.id, amount: balance };
+      return { ok: true, paymentIntentId: pi.id, amount: balance, projection: recorded.projection };
     }
     // requires_action / processing — couldn't complete unattended.
     return { ok: false, reason: "requires_action", message: `Payment ${pi.status}` };

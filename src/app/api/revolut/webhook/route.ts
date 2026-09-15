@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decryptSecret } from "@/lib/crypto";
-import { fromRevolutAmount, retrieveRevolutOrder, revolutOrderIsPaid, verifyRevolutSignature, type RevolutMode } from "@/lib/revolut";
+import { fromRevolutAmount, retrieveRevolutOrder, revolutCorrectionAmount, revolutOrderIsPaid, verifyRevolutSignature, type RevolutMode } from "@/lib/revolut";
 import { recordRevolutPayment } from "@/lib/revolut-payments";
 import { recordPaymentReversal } from "@/lib/lifecycle/payments";
 import { projectPaymentNow } from "@/lib/lifecycle/projector";
@@ -57,12 +57,23 @@ export async function POST(req: NextRequest) {
       if (!original) throw new Error("Original Revolut payment evidence was not found");
       const providerTime = order.updated_at;
       if (!providerTime) throw new Error("Revolut correction has no authoritative effective time");
+      const correction = revolutCorrectionAmount(order);
+      if (!correction || correction.currency !== String(map.currency).toUpperCase()) {
+        throw new Error("Revolut correction has no authoritative amount or currency");
+      }
+      const { data: priorCorrections } = await t("payments").select("amount")
+        .eq("business_id", map.business_id).eq("reverses_payment_id", original.id).eq("evidence_status", "committed");
+      const previouslyRecorded = (priorCorrections ?? []).reduce(
+        (sum: number, row: { amount?: number | string }) => sum + Number(row.amount ?? 0), 0,
+      );
+      const correctionDelta = Math.round((correction.amount - previouslyRecorded) * 100) / 100;
+      if (correctionDelta <= 0) return NextResponse.json({ ok: true, duplicate: true });
       const effectiveAt = typeof providerTime === "number"
         ? new Date(providerTime < 1_000_000_000_000 ? providerTime * 1000 : providerTime).toISOString()
         : new Date(providerTime).toISOString();
       const reversal = await recordPaymentReversal(sb, {
         businessId: map.business_id, originalPaymentId: original.id, kind: "refund",
-        amount: Number(map.amount), effectiveAt, reason: `Revolut ${normalizedState}`,
+        amount: correctionDelta, effectiveAt, reason: `Revolut ${normalizedState}`,
         provider: "revolut", providerEventId: payload.event_id ?? `${payload.event ?? normalizedState}:${orderId}:${effectiveAt}`,
       });
       const projection = await projectPaymentNow(sb, reversal.outboxId, `revolut-correction:${orderId}`);

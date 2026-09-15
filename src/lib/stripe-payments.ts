@@ -14,6 +14,29 @@ import type Stripe from "stripe";
 import { fromStripeAmount, toStripeAmount } from "@/lib/stripe";
 import { dispatchWebhook } from "@/lib/webhooks";
 
+export function assertStripeConnectedAccount(
+  configured: string | null | undefined,
+  received: string | null | undefined,
+): asserts received is string {
+  if (!configured || !received || configured !== received) {
+    throw new Error("Stripe connected account does not match this business");
+  }
+}
+
+export function faceCreditFromProviderGross(
+  originalFaceAmount: number, originalGrossAmount: number, correctionGrossAmount: number,
+): number {
+  const credit = Math.min(
+    originalFaceAmount,
+    Math.round((correctionGrossAmount * originalFaceAmount / originalGrossAmount) * 100) / 100,
+  );
+  if (![originalFaceAmount, originalGrossAmount, correctionGrossAmount, credit].every(Number.isFinite)
+      || originalFaceAmount <= 0 || originalGrossAmount <= 0 || correctionGrossAmount <= 0 || credit <= 0) {
+    throw new Error("Stripe correction amount is invalid");
+  }
+  return credit;
+}
+
 interface RecordOpts {
   businessId: string;
   invoiceId: string;
@@ -107,9 +130,7 @@ export async function recordStripePayment(
 
   const { data: business } = await sb.from("businesses")
     .select("stripe_account_id").eq("id", businessId).maybeSingle();
-  if (!business?.stripe_account_id || !opts.connectedAcct || business.stripe_account_id !== opts.connectedAcct) {
-    throw new Error("Stripe connected account does not match this business");
-  }
+  assertStripeConnectedAccount(business?.stripe_account_id, opts.connectedAcct);
 
   const { data: invoice } = await sb.from("invoices")
     .select("id, total, amount_paid, parent_invoice_id, user_id, status, number, customer_id")

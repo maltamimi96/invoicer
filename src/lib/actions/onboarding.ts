@@ -117,8 +117,16 @@ export async function createOnboardingForm(input: {
     schema: input.schema ?? [], status: "draft",
   }).select().single();
   if (error) throw error;
+  const { error: purposeError } = await (supabase as any).rpc("classify_form_purpose", {
+    p_business_id: businessId, p_form_kind: "onboarding", p_form_id: data.id,
+    p_purpose: "customer_onboarding", p_actor_id: user.id,
+  });
+  if (purposeError) {
+    await tbl(supabase, "onboarding_forms").delete().eq("id", data.id).eq("business_id", businessId);
+    throw purposeError;
+  }
   revalidatePath("/onboarding-forms");
-  return data as OnboardingForm;
+  return { ...data, purpose: "customer_onboarding" } as OnboardingForm;
 }
 
 export async function updateOnboardingForm(id: string, updates: {

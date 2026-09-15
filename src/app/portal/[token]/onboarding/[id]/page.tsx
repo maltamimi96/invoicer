@@ -21,16 +21,17 @@ export default async function PortalOnboardingPage({ params }: { params: Promise
   if (link.expires_at && new Date(link.expires_at) < new Date()) notFound();
 
   const { data: request } = await tbl(sb, "onboarding_requests")
-    .select("id, form_id, status").eq("id", id)
+    .select("id, form_id, status, eligibility_revoked_at").eq("id", id)
     .eq("business_id", link.business_id).eq("customer_id", link.customer_id).maybeSingle();
-  if (!request) notFound();
+  if (!request || request.eligibility_revoked_at) notFound();
 
   const [{ data: form }, { data: business }, { data: response }] = await Promise.all([
-    tbl(sb, "onboarding_forms").select("name, description, schema, settings").eq("id", request.form_id).maybeSingle(),
+    tbl(sb, "onboarding_forms").select("name, description, schema, settings, status, purpose")
+      .eq("id", request.form_id).eq("business_id", link.business_id).maybeSingle(),
     tbl(sb, "businesses").select("name, logo_url, phone").eq("id", link.business_id).maybeSingle(),
     tbl(sb, "onboarding_responses").select("answers, draft, submitted_at").eq("request_id", id).maybeSingle(),
   ]);
-  if (!form) notFound();
+  if (!form || form.status !== "active" || form.purpose !== "customer_onboarding") notFound();
 
   const schema = (form.schema ?? []) as OnboardingField[];
   // Never ship ciphertext to the browser — mark saved secure answers instead.

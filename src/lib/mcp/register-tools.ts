@@ -1146,7 +1146,7 @@ export function registerTools(register: ToolFn): void {
       const { chargeInvoiceToSavedCard } = await import("@/lib/stripe-charge");
       const { createAdminClient } = await import("@/lib/supabase/admin");
       const res = await chargeInvoiceToSavedCard(createAdminClient(), args.invoice_id, ctx.businessId);
-      if (res.ok) return text({ charged: true, amount: res.amount, payment_intent_id: res.paymentIntentId });
+      if (res.ok) return text({ charged: true, amount: res.amount, payment_intent_id: res.paymentIntentId, projection: res.projection });
       return errorText(`Couldn't charge saved card (${res.reason}): ${res.message}`);
     });
 

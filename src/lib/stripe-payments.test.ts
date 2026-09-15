@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { recordStripePayment } from "./stripe-payments";
+import { assertStripeConnectedAccount, faceCreditFromProviderGross, recordStripePayment } from "./stripe-payments";
 
 function table(row: Record<string, unknown> | null) {
   const chain = {
@@ -11,6 +11,16 @@ function table(row: Record<string, unknown> | null) {
 }
 
 describe("Stripe payment authority", () => {
+  it("rejects setup/payment events from another connected account", () => {
+    expect(() => assertStripeConnectedAccount("acct_business", "acct_attacker")).toThrow(/connected account/i);
+    expect(() => assertStripeConnectedAccount("acct_business", null)).toThrow(/connected account/i);
+    expect(() => assertStripeConnectedAccount("acct_business", "acct_business")).not.toThrow();
+  });
+
+  it("credits only the invoice face amount when a refund includes surcharge", () => {
+    expect(faceCreditFromProviderGross(100, 102, 102)).toBe(100);
+    expect(faceCreditFromProviderGross(100, 102, 51)).toBe(50);
+  });
   it("rejects a signed event from a different connected account", async () => {
     const db = { from: vi.fn(() => table({ stripe_account_id: "acct_business" })) };
     const stripe = { paymentIntents: { retrieve: vi.fn() } };

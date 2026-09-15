@@ -107,7 +107,7 @@ export async function GET(req: NextRequest) {
           const { totalsFromLineItems } = await import("@/lib/recurring/totals");
           const items = r.invoice_line_items as LineItem[];
           const totals = totalsFromLineItems(items);
-          await generateRecurringInvoice(sb, {
+          const billing = await generateRecurringInvoice(sb, {
             businessId: r.business_id,
             userId: r.user_id,
             customerId: r.customer_id,
@@ -120,6 +120,9 @@ export async function GET(req: NextRequest) {
             sendEmail: true,
             workOrderId: wo.id,
           });
+          if (billing.projection === "pending") {
+            console.warn("[cron.recurring-jobs] payment recorded; customer lifecycle update pending", billing.invoiceId);
+          }
         } catch (err) {
           console.error("[cron.recurring-jobs] auto-bill failed", r.id, err);
         }

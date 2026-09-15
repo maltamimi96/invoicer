@@ -1755,8 +1755,10 @@ async function executeTool(
     }
 
     case "send_invoice_email": {
-      await sendInvoiceEmail(input.invoice_id);
-      return { message: "Invoice emailed to customer" };
+      const result = await sendInvoiceEmail(input.invoice_id);
+      return result.delivery === "charged"
+        ? { message: "Saved card charged", projection: result.projection }
+        : { message: "Invoice emailed to customer" };
     }
 
     case "record_payment": {

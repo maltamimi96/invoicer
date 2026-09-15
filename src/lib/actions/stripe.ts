@@ -322,7 +322,9 @@ export async function removeSavedCard(customerId: string): Promise<void> {
 }
 
 /** Owner/admin: charge an invoice to the customer's saved card right now. */
-export async function chargeSavedCardNow(invoiceId: string): Promise<{ ok: boolean; message: string }> {
+export async function chargeSavedCardNow(invoiceId: string): Promise<{
+  ok: boolean; message: string; projection?: "projected" | "pending";
+}> {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
@@ -331,6 +333,12 @@ export async function chargeSavedCardNow(invoiceId: string): Promise<{ ok: boole
 
   const res = await chargeInvoiceToSavedCard(createAdminClient(), invoiceId, businessId);
   revalidatePath(`/invoices/${invoiceId}`);
-  if (res.ok) return { ok: true, message: "Card charged successfully" };
+  if (res.ok) return {
+    ok: true,
+    projection: res.projection,
+    message: res.projection === "projected"
+      ? "Card charged successfully"
+      : "Card charged; customer lifecycle update is pending",
+  };
   return { ok: false, message: res.message };
 }

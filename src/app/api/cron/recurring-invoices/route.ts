@@ -33,12 +33,13 @@ export async function GET(req: NextRequest) {
     .lte("next_run_on", today);
 
   const items = (schedules ?? []) as RecurringInvoice[];
-  const results: Array<{ id: string; generated: number; next: string | null; charged: number; stopped?: boolean }> = [];
+  const results: Array<{ id: string; generated: number; next: string | null; charged: number; pendingProjection: number; stopped?: boolean }> = [];
 
   for (const r of items) {
     let runOn = r.next_run_on;
     let generated = 0;
     let charged = 0;
+    let pendingProjection = 0;
     let stopped = false;
 
     // Catch up any missed cycles (cap to avoid runaway).
@@ -57,6 +58,7 @@ export async function GET(req: NextRequest) {
         });
         generated++;
         if (res.charged) charged++;
+        if (res.projection === "pending") pendingProjection++;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         await (sb as any).from("recurring_invoices").update({ last_invoice_id: res.invoiceId }).eq("id", r.id);
       } catch (err) {
@@ -74,7 +76,7 @@ export async function GET(req: NextRequest) {
       await (sb as any).from("recurring_invoices").update(update).eq("id", r.id);
     }
 
-    results.push({ id: r.id, generated, charged, next: runOn, ...(stopped ? { stopped: true } : {}) });
+    results.push({ id: r.id, generated, charged, pendingProjection, next: runOn, ...(stopped ? { stopped: true } : {}) });
   }
 
   return NextResponse.json({ ok: true, today, processed: results.length, results });

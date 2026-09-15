@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { formUploadResponseHeaders, validateFormUpload } from "@/lib/forms/upload-security";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const tbl = (sb: any, name: string) => sb.from(name);
@@ -20,5 +21,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
   const { data: blob, error } = await sb.storage.from("public-form-uploads").download(path);
   if (error || !blob) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const buf = Buffer.from(await blob.arrayBuffer());
-  return new NextResponse(buf, { headers: { "Content-Type": blob.type || "application/octet-stream", "Cache-Control": "private, max-age=300" } });
+  try {
+    const safe = validateFormUpload("file", blob.type, buf);
+    return new NextResponse(buf, { headers: formUploadResponseHeaders(safe.mime, safe.extension) });
+  } catch {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
 }

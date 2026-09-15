@@ -343,8 +343,10 @@ export function InvoiceEditor({ customers, products, materials, business, invoic
           defaultSmsBody={`Hi${selectedCustomer?.name ? " " + selectedCustomer.name.split(" ")[0] : ""}, your invoice ${savedInvoice.number} from ${business.name} is ready.`}
           onSend={async (r) => {
             if (r.channel === "email") {
-              await sendInvoiceEmail(savedInvoice.id, { recipients: r.recipients, subject: r.subject });
-              toast.success(`Invoice sent to ${(r.recipients ?? []).join(", ")}`);
+              const result = await sendInvoiceEmail(savedInvoice.id, { recipients: r.recipients, subject: r.subject });
+              toast.success(result.delivery === "charged"
+                ? result.projection === "pending" ? "Card charged; customer update pending" : "Card charged successfully"
+                : `Invoice sent to ${(r.recipients ?? []).join(", ")}`);
             } else {
               await sendInvoiceSms(savedInvoice.id, { to: r.to!, body: r.body });
               toast.success(`Invoice SMS sent to ${r.to}`);

@@ -34,6 +34,7 @@ export interface GenerateInvoiceResult {
   number: string;
   charged: boolean;
   emailed: boolean;
+  projection: "projected" | "pending" | null;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -74,9 +75,11 @@ export async function generateRecurringInvoice(sb: any, opts: GenerateInvoiceOpt
   try { dispatchWebhook(opts.businessId, "invoice.created", { id: invoice.id, number, recurring: true }); } catch { /* never blocks */ }
 
   let charged = false;
+  let projection: "projected" | "pending" | null = null;
   if (opts.autoCharge && biz?.stripe_charges_enabled) {
     const res = await chargeInvoiceToSavedCard(sb, invoice.id, opts.businessId);
     charged = res.ok;
+    if (res.ok) projection = res.projection;
   }
 
   let emailed = false;
@@ -88,7 +91,7 @@ export async function generateRecurringInvoice(sb: any, opts: GenerateInvoiceOpt
     }
   }
 
-  return { invoiceId: invoice.id, number, charged, emailed };
+  return { invoiceId: invoice.id, number, charged, emailed, projection };
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

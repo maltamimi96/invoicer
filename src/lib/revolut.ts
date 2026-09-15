@@ -27,6 +27,18 @@ export function fromRevolutAmount(minor: number): number {
   return Math.round(minor) / 100;
 }
 
+/** Read only a provider-reported correction total; never infer a partial
+ * refund from the original order amount. */
+export function revolutCorrectionAmount(order: RevolutOrder): { amount: number; currency: string } | null {
+  const candidate = order.refunded_amount ?? order.amount_refunded ?? order.refund_amount ?? null;
+  const minor = typeof candidate === "number" ? candidate
+    : typeof candidate?.value === "number" ? candidate.value
+      : typeof candidate?.amount === "number" ? candidate.amount : NaN;
+  const currency = String(candidate?.currency ?? order.currency ?? order.order_amount?.currency ?? "").toUpperCase();
+  if (!Number.isFinite(minor) || minor <= 0 || !/^[A-Z]{3}$/.test(currency)) return null;
+  return { amount: fromRevolutAmount(minor), currency };
+}
+
 interface CreateOrderInput {
   secret: string;
   mode: RevolutMode;

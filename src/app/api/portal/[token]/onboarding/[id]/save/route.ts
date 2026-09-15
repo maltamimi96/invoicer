@@ -21,13 +21,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   if (link.expires_at && new Date(link.expires_at) < new Date()) return NextResponse.json({ error: "Link expired" }, { status: 410 });
 
   const { data: request } = await tbl(sb, "onboarding_requests")
-    .select("id, form_id, status").eq("id", id)
+    .select("id, form_id, status, eligibility_revoked_at").eq("id", id)
     .eq("business_id", link.business_id).eq("customer_id", link.customer_id).maybeSingle();
-  if (!request) return NextResponse.json({ error: "Request not found" }, { status: 404 });
+  if (!request || request.eligibility_revoked_at) return NextResponse.json({ error: "Request not found" }, { status: 404 });
 
   const { data: form } = await tbl(sb, "onboarding_forms")
-    .select("schema, settings").eq("id", request.form_id).maybeSingle();
-  if (!form) return NextResponse.json({ error: "Form not found" }, { status: 404 });
+    .select("schema, settings, status, purpose").eq("id", request.form_id).eq("business_id", link.business_id).maybeSingle();
+  if (!form || form.status !== "active" || form.purpose !== "customer_onboarding") {
+    return NextResponse.json({ error: "Form not found" }, { status: 404 });
+  }
   const schema = (form.schema ?? []) as OnboardingField[];
 
   if (request.status === "completed" && !form.settings?.allow_edit_after_submit) {
@@ -76,7 +78,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   const { error } = existing
     ? await tbl(sb, "onboarding_responses").update(row).eq("id", existing.id)
     : await tbl(sb, "onboarding_responses").insert(row);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("[onboarding/save] response write failed", error);
+    return NextResponse.json({ error: "The form could not be saved" }, { status: 500 });
+  }
 
   if (submitting) {
     await tbl(sb, "onboarding_requests")

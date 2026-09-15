@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveBizId } from "@/lib/active-business";
-import { recordCommittedPayment, recordPaymentReversal } from "@/lib/lifecycle/payments";
+import { recordCommittedPayment } from "@/lib/lifecycle/payments";
 import { projectPaymentNow } from "@/lib/lifecycle/projector";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dispatchWebhook } from "@/lib/webhooks";
@@ -398,20 +398,6 @@ export async function getPayments(invoiceId: string): Promise<Payment[]> {
   return data as Payment[];
 }
 
-export async function reversePayment(input: {
-  payment_id: string; amount: number; effective_at: string; reason: string; operation_id: string;
-}): Promise<{ projection: "projected" | "pending" }> {
-  const supabase = await createClient();
-  const user = await getUser();
-  const businessId = await getActiveBizId(supabase, user.id);
-  const reversal = await recordPaymentReversal(supabase, {
-    businessId, originalPaymentId: input.payment_id, kind: "correction", amount: input.amount,
-    effectiveAt: input.effective_at, reason: input.reason, operationId: input.operation_id, actorUserId: user.id,
-  });
-  const projection = await projectPaymentNow(createAdminClient(), reversal.outboxId, `manual-reversal:${input.operation_id}`);
-  return { projection };
-}
-
 export async function getDashboardStats() {
   const supabase = await createClient();
   const user = await getUser();
@@ -441,7 +427,9 @@ export async function getDashboardStats() {
   };
 }
 
-export async function sendInvoiceEmail(id: string, opts?: { recipients?: string[]; subject?: string; message?: string }): Promise<void> {
+export async function sendInvoiceEmail(
+  id: string, opts?: { recipients?: string[]; subject?: string; message?: string },
+): Promise<{ delivery: "charged" | "emailed"; projection: "projected" | "pending" | null }> {
   const supabase = await createClient();
   const user = await getUser();
 
@@ -478,7 +466,7 @@ export async function sendInvoiceEmail(id: string, opts?: { recipients?: string[
       const res = await chargeInvoiceToSavedCard(createAdminClient(), id, businessData.id);
       if (res.ok) {
         revalidatePath(`/invoices/${id}`); revalidatePath("/invoices");
-        return; // charged off-session; receipt already emailed by the charge path
+        return { delivery: "charged", projection: res.projection }; // receipt already emailed by the charge path
       }
       // else: fall through and email the invoice + pay link for manual payment
     }
@@ -566,6 +554,7 @@ export async function sendInvoiceEmail(id: string, opts?: { recipients?: string[
     revalidatePath(`/invoices/${id}`);
     dispatchWebhook(businessId, "invoice.sent", { id, number: invoiceData.number, customer_email: recipients.join(", ") });
   }
+  return { delivery: "emailed", projection: null };
 }
 
 export async function sendInvoiceSms(id: string, opts: { to: string; body?: string }): Promise<void> {

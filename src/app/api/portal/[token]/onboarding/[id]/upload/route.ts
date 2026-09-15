@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { randomBytes } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { OnboardingField } from "@/types/database";
+import { validateFormUpload } from "@/lib/forms/upload-security";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const tbl = (sb: any, name: string) => sb.from(name);
@@ -13,7 +14,6 @@ const tbl = (sb: any, name: string) => sb.from(name);
 // because these endpoints are unauthenticated: the server-side size and type
 // check is the only gate before bytes land in the bucket.
 const MAX_BYTES = 4 * 1024 * 1024;
-const IMAGE_TYPES = /^image\/(png|jpe?g|webp|gif|heic|heif)$/i;
 
 /** Customer file/image upload for an onboarding field (token-gated). */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ token: string; id: string }> }) {
@@ -26,9 +26,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   if (link.expires_at && new Date(link.expires_at) < new Date()) return NextResponse.json({ error: "Link expired" }, { status: 410 });
 
   const { data: request } = await tbl(sb, "onboarding_requests")
-    .select("id, form_id").eq("id", id)
+    .select("id, form_id, eligibility_revoked_at").eq("id", id)
     .eq("business_id", link.business_id).eq("customer_id", link.customer_id).maybeSingle();
-  if (!request) return NextResponse.json({ error: "Request not found" }, { status: 404 });
+  if (!request || request.eligibility_revoked_at) return NextResponse.json({ error: "Request not found" }, { status: 404 });
 
   let form: FormData;
   try { form = await req.formData(); } catch { return NextResponse.json({ error: "Bad request" }, { status: 400 }); }
@@ -38,23 +38,25 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   if (file.size > MAX_BYTES) return NextResponse.json({ error: "File must be under 4 MB" }, { status: 413 });
 
   // The field must exist on the form and be an upload type.
-  const { data: f } = await tbl(sb, "onboarding_forms").select("schema").eq("id", request.form_id).maybeSingle();
+  const { data: f } = await tbl(sb, "onboarding_forms").select("schema, status, purpose")
+    .eq("id", request.form_id).eq("business_id", link.business_id).maybeSingle();
+  if (!f || f.status !== "active" || f.purpose !== "customer_onboarding") {
+    return NextResponse.json({ error: "Request not found" }, { status: 404 });
+  }
   const field = ((f?.schema ?? []) as OnboardingField[]).find((x) => x.id === fieldId);
   if (!field || (field.type !== "file" && field.type !== "image")) {
     return NextResponse.json({ error: "Unknown upload field" }, { status: 400 });
   }
-  if (field.type === "image" && !IMAGE_TYPES.test(file.type)) {
-    return NextResponse.json({ error: "Please upload an image (PNG, JPG, WEBP…)" }, { status: 415 });
-  }
-
-  const ext = (file.name.split(".").pop() ?? "bin").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8) || "bin";
-  const path = `${link.business_id}/${id}/${fieldId}-${randomBytes(6).toString("hex")}.${ext}`;
   const bytes = Buffer.from(await file.arrayBuffer());
+  let safe;
+  try { safe = validateFormUpload(field.type, file.type, bytes); }
+  catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "File rejected" }, { status: 415 }); }
+  const path = `${link.business_id}/${id}/${randomBytes(18).toString("hex")}.${safe.extension}`;
   const { error } = await sb.storage.from("onboarding-uploads")
-    .upload(path, bytes, { contentType: file.type || "application/octet-stream", upsert: false });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    .upload(path, bytes, { contentType: safe.mime, upsert: false });
+  if (error) return NextResponse.json({ error: "Upload failed" }, { status: 500 });
 
   return NextResponse.json({
-    path, name: file.name, size: file.size, type: file.type || null,
+    path, name: `upload.${safe.extension}`, size: file.size, type: safe.mime,
   });
 }

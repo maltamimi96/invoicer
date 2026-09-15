@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { formUploadResponseHeaders, validateFormUpload } from "@/lib/forms/upload-security";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const tbl = (sb: any, name: string) => sb.from(name);
@@ -19,9 +20,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
   if (link.expires_at && new Date(link.expires_at) < new Date()) return NextResponse.json({ error: "Link expired" }, { status: 410 });
 
   const { data: request } = await tbl(sb, "onboarding_requests")
-    .select("id").eq("id", id)
+    .select("id, form_id, eligibility_revoked_at").eq("id", id)
     .eq("business_id", link.business_id).eq("customer_id", link.customer_id).maybeSingle();
-  if (!request) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!request || request.eligibility_revoked_at) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const { data: form } = await tbl(sb, "onboarding_forms").select("status, purpose")
+    .eq("id", request.form_id).eq("business_id", link.business_id).maybeSingle();
+  if (!form || form.status !== "active" || form.purpose !== "customer_onboarding") {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
 
   // Uploads are namespaced businessId/requestId/… — refuse anything else.
   if (!path.startsWith(`${link.business_id}/${id}/`)) {
@@ -31,10 +37,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
   const { data: blob, error } = await sb.storage.from("onboarding-uploads").download(path);
   if (error || !blob) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const buf = Buffer.from(await blob.arrayBuffer());
-  return new NextResponse(buf, {
-    headers: {
-      "Content-Type": blob.type || "application/octet-stream",
-      "Cache-Control": "private, max-age=300",
-    },
-  });
+  try {
+    const safe = validateFormUpload("file", blob.type, buf);
+    return new NextResponse(buf, { headers: formUploadResponseHeaders(safe.mime, safe.extension) });
+  } catch {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
 }

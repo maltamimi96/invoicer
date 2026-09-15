@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit, clientIp } from "@/lib/booking/public";
 import type { OnboardingField } from "@/types/database";
+import { validateFormUpload } from "@/lib/forms/upload-security";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const tbl = (sb: any, name: string) => sb.from(name);
@@ -14,7 +15,6 @@ const tbl = (sb: any, name: string) => sb.from(name);
 // because these endpoints are unauthenticated: the server-side size and type
 // check is the only gate before bytes land in the bucket.
 const MAX_BYTES = 4 * 1024 * 1024;
-const IMAGE_TYPES = /^image\/(png|jpe?g|webp|gif|heic|heif)$/i;
 
 /** Public file/image upload for a form field (slug-gated, rate-limited). */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
@@ -38,12 +38,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
 
   const field = ((form.schema ?? []) as OnboardingField[]).find((x) => x.id === fieldId);
   if (!field || (field.type !== "file" && field.type !== "image")) return NextResponse.json({ error: "Unknown upload field" }, { status: 400 });
-  if (field.type === "image" && !IMAGE_TYPES.test(file.type)) return NextResponse.json({ error: "Please upload an image" }, { status: 415 });
-
-  const ext = (file.name.split(".").pop() ?? "bin").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8) || "bin";
-  const path = `${form.business_id}/${form.id}/${fieldId}-${randomBytes(6).toString("hex")}.${ext}`;
   const bytes = Buffer.from(await file.arrayBuffer());
-  const { error } = await sb.storage.from("public-form-uploads").upload(path, bytes, { contentType: file.type || "application/octet-stream", upsert: false });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ path, name: file.name, size: file.size, type: file.type || null });
+  let safe;
+  try { safe = validateFormUpload(field.type, file.type, bytes); }
+  catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "File rejected" }, { status: 415 }); }
+  const path = `${form.business_id}/${form.id}/${randomBytes(18).toString("hex")}.${safe.extension}`;
+  const { error } = await sb.storage.from("public-form-uploads").upload(path, bytes, { contentType: safe.mime, upsert: false });
+  if (error) return NextResponse.json({ error: "Upload failed" }, { status: 500 });
+  return NextResponse.json({ path, name: `upload.${safe.extension}`, size: file.size, type: safe.mime });
 }
