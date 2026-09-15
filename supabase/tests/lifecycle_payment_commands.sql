@@ -16,9 +16,14 @@ INSERT INTO public.business_members(business_id,user_id,email,role,status,added_
 SET LOCAL ROLE service_role;
 SELECT set_config('request.jwt.claims','{"role":"service_role"}',true);
 
+RESET ROLE;
+SELECT set_config('app.lifecycle_account_writer','on',true);
 INSERT INTO public.customers(id,user_id,business_id,name,email,lifecycle_stage) VALUES
 ('31000000-0000-0000-0000-000000000001','11000000-0000-0000-0000-000000000001','21000000-0000-0000-0000-000000000001','P2 Account','p2@example.test','lead'),
 ('31000000-0000-0000-0000-000000000002','11000000-0000-0000-0000-000000000003','21000000-0000-0000-0000-000000000002','Other Account','other@example.test','lead');
+SELECT set_config('app.lifecycle_account_writer','',true);
+SET LOCAL ROLE service_role;
+SELECT set_config('request.jwt.claims','{"role":"service_role"}',true);
 INSERT INTO public.leads(id,business_id,user_id,name,email,status,customer_id,source_type) VALUES
 ('41000000-0000-0000-0000-000000000001','21000000-0000-0000-0000-000000000001','11000000-0000-0000-0000-000000000001','Lead A','p2@example.test','awaiting_payment','31000000-0000-0000-0000-000000000001','manual'),
 ('41000000-0000-0000-0000-000000000002','21000000-0000-0000-0000-000000000001','11000000-0000-0000-0000-000000000001','Lead B','p2@example.test','new','31000000-0000-0000-0000-000000000001','manual'),

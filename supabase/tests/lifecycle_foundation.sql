@@ -62,16 +62,21 @@ SELECT ok(:'retry_conversion_event_id' = :'first_conversion_event_id', 'promotio
 
 -- Secure form fields force customer_onboarding; everything else starts closed.
 INSERT INTO public.public_forms (business_id,name,slug,status,schema)
-VALUES ('20000000-0000-0000-0000-000000000001','Qualification','life-qualification','published','[]');
+VALUES ('20000000-0000-0000-0000-000000000001','Qualification','life-qualification','draft','[]');
 INSERT INTO public.onboarding_forms (business_id,name,status,purpose,schema)
-VALUES ('20000000-0000-0000-0000-000000000001','Credentials','active','qualification','[{"id":"pw","type":"secure"}]');
+VALUES ('20000000-0000-0000-0000-000000000001','Credentials','draft','qualification','[{"id":"pw","type":"secure"}]');
 SELECT ok((SELECT purpose='unclassified' FROM public.public_forms WHERE slug='life-qualification'), 'form default is fail-closed');
 SELECT ok((SELECT purpose='customer_onboarding' FROM public.onboarding_forms WHERE name='Credentials'), 'secure form is forced to onboarding');
+SELECT public.classify_form_purpose(
+  '20000000-0000-0000-0000-000000000001','public',
+  (SELECT id FROM public.public_forms WHERE slug='life-qualification'),
+  'qualification','10000000-0000-0000-0000-000000000001');
+UPDATE public.public_forms SET status='published' WHERE slug='life-qualification';
 
 -- Document provenance is same-tenant, same-account and inherited by children.
-INSERT INTO public.quotes (id,user_id,business_id,number,customer_id,lead_id,expiry_date)
+INSERT INTO public.quotes (id,user_id,business_id,number,status,customer_id,lead_id,expiry_date)
 VALUES ('40000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001',
-        '20000000-0000-0000-0000-000000000001','Q-LIFE',:'first_customer_id',:'first_lead_id',current_date+7);
+        '20000000-0000-0000-0000-000000000001','Q-LIFE','sent',:'first_customer_id',:'first_lead_id',current_date+7);
 INSERT INTO public.invoices (id,user_id,business_id,number,customer_id,lead_id,due_date)
 VALUES ('50000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001',
         '20000000-0000-0000-0000-000000000001','I-LIFE',:'first_customer_id',:'first_lead_id',current_date+7);
