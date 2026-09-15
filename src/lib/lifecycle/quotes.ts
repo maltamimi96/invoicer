@@ -17,6 +17,7 @@ export async function acceptAttributedQuote(
   }).single();
   if (error) {
     if (error.code === "23514") throw new Error("This quote can no longer be accepted");
+    if (error.code === "P0002" || error.code === "42501") throw new Error("Quote not found or access denied");
     throw new Error(error.message);
   }
   if (!data?.quote_id) throw new Error("Quote not found or access denied");

@@ -35,7 +35,7 @@ export async function promoteProspectToLead(
   }).single();
 
   if (error) {
-    if (error.code === "PGRST116" || error.code === "42501") {
+    if (error.code === "PGRST116" || error.code === "P0002" || error.code === "42501") {
       throw new Error("Prospect not found or access denied");
     }
     throw new Error(error.message);
