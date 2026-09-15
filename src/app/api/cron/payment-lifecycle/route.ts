@@ -3,30 +3,76 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 
 import { requireCron } from "@/lib/cron-auth";
+import {
+  beginLifecycleEffectRun,
+  finishLifecycleEffectRun,
+  lifecycleHealthIsAlertable,
+  processLifecycleEffects,
+  readLifecycleHealth,
+} from "@/lib/lifecycle/effects";
 import { projectPendingPayments } from "@/lib/lifecycle/projector";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const maxDuration = 60;
 
+export function paymentLifecycleWorkersEnabled(value = process.env.PAYMENT_LIFECYCLE_WORKERS_ENABLED): boolean {
+  return value === "true";
+}
+
 export async function GET(request: NextRequest) {
   const denied = requireCron(request);
   if (denied) return denied;
+  if (!paymentLifecycleWorkersEnabled()) {
+    console.error("[cron.payment-lifecycle] PAYMENT_LIFECYCLE_WORKERS_ENABLED is not true — refusing to run");
+    return NextResponse.json({ ok: false, error: "Payment lifecycle workers are disabled" }, { status: 503 });
+  }
 
+  const db = createAdminClient();
+  const runId = `payment-lifecycle:${randomUUID()}`;
+  let runToken: string | null = null;
   try {
-    const result = await projectPendingPayments(
-      createAdminClient(),
-      `payment-lifecycle:${randomUUID()}`,
-      25,
-    );
-    if (result.projected > 0) {
+    runToken = await beginLifecycleEffectRun(db, runId);
+    const projection = await projectPendingPayments(db, runId, 25);
+    const effects = await processLifecycleEffects(db, runId, 25);
+    await finishLifecycleEffectRun(db, runId, runToken, null);
+    runToken = null;
+    const health = await readLifecycleHealth(db);
+    const alertable = projection.failed > 0 || effects.deadLettered > 0 || lifecycleHealthIsAlertable(health);
+    if (projection.projected > 0) {
       revalidatePath("/dashboard");
       revalidatePath("/invoices");
       revalidatePath("/customers");
       revalidatePath("/leads");
     }
-    return NextResponse.json({ ok: result.failed === 0, ...result }, { status: result.failed ? 500 : 200 });
+    const metrics = health.reduce((summary, row) => ({
+      ready: summary.ready + Number(row.ready_count || 0),
+      processing: summary.processing + Number(row.processing_count || 0),
+      deadLetter: summary.deadLetter + Number(row.dead_letter_count || 0),
+      expiredLeases: summary.expiredLeases + Number(row.expired_lease_count || 0)
+        + Number(row.projection_expired_lease_count || 0),
+      projectionBacklog: summary.projectionBacklog + Number(row.projection_backlog_count || 0),
+      maxEffectLagSeconds: Math.max(summary.maxEffectLagSeconds, Number(row.lag_seconds || 0)),
+      maxProjectionLagSeconds: Math.max(summary.maxProjectionLagSeconds, Number(row.projection_lag_seconds || 0)),
+      missedRuns: summary.missedRuns + (row.missed_run ? 1 : 0),
+      schedulerMissedRuns: summary.schedulerMissedRuns + (row.scheduler_missed_run ? 1 : 0),
+    }), { ready: 0, processing: 0, deadLetter: 0, expiredLeases: 0, projectionBacklog: 0,
+      maxEffectLagSeconds: 0, maxProjectionLagSeconds: 0, missedRuns: 0, schedulerMissedRuns: 0 });
+    if (alertable) console.error("[cron.payment-lifecycle] alertable worker health", { projection, effects, metrics });
+    return NextResponse.json(
+      { ok: !alertable, projection, effects, metrics },
+      { status: alertable ? 500 : 200 },
+    );
   } catch (error) {
-    console.error("[cron.payment-lifecycle] projection failed", error);
-    return NextResponse.json({ ok: false, error: "Payment projection failed" }, { status: 500 });
+    if (runToken) {
+      try {
+        await finishLifecycleEffectRun(
+          db, runId, runToken, error instanceof Error ? error.message : String(error),
+        );
+      } catch (heartbeatError) {
+        console.error("[cron.payment-lifecycle] failed to record worker failure", heartbeatError);
+      }
+    }
+    console.error("[cron.payment-lifecycle] worker run failed", error);
+    return NextResponse.json({ ok: false, error: "Payment lifecycle worker failed" }, { status: 500 });
   }
 }

@@ -37,7 +37,8 @@ async function hmacSign(payload: string, secret: string): Promise<string> {
 
 async function deliverWebhook(
   webhook: BusinessWebhook,
-  payload: WebhookPayload
+  payload: WebhookPayload,
+  deliveryKey?: string,
 ): Promise<void> {
   const sb = createAdminClient();
   const body = JSON.stringify(payload);
@@ -47,6 +48,10 @@ async function deliverWebhook(
     "X-Webhook-Event": payload.event,
     "User-Agent": "Kirei-Webhook/1.0",
   };
+  if (deliveryKey) {
+    headers["Idempotency-Key"] = deliveryKey;
+    headers["X-Kirei-Delivery-Id"] = deliveryKey;
+  }
 
   if (webhook.secret) {
     headers["X-Webhook-Signature"] = `sha256=${await hmacSign(body, webhook.secret)}`;
@@ -89,6 +94,37 @@ async function deliverWebhook(
       error,
     })
     .then(() => {});
+
+  if (!success) {
+    throw new Error(error ?? `Webhook endpoint returned HTTP ${statusCode ?? "unknown"}`);
+  }
+}
+
+/**
+ * Awaited delivery used by the durable payment-effects worker. The outbox key
+ * is sent to receivers as a stable idempotency key. A failed subscribed
+ * endpoint rejects the operation so the leased outbox row can be retried.
+ */
+export async function deliverDurableWebhook(
+  businessId: string,
+  event: WebhookEvent,
+  data: Record<string, unknown>,
+  deliveryKey: string,
+  timestamp: string,
+): Promise<void> {
+  if (!deliveryKey.trim()) throw new Error("Durable webhook delivery key is required");
+  const sb = createAdminClient();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: webhooks, error } = await (sb as any)
+    .from("business_webhooks")
+    .select("*")
+    .eq("business_id", businessId)
+    .eq("enabled", true);
+  if (error) throw new Error(error.message ?? "Could not load webhook subscriptions");
+
+  const matching = ((webhooks ?? []) as BusinessWebhook[]).filter((webhook) => webhook.events.includes(event));
+  const payload: WebhookPayload = { event, business_id: businessId, timestamp, data };
+  await Promise.all(matching.map((webhook) => deliverWebhook(webhook, payload, deliveryKey)));
 }
 
 /**

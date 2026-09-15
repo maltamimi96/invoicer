@@ -12,7 +12,6 @@ import { projectPaymentNow } from "@/lib/lifecycle/projector";
 
 import type Stripe from "stripe";
 import { fromStripeAmount, toStripeAmount } from "@/lib/stripe";
-import { dispatchWebhook } from "@/lib/webhooks";
 
 export function assertStripeConnectedAccount(
   configured: string | null | undefined,
@@ -99,8 +98,8 @@ async function lookupFees(
 
 /**
  * Record a successful Stripe payment against an invoice (idempotent), recompute
- * the invoice + any parent rollup, fire the merchant webhook, and email the
- * customer a receipt. Returns true if a new payment row was written.
+ * the invoice + any parent rollup, and transactionally queue durable delivery
+ * effects. Returns true if a new payment row was written.
  */
 /**
  * Drop cached renders of anything that shows this invoice's balance.
@@ -168,56 +167,5 @@ export async function recordStripePayment(
 
   await revalidateInvoiceViews(invoiceId);
 
-  try {
-    dispatchWebhook(businessId, "payment.received", {
-      invoice_id: invoiceId, amount: opts.amount, provider: "stripe", stripe_payment_intent_id: piId,
-    });
-  } catch { /* never blocks */ }
-
-  try {
-    await sendPaymentReceipt(sb, { businessId, invoiceId, amount: opts.amount, portalToken: opts.portalToken ?? null });
-  } catch (err) {
-    console.warn("[stripe] receipt email failed", err);
-  }
-
   return { created: true, projection };
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function sendPaymentReceipt(sb: any, opts: { businessId: string; invoiceId: string; amount: number; portalToken: string | null }) {
-  const { data: invoice } = await sb.from("invoices")
-    .select("id, number, total, amount_paid, customer_id")
-    .eq("id", opts.invoiceId).eq("business_id", opts.businessId).single();
-  if (!invoice) return;
-
-  const [{ data: business }, { data: customer }] = await Promise.all([
-    sb.from("businesses").select("name, email, phone, currency").eq("id", opts.businessId).single(),
-    invoice.customer_id
-      ? sb.from("customers").select("name, email").eq("id", invoice.customer_id).maybeSingle()
-      : Promise.resolve({ data: null }),
-  ]);
-  if (!customer?.email) return;
-
-  const { getResolvedEmailTemplate } = await import("@/lib/emails/templates");
-  const { paymentReceiptEmailHtml, paymentReceiptEmailSubject } = await import("@/lib/emails/payment-receipt");
-  const { sendEmail, buildBusinessFrom } = await import("@/lib/email");
-
-  const template = await getResolvedEmailTemplate(sb, opts.businessId, "payment_receipt");
-  const base = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || "";
-  const portalUrl = opts.portalToken && base ? `${base}/portal/${opts.portalToken}/invoice/${invoice.id}` : null;
-  const args = {
-    invoice, customer, business,
-    amount: opts.amount,
-    paymentDate: new Date().toISOString(),
-    paymentMethod: "Stripe (card)",
-  };
-
-  await sendEmail({
-    to: customer.email,
-    subject: paymentReceiptEmailSubject(args, template),
-    html: paymentReceiptEmailHtml({ ...args, portalUrl, template }),
-    from: business?.name ? buildBusinessFrom({ name: business.name, localPart: "invoices" }) : undefined,
-    replyTo: business?.email || undefined,
-    tags: { business_id: opts.businessId, doc_type: "payment_receipt", doc_id: invoice.id },
-  });
 }

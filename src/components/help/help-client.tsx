@@ -25,7 +25,7 @@ const sections = [
     steps: [
       "Click New Invoice → pick customer → add line items",
       "Save → preview PDF → send by email or share link",
-      "Mark paid manually or wait for reminder cron at 09:00",
+      "Record the payment amount and method, or wait for reminder cron at 09:00",
     ],
   },
   {

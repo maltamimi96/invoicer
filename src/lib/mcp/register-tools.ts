@@ -398,7 +398,7 @@ export function registerTools(register: ToolFn): void {
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "invoices:write");
       void args;
-      return errorText("Mark paid is disabled. Record immutable payment evidence with add_invoice_payment.");
+      return errorText("Mark paid is disabled. An owner or admin must record immutable payment evidence in the invoice payment flow.");
     });
 
   // ===== LEADS =====

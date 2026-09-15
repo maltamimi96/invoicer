@@ -6,7 +6,7 @@ import { ArrowLeft, Send, Copy, MessageSquare, Mail, RotateCcw, DollarSign, Chec
 import { LinearGradient } from "expo-linear-gradient";
 import { supabase } from "@/lib/supabase";
 import { useActiveBusiness } from "@/lib/active-business";
-import { newOperationId, recordOfflinePayment, settleInvoiceToPaid } from "@/lib/payments-ledger";
+import { newOperationId, recordOfflinePayment } from "@/lib/payments-ledger";
 import { colors, gradients, radius, space } from "@/lib/theme";
 import { useResponsive } from "@/lib/responsive";
 import { StatusPill } from "@/components/StatusPill";
@@ -61,7 +61,6 @@ export default function InvoiceDetail() {
   const { active } = useActiveBusiness();
   const [invoice, setInvoice] = useState<InvoiceFull | null>(null);
   const [busy, setBusy] = useState(false);
-  const settleOperationId = useRef(newOperationId());
   const paymentOperationId = useRef(newOperationId());
   const [confettiKey, setConfettiKey] = useState(0);
   const [paymentOpen, setPaymentOpen] = useState(false);
@@ -81,36 +80,20 @@ export default function InvoiceDetail() {
 
   useEffect(() => { load(); }, [id, active?.id]);
 
-  /** Status chip row. "paid" settles through the payments ledger (mirrors
-   *  the web/MCP fix — write a balancing `payments` row for whatever's
-   *  outstanding, then derive `amount_paid`/status from the ledger) so the
-   *  balance-due figure and a deposit child's contribution to its parent
-   *  are never left stale. Every other transition is a plain column write,
-   *  but its error is now checked and surfaced rather than assumed. */
+  /** Financial states are projector-owned. Operators may only change
+   * non-financial invoice workflow states here. */
   const setStatus = async (status: InvoiceFull["status"]) => {
     if (!invoice || !active) return;
-    if (status === "partial") {
-      Alert.alert("Payment evidence required", "Record the payment amount instead of setting Partial directly.");
+    if (status === "partial" || status === "paid") {
+      Alert.alert("Payment evidence required", "Record the exact payment amount and method instead of setting a financial status directly.");
       return;
     }
-    const wasPaid = invoice.status === "paid";
     setBusy(true);
     try {
-      if (status === "paid") {
-        const { data: { user } } = await supabase.auth.getUser();
-        const result = await settleInvoiceToPaid(supabase, {
-          businessId: active.id, invoiceId: invoice.id, userId: user?.id,
-          operationId: settleOperationId.current,
-        });
-        settleOperationId.current = newOperationId();
-        Alert.alert("Payment recorded", "The invoice and customer lifecycle update is pending projection.");
-        if (!wasPaid && result.projection === "pending") await load();
-      } else {
-        const { error } = await supabase
-          .from("invoices").update({ status }).eq("id", invoice.id).eq("business_id", active.id);
-        if (error) throw error;
-        setInvoice({ ...invoice, status });
-      }
+      const { error } = await supabase
+        .from("invoices").update({ status }).eq("id", invoice.id).eq("business_id", active.id);
+      if (error) throw error;
+      setInvoice({ ...invoice, status });
     } catch (e) {
       Alert.alert("Couldn't update status", e instanceof Error ? e.message : "Unknown error");
     } finally {
@@ -357,7 +340,7 @@ export default function InvoiceDetail() {
             <BigBtn icon={<Send size={16} color="#fff" />} label="Share link" bg={colors.primary} onPress={shareLink} disabled={busy} />
           )}
           {balance > 0 && invoice.status !== "paid" && invoice.status !== "cancelled" && (
-            <BigBtn icon={<DollarSign size={16} color="#fff" />} label="Mark paid" bg="#16a34a" onPress={() => setPaymentOpen(true)} disabled={busy} />
+            <BigBtn icon={<DollarSign size={16} color="#fff" />} label="Record payment" bg="#16a34a" onPress={() => setPaymentOpen(true)} disabled={busy} />
           )}
           {invoice.customers?.phone && (
             <BigBtn icon={<MessageSquare size={16} color="#fff" />} label="SMS" bg="#0f766e" onPress={() => Linking.openURL(`sms:${invoice.customers!.phone!.replace(/\s/g, "")}`)} />
@@ -378,7 +361,7 @@ export default function InvoiceDetail() {
         <View style={{ padding: space.md, borderRadius: radius.lg, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.hairline, gap: space.sm }}>
           <Text style={{ fontSize: 11, color: colors.muted, textTransform: "uppercase", letterSpacing: 0.6, fontWeight: "700" }}>Status</Text>
           <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
-            {(["draft", "sent", "paid", "cancelled"] as const).map((s) => {
+            {(["draft", "sent", "cancelled"] as const).map((s) => {
               const sc = STATUS_COLOUR[s];
               const selected = s === invoice.status;
               return (

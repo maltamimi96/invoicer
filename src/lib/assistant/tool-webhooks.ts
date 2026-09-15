@@ -27,8 +27,6 @@ const TOOL_EVENTS: Record<string, WebhookEvent> = {
   set_lead_status: "lead.updated",
   create_invoice: "invoice.created",
   send_invoice_email: "invoice.sent",
-  mark_invoice_paid: "invoice.paid",
-  add_invoice_payment: "payment.received",
   create_quote: "quote.created",
   send_quote_email: "quote.sent",
   create_work_order: "work_order.created",

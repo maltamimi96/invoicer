@@ -95,6 +95,7 @@ export async function sendEmail({
   tags,
   from,
   replyTo,
+  idempotencyKey,
 }: {
   to: string | string[];
   subject: string;
@@ -110,6 +111,8 @@ export async function sendEmail({
   /** Set the Reply-To header — usually the business's own email so customer
    *  replies go directly to them, not to our shared inbox. */
   replyTo?: string | string[];
+  /** Stable provider key for retry-safe transactional sends. */
+  idempotencyKey?: string;
 }) {
   const fromHeader = from ?? FALLBACK_FROM;
 
@@ -130,7 +133,7 @@ export async function sendEmail({
       attachments,
       replyTo: replyTo,
       headers: Object.keys(headers).length ? headers : undefined,
-    });
+    }, idempotencyKey ? { idempotencyKey } : undefined);
     if (error) throw new Error(error.message);
     resendId = data?.id ?? null;
   } catch (e) {

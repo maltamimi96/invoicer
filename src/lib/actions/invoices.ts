@@ -397,12 +397,6 @@ export async function addPayment(invoiceId: string, payment: {
   revalidatePath(`/invoices/${invoiceId}`);
   revalidatePath("/invoices");
   revalidatePath("/dashboard");
-  dispatchWebhook(businessId, "payment.received", {
-    invoice_id: invoiceId,
-    payment_id: recorded.paymentId,
-    amount: payment.amount,
-    projection,
-  });
   return { projection };
 }
 

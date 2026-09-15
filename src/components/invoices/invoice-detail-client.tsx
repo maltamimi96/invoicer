@@ -589,18 +589,20 @@ export function InvoiceDetailClient({
       <Dialog open={!!correctionPayment} onOpenChange={(open) => { if (!open && !correcting) setCorrectionPayment(null); }}>
         <DialogContent>
           <DialogHeader><DialogTitle>Correct offline payment</DialogTitle></DialogHeader>
-          <p className="text-sm text-muted-foreground">
+          <p id="payment-correction-description" className="text-sm text-muted-foreground">
             This appends an immutable correction. The original payment remains in the audit history.
           </p>
           <div className="space-y-4 pt-2">
             <div className="space-y-1.5">
-              <Label>Correction amount</Label>
-              <Input type="number" min="0.01" step="0.01" max={correctionLimit}
+              <Label htmlFor="payment-correction-amount">Correction amount</Label>
+              <Input id="payment-correction-amount" aria-describedby="payment-correction-description"
+                type="number" min="0.01" step="0.01" max={correctionLimit}
                 value={correctionAmount} onChange={(event) => setCorrectionAmount(event.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <Label>Reason</Label>
-              <Input placeholder="Why is this payment being corrected?" value={correctionReason}
+              <Label htmlFor="payment-correction-reason">Reason</Label>
+              <Input id="payment-correction-reason" aria-describedby="payment-correction-description"
+                placeholder="Why is this payment being corrected?" value={correctionReason}
                 onChange={(event) => setCorrectionReason(event.target.value)} />
             </div>
             <div className="flex justify-end gap-2">
@@ -633,7 +635,7 @@ export function InvoiceDetailClient({
                 } catch (error) {
                   toast.error(error instanceof Error ? error.message : "Correction failed");
                 } finally { setCorrecting(false); }
-              }}>{correcting ? <Loader2 className="w-4 h-4 animate-spin" /> : "Append correction"}</Button>
+              }}>{correcting ? <><Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> Appending correction</> : "Append correction"}</Button>
             </div>
           </div>
         </DialogContent>

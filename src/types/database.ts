@@ -1561,6 +1561,7 @@ export type WebhookEvent =
   | 'customer.created'
   | 'customer.updated'
   | 'invoice.created'
+  | 'invoice.updated'
   | 'invoice.sent'
   | 'invoice.paid'
   | 'invoice.overdue'
@@ -1584,6 +1585,7 @@ export const ALL_WEBHOOK_EVENTS: { value: WebhookEvent; label: string; group: st
   { value: 'customer.created',      label: 'Customer created',      group: 'Customers' },
   { value: 'customer.updated',      label: 'Customer updated',      group: 'Customers' },
   { value: 'invoice.created',       label: 'Invoice created',       group: 'Invoices' },
+  { value: 'invoice.updated',       label: 'Invoice updated',       group: 'Invoices' },
   { value: 'invoice.sent',          label: 'Invoice sent',          group: 'Invoices' },
   { value: 'invoice.paid',          label: 'Invoice paid',          group: 'Invoices' },
   { value: 'invoice.overdue',       label: 'Invoice overdue',       group: 'Invoices' },

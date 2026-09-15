@@ -62,6 +62,10 @@
     {
       "path": "/api/cron/prospect-hunts",
       "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/cron/payment-lifecycle",
+      "schedule": "*/5 * * * *"
     }
   ]
 }
