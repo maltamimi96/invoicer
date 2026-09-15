@@ -1,7 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(24);
+SELECT plan(33);
 
 INSERT INTO auth.users(id,aud,role,email,created_at,updated_at) VALUES
 ('91000000-0000-0000-0000-000000000001','authenticated','authenticated','rollout@test.local',NOW(),NOW());
@@ -131,6 +131,62 @@ SELECT ok(:'resumed_version'='3' AND :'resumed_auto_paused'='f',
   'explicit version-fenced recovery clears auto-pause');
 SELECT ok(:'resumed_writer_cutover_enabled'='f' AND :'resumed_read_cutover_enabled'='f',
   'recovery never silently re-enables writer or read cutover');
+
+DO $$ BEGIN
+  BEGIN
+    PERFORM * FROM public.set_customer_lifecycle_rollout(3,5,TRUE,TRUE,
+      ARRAY['92000000-0000-0000-0000-000000000001'::UUID,
+            '92000000-0000-0000-0000-000000000002'::UUID],'skip forbidden');
+    RAISE EXCEPTION 'rollout skip succeeded';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+END $$;
+SELECT pass('rollout cannot skip the signed 1 to 2 checkpoint');
+SELECT * FROM public.set_customer_lifecycle_rollout(3,2,TRUE,TRUE,
+  ARRAY['92000000-0000-0000-0000-000000000001'::UUID,
+        '92000000-0000-0000-0000-000000000002'::UUID],
+  'approved two-business checkpoint') \gset checkpoint_
+SELECT ok(:'checkpoint_version'='4' AND :'checkpoint_cohort_target'='2',
+  'rollout advances through the exact next checkpoint');
+DO $$ BEGIN
+  BEGIN
+    PERFORM * FROM public.set_customer_lifecycle_rollout(4,2,TRUE,TRUE,
+      ARRAY['92000000-0000-0000-0000-000000000002'::UUID,
+            '92000000-0000-0000-0000-000000000001'::UUID],'reordered manifest');
+    RAISE EXCEPTION 'frozen manifest changed';
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+END $$;
+SELECT pass('rollout manifest identities and order remain frozen');
+SELECT * FROM public.emergency_pause_customer_lifecycle_rollout(4,'operator rollback exercise',1) \gset emergency_
+SELECT ok(:'emergency_auto_paused'='t' AND :'emergency_cohort_target'='1',
+  'explicit emergency command may roll back to an earlier checkpoint');
+SELECT ok(:'emergency_recovery_cutoff_at' IS NOT NULL,
+  'emergency pause freezes the already-accepted recovery population');
+DO $$ BEGIN
+  BEGIN
+    PERFORM * FROM public.set_customer_lifecycle_rollout(5,2,TRUE,TRUE,
+      ARRAY['92000000-0000-0000-0000-000000000001'::UUID,
+            '92000000-0000-0000-0000-000000000002'::UUID],'implicit resume');
+    RAISE EXCEPTION 'paused rollout changed';
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+END $$;
+SELECT pass('ordinary rollout command cannot bypass explicit paused recovery');
+SELECT * FROM public.resume_customer_lifecycle_rollout(5,'operator resumes recovery') \gset final_resume_
+SELECT ok(:'final_resume_version'='6' AND :'final_resume_auto_paused'='f',
+  'version-fenced resume is the only normal path out of pause');
+
+RESET ROLE;
+SELECT set_config('app.lifecycle_account_writer','on',TRUE);
+INSERT INTO public.customers(id,business_id,user_id,name,lifecycle_stage)
+VALUES('96000000-0000-0000-0000-000000000001','92000000-0000-0000-0000-000000000001',
+  '91000000-0000-0000-0000-000000000001','Unpaid account shell','lead');
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims','{"role":"authenticated","sub":"91000000-0000-0000-0000-000000000001"}',true);
+SELECT is((SELECT count(*)::INTEGER FROM public.list_lifecycle_accounts(
+  '92000000-0000-0000-0000-000000000001','customer',FALSE)),0,
+  'legacy-compatible customer reads never expose unpaid shells while read cutover is disabled');
+SELECT is((SELECT count(*)::INTEGER FROM public.list_lifecycle_accounts(
+  '92000000-0000-0000-0000-000000000001','operational',FALSE)),1,
+  'operational account reads retain unpaid lead shells with explicit account semantics');
 
 SELECT * FROM finish();
 ROLLBACK;
