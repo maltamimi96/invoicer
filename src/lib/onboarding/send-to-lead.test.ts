@@ -98,7 +98,7 @@ const FORM = "form-1";
 function baseState(): State {
   return {
     onboarding_forms: {
-      [FORM]: { id: FORM, business_id: BIZ, name: "Intake", status: "published", schema: [{ id: "f1", type: "text" }] },
+      [FORM]: { id: FORM, business_id: BIZ, name: "Intake", status: "published", purpose: "qualification", schema: [{ id: "f1", type: "text" }] },
     },
     businesses: { [BIZ]: { id: BIZ, name: "Kirei Roofing", email: "hello@kireiroofing.example" } },
     onboarding_requests: {},

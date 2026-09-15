@@ -81,7 +81,7 @@ describe("sendPublicFormTo", () => {
   it("refuses to send a draft form", async () => {
     // The link would 404. Better the business hears it than their lead.
     const sb = makeSb({
-      public_forms: { id: "f1", name: "Intake", slug: "intake", status: "draft" },
+      public_forms: { id: "f1", name: "Intake", slug: "intake", status: "draft", purpose: "qualification", schema: [] },
       leads: { id: "L1", name: "Sam", email: "sam@example.com" },
       businesses: { name: "Biz", email: "hi@biz.com", slug: "biz" },
     });
@@ -93,7 +93,7 @@ describe("sendPublicFormTo", () => {
   it("reuses an unsubmitted invite instead of minting a second link", async () => {
     // Resending must not scatter live tokens for one questionnaire.
     const sb = makeSb({
-      public_forms: { id: "f1", name: "Intake", slug: "intake", status: "published" },
+      public_forms: { id: "f1", name: "Intake", slug: "intake", status: "published", purpose: "qualification", schema: [] },
       leads: { id: "L1", name: "Sam", email: "sam@example.com" },
       businesses: { name: "Biz", email: "hi@biz.com", slug: "biz" },
       public_form_invites: { id: "existing", token: "inv_old" },
@@ -111,7 +111,7 @@ describe("sendPublicFormTo", () => {
     // A lead captured by phone has no email. That is not a failure — the link
     // still works, it just has to be copied by hand.
     const sb = makeSb({
-      public_forms: { id: "f1", name: "Intake", slug: "intake", status: "published" },
+      public_forms: { id: "f1", name: "Intake", slug: "intake", status: "published", purpose: "qualification", schema: [] },
       leads: { id: "L1", name: "Sam", email: null },
       businesses: { name: "Biz", email: "hi@biz.com", slug: "biz" },
       public_form_invites: null,
@@ -128,7 +128,7 @@ describe("sendPublicFormTo", () => {
     // The DB has a CHECK enforcing this; sending the wrong shape would throw
     // at insert time in production.
     const sb = makeSb({
-      public_forms: { id: "f1", name: "Intake", slug: "intake", status: "published" },
+      public_forms: { id: "f1", name: "Intake", slug: "intake", status: "published", purpose: "qualification", schema: [] },
       leads: { id: "L1", name: "Sam", email: null },
       businesses: { name: "Biz", email: "hi@biz.com", slug: "biz" },
       public_form_invites: null,

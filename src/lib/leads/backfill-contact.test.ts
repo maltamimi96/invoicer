@@ -63,8 +63,32 @@ function makeSb(state: { leads: Record<string, Row>; customers: Record<string, R
     };
     return api;
   };
-  // ensureContactForLead takes a Supabase-like client, i.e. something with .from()
-  return { from, state };
+  const rpc = (name: string, args: Row) => ({
+    single: async () => {
+      if (name !== "ensure_account_for_lead") {
+        return { data: null, error: { message: `unexpected RPC ${name}` } };
+      }
+      const lead = state.leads[String(args.p_lead_id)];
+      if (!lead || lead.business_id !== args.p_business_id) {
+        return { data: null, error: { message: "Lead not found" } };
+      }
+      const id = `c-${nextId++}`;
+      state.customers[id] = {
+        id,
+        business_id: args.p_business_id,
+        user_id: lead.user_id,
+        name: lead.name,
+        email: lead.email ?? null,
+        phone: lead.phone ?? null,
+        address: lead.address ?? null,
+        city: lead.suburb ?? null,
+        lifecycle_stage: "lead",
+      };
+      lead.customer_id = id;
+      return { data: { customer_id: id, created: true }, error: null };
+    },
+  });
+  return { from, rpc, state };
 }
 
 const BIZ = "biz-1";

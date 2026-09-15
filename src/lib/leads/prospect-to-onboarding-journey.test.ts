@@ -150,7 +150,35 @@ function makeSb(state: State) {
     };
     return api;
   };
-  return { from };
+  const rpc = (name: string, args: Row) => ({
+    single: async () => {
+      if (name !== "ensure_account_for_lead") {
+        return { data: null, error: { message: `unexpected RPC ${name}` } };
+      }
+      const lead = state.leads[String(args.p_lead_id)];
+      if (!lead || lead.business_id !== args.p_business_id) {
+        return { data: null, error: { message: "Lead not found" } };
+      }
+      if (lead.customer_id) {
+        return { data: { customer_id: lead.customer_id, created: false }, error: null };
+      }
+      const id = `id-${nextId++}`;
+      state.customers[id] = {
+        id,
+        business_id: args.p_business_id,
+        user_id: lead.user_id,
+        name: lead.name,
+        email: lead.email ?? null,
+        phone: lead.phone ?? null,
+        address: lead.address ?? null,
+        city: lead.suburb ?? null,
+        lifecycle_stage: "lead",
+      };
+      lead.customer_id = id;
+      return { data: { customer_id: id, created: true }, error: null };
+    },
+  });
+  return { from, rpc };
 }
 
 const BIZ = "biz-1";
@@ -159,7 +187,7 @@ const FORM = "form-1";
 function baseState(): State {
   return {
     onboarding_forms: {
-      [FORM]: { id: FORM, business_id: BIZ, name: "Intake", status: "published", schema: [{ id: "f1", type: "text" }] },
+      [FORM]: { id: FORM, business_id: BIZ, name: "Intake", status: "published", purpose: "qualification", schema: [{ id: "f1", type: "text" }] },
     },
     businesses: { [BIZ]: { id: BIZ, name: "Kirei Roofing", email: "hello@kireiroofing.example", user_id: "owner-1" } },
     onboarding_requests: {},

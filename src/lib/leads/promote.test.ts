@@ -70,7 +70,45 @@ function makeSb(state: {
     return api;
   };
 
-  return { sb: { from: (t: string) => builder(t) }, calls };
+  const rpc = (name: string, args: Record<string, unknown>) => ({
+    single: async () => {
+      if (name !== "ensure_account_for_lead") {
+        return { data: null, error: { message: `unexpected RPC ${name}` } };
+      }
+      const lead = state.leads[String(args.p_lead_id)];
+      if (!lead || lead.business_id !== args.p_business_id) {
+        return { data: null, error: { message: "Lead not found" } };
+      }
+      if (lead.customer_id) {
+        return { data: { customer_id: lead.customer_id, created: false }, error: null };
+      }
+
+      const email = String(lead.email ?? "").trim().toLowerCase();
+      const matched = email
+        ? Object.values(state.customers).find((row) =>
+          row.business_id === args.p_business_id
+          && String(row.email ?? "").trim().toLowerCase() === email)
+        : null;
+      const customerId = matched ? String(matched.id) : `new-${nextId++}`;
+      if (!matched) {
+        state.customers[customerId] = {
+          id: customerId,
+          business_id: args.p_business_id,
+          user_id: lead.user_id,
+          name: lead.name,
+          email: lead.email ?? null,
+          phone: lead.phone ?? null,
+          address: lead.address ?? null,
+          city: lead.suburb ?? null,
+          lifecycle_stage: "lead",
+        };
+      }
+      lead.customer_id = customerId;
+      return { data: { customer_id: customerId, created: !matched }, error: null };
+    },
+  });
+
+  return { sb: { from: (t: string) => builder(t), rpc }, calls };
 }
 
 const BIZ = "biz-1";
@@ -179,10 +217,8 @@ describe("markContactAsClient", () => {
   });
 });
 
-describe("the pipeline follows the money", () => {
-  it("marks the linked lead won when the contact becomes a client", async () => {
-    // The drift this fixes: 11 leads were marked won, 10 of them with no
-    // contact at all, because three different places wrote "became a customer".
+describe("account preparation does not forge payment lifecycle", () => {
+  it("legacy account projection does not guess which linked lead became won", async () => {
     const state = {
       leads: { L1: { id: "L1", business_id: BIZ, customer_id: "C1", status: "quoted" } },
       customers: { C1: { id: "C1", business_id: BIZ, lifecycle_stage: "lead" } },
@@ -190,7 +226,7 @@ describe("the pipeline follows the money", () => {
     const { sb } = makeSb(state);
     await markContactAsClient(sb, BIZ, "C1");
     expect(state.customers.C1.lifecycle_stage).toBe("client");
-    expect(state.leads.L1.status).toBe("won");
+    expect(state.leads.L1.status).toBe("quoted");
   });
 
   it("does not reopen a lead someone marked lost", async () => {
@@ -203,14 +239,14 @@ describe("the pipeline follows the money", () => {
     expect(state.leads.L1.status).toBe("lost");
   });
 
-  it("moves a new lead to quoted when it is first billed", async () => {
+  it("does not move a new lead merely because an account shell is prepared", async () => {
     const state = {
       leads: { L1: { id: "L1", business_id: BIZ, name: "Acme", email: "a@b.c", customer_id: null, status: "new" } },
       customers: {} as Record<string, Record<string, unknown>>,
     };
     const { sb } = makeSb(state);
     await ensureContactForLead(sb, BIZ, "L1");
-    expect(state.leads.L1.status).toBe("quoted");
+    expect(state.leads.L1.status).toBe("new");
     expect(state.leads.L1.customer_id).toBeTruthy();
   });
 
