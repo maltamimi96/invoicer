@@ -57,39 +57,26 @@ export function registerPluginFormTools(tool: ToolFn): void {
     "Enable or disable a plugin (module) for this business. Core plugins can't be disabled; plugins that other enabled plugins depend on are blocked. Disabling hides the module — data is preserved and re-enabling restores it.",
     { plugin_id: z.string().min(1), enabled: z.boolean() },
     async (args, extra) => {
-      const ctx = ctxFrom(extra); assertScope(ctx, "settings:write");
-      const { PLUGINS_BY_ID, resolveEnabledPlugins, dependentsOf } = await import("@/lib/plugins/registry");
-      const plugin = PLUGINS_BY_ID[args.plugin_id];
-      if (!plugin) return errorText(`Unknown plugin "${args.plugin_id}"`);
-      if (plugin.core) return errorText(`"${plugin.name}" is a core module and can't be disabled`);
-
-      if (!args.enabled) {
-        // Block disabling something an enabled plugin depends on.
-        const [{ data: rows }, { data: qa }, { data: ob }, { data: fb }] = await Promise.all([
-          t(ctx, "business_agent_installs").select("agent_id, enabled").eq("business_id", ctx.businessId),
-          t(ctx, "quoting_agent_settings").select("enabled").eq("business_id", ctx.businessId).maybeSingle(),
-          t(ctx, "onboarding_settings").select("enabled").eq("business_id", ctx.businessId).maybeSingle(),
-          t(ctx, "form_builder_settings").select("enabled").eq("business_id", ctx.businessId).maybeSingle(),
-        ]);
-        const enabled = resolveEnabledPlugins(rows ?? [], {
-          quoting_agent_settings: qa ? !!qa.enabled : null,
-          onboarding_settings: ob ? !!ob.enabled : null,
-          form_builder_settings: fb ? !!fb.enabled : null,
-        });
-        const deps = dependentsOf(plugin.id, enabled);
-        if (deps.length > 0) {
-          return errorText(`Disable ${deps.map((d) => `"${d.name}"`).join(", ")} first — ${deps.length > 1 ? "they depend" : "it depends"} on "${plugin.name}".`);
-        }
-      }
-
-      const { error } = await t(ctx, "business_agent_installs").upsert(
-        { business_id: ctx.businessId, agent_id: plugin.id, enabled: args.enabled, updated_at: new Date().toISOString() },
-        { onConflict: "business_id,agent_id" },
-      );
-      if (error) throw error;
-      const { syncPluginSideEffects } = await import("@/lib/plugins/sync");
-      await syncPluginSideEffects(ctx.sb, ctx.businessId, plugin.id, args.enabled);
-      return text({ plugin: plugin.id, enabled: args.enabled });
+      const ctx = ctxFrom(extra);
+      const { pluginChangeBlockMessage } = await import("@/lib/plugins/change-plan");
+      const { executePluginToggle, readPluginToggleState } = await import("@/lib/plugins/toggle-adapter");
+      const plan = await executePluginToggle({
+        pluginId: args.plugin_id,
+        enabled: args.enabled,
+        authorize: () => assertScope(ctx, "settings:write"),
+        readState: () => readPluginToggleState(ctx.sb, ctx.businessId),
+        apply: async (pluginId, enabled) => {
+          const { error } = await t(ctx, "business_agent_installs").upsert(
+            { business_id: ctx.businessId, agent_id: pluginId, enabled, updated_at: new Date().toISOString() },
+            { onConflict: "business_id,agent_id" },
+          );
+          if (error) throw error;
+          const { syncPluginSideEffects } = await import("@/lib/plugins/sync");
+          await syncPluginSideEffects(ctx.sb, ctx.businessId, pluginId, enabled);
+        },
+      });
+      if (plan.kind === "blocked") return errorText(pluginChangeBlockMessage(plan));
+      return text({ plugin: plan.plugin.id, enabled: plan.enabled, ...(plan.kind === "noop" ? { unchanged: true } : {}) });
     });
 
   tool("list_industry_presets", "List industry presets — plugin bundles + vocabulary a business can apply (trades, agency, …).",

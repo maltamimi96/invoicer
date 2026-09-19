@@ -6,9 +6,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getActiveBizId } from "@/lib/active-business";
 import { getUser } from "@/lib/auth";
 import { canManageSettings, type Role } from "@/lib/permissions";
-import { PLUGINS_BY_ID, resolveEnabledPlugins, dependentsOf } from "@/lib/plugins/registry";
+import { PLUGINS_BY_ID, resolveEnabledPlugins } from "@/lib/plugins/registry";
 import { PRESETS_BY_ID, presetInstallRows } from "@/lib/plugins/presets";
 import { syncPluginSideEffects } from "@/lib/plugins/sync";
+import { pluginChangeBlockMessage } from "@/lib/plugins/change-plan";
+import { executePluginToggle, readPluginToggleState } from "@/lib/plugins/toggle-adapter";
 import { pluginFlagsTag, bizListTag } from "@/lib/layout-data";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -51,29 +53,25 @@ export async function setPluginEnabled(pluginId: string, enabled: boolean): Prom
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
-  await assertCanManage(businessId);
 
-  const plugin = PLUGINS_BY_ID[pluginId];
-  if (!plugin) throw new Error(`Unknown plugin "${pluginId}"`);
-  if (plugin.core) throw new Error(`${plugin.name} is a core module and can't be disabled`);
-
-  if (!enabled) {
-    const current = await getEnabledPlugins();
-    const deps = dependentsOf(pluginId, current);
-    if (deps.length > 0) {
-      throw new Error(`Disable ${deps.map((d) => d.name).join(", ")} first — it depends on ${plugin.name}.`);
-    }
-  }
-
-  const admin = createAdminClient();
-  const { error } = await tbl(admin, "business_agent_installs").upsert(
-    { business_id: businessId, agent_id: pluginId, enabled, updated_at: new Date().toISOString() },
-    { onConflict: "business_id,agent_id" },
-  );
-  if (error) throw error;
-  await syncPluginSideEffects(admin, businessId, pluginId, enabled);
-  revalidatePath("/agents");
-  revalidatePath("/", "layout");
+  const plan = await executePluginToggle({
+    pluginId,
+    enabled,
+    authorize: () => assertCanManage(businessId),
+    readState: () => readPluginToggleState(supabase, businessId),
+    apply: async (plannedPluginId, plannedEnabled) => {
+      const admin = createAdminClient();
+      const { error } = await tbl(admin, "business_agent_installs").upsert(
+        { business_id: businessId, agent_id: plannedPluginId, enabled: plannedEnabled, updated_at: new Date().toISOString() },
+        { onConflict: "business_id,agent_id" },
+      );
+      if (error) throw error;
+      await syncPluginSideEffects(admin, businessId, plannedPluginId, plannedEnabled);
+      revalidatePath("/agents");
+      revalidatePath("/", "layout");
+    },
+  });
+  if (plan.kind === "blocked") throw new Error(pluginChangeBlockMessage(plan));
 }
 
 /** Apply a preset to the ACTIVE business — the Plugins-page entry point (the
