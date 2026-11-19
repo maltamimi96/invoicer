@@ -5,19 +5,12 @@ import { Clock, MapPin, UserCircle2 } from "@/components/ui/icons";
 import { toast } from "sonner";
 import { rescheduleJob } from "@/lib/actions/schedule";
 import type { ScheduledJob, MemberProfile } from "@/types/database";
+import { calendarWeekDays as weekDays } from "@/lib/schedule/calendar-date";
 
 import { toneOf, TONE_SOLID } from "@/components/ui/kirei/pill";
 const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 
-function addDays(dateStr: string, n: number): string {
-  const d = new Date(dateStr + "T00:00:00");
-  d.setDate(d.getDate() + n);
-  return d.toISOString().split("T")[0];
-}
-function weekDays(start: string) {
-  return Array.from({ length: 7 }, (_, i) => addDays(start, i));
-}
 function formatTime(t: string | null): string {
   if (!t) return "";
   const [h, m] = t.split(":").map(Number);

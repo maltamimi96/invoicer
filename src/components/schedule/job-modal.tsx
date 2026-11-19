@@ -15,6 +15,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { createScheduledJob, updateScheduledJob, deleteScheduledJob } from "@/lib/actions/schedule";
 import type { ScheduledJob, MemberProfile, Customer, WorkOrderStatus } from "@/types/database";
+import { localCalendarToday } from "@/lib/schedule/calendar-date";
 
 const AVATAR_COLORS = [
   "bg-blue-500","bg-violet-500","bg-pink-500","bg-orange-500",
@@ -51,7 +52,7 @@ interface Props {
 export function JobModal({ mode, job, defaultDate, profiles, customers, onClose, onSaved }: Props) {
   const NO_CUSTOMER = "__none__";
   const [title,           setTitle]           = useState(job?.title ?? "");
-  const [date,            setDate]            = useState(job?.scheduled_date ?? defaultDate ?? new Date().toISOString().split("T")[0]);
+  const [date,            setDate]            = useState(() => job?.scheduled_date ?? defaultDate ?? localCalendarToday());
   const [startTime,       setStartTime]       = useState(job?.start_time?.slice(0, 5) ?? "");
   const [endTime,         setEndTime]         = useState(job?.end_time?.slice(0, 5) ?? "");
   const [customerId,      setCustomerId]      = useState<string>(job?.customer_id ?? NO_CUSTOMER);

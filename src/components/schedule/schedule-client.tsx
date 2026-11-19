@@ -10,6 +10,7 @@ import { getScheduledJobs } from "@/lib/actions/schedule";
 import { JobModal } from "./job-modal";
 import { DispatchBoard } from "./dispatch-board";
 import type { ScheduledJob, MemberProfile, Customer } from "@/types/database";
+import { addCalendarDays as addDays, calendarWeekDays as weekDays, calendarWeekBounds, formatCalendarWeekRange as formatWeekRange } from "@/lib/schedule/calendar-date";
 
 import { toneOf, type Tone } from "@/components/ui/kirei/pill";
 const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -44,16 +45,6 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
-function addDays(dateStr: string, n: number): string {
-  const d = new Date(dateStr + "T00:00:00");
-  d.setDate(d.getDate() + n);
-  return d.toISOString().split("T")[0];
-}
-
-function weekDays(start: string): string[] {
-  return Array.from({ length: 7 }, (_, i) => addDays(start, i));
-}
-
 function formatTime(t: string | null): string {
   if (!t) return "";
   const [h, m] = t.split(":").map(Number);
@@ -73,16 +64,6 @@ function formatDateHeader(dateStr: string): { day: string; num: number; today: b
       d.getMonth() === today.getMonth() &&
       d.getFullYear() === today.getFullYear(),
   };
-}
-
-function formatWeekRange(start: string, end: string): string {
-  const s = new Date(start + "T00:00:00");
-  const e = new Date(end + "T00:00:00");
-  const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-  if (s.getMonth() === e.getMonth()) {
-    return `${months[s.getMonth()]} ${s.getDate()} – ${e.getDate()}, ${s.getFullYear()}`;
-  }
-  return `${months[s.getMonth()]} ${s.getDate()} – ${months[e.getMonth()]} ${e.getDate()}, ${s.getFullYear()}`;
 }
 
 function initials(name: string): string {
@@ -141,12 +122,7 @@ export function ScheduleClient({ initialJobs, initialStart, initialEnd, profiles
   const goWeek = (delta: number) => loadWeek(addDays(weekStart, delta * 7));
 
   const goToday = () => {
-    const now = new Date();
-    const day = now.getDay();
-    const diff = day === 0 ? -6 : 1 - day;
-    const monday = new Date(now);
-    monday.setDate(now.getDate() + diff);
-    loadWeek(monday.toISOString().split("T")[0]);
+    loadWeek(calendarWeekBounds().start);
   };
 
   const jobsForDay = (dateStr: string) => {
