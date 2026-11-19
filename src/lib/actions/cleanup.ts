@@ -21,6 +21,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getActiveBizId } from "@/lib/active-business";
 
 import { getUser } from "@/lib/auth";
+import { assertBusinessAction } from "@/lib/authz/business-action-server";
+import { validateCleanupAuditLog, validateCleanupChanges } from "@/lib/cleanup/policy";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const tbl = (sb: any, name: string) => sb.from(name);
 
@@ -311,9 +313,14 @@ export async function applyCleanup(
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "identity_conflict");
 
   const selected = proposals.filter((p) => selected_ids.includes(p.change_id));
   if (selected.length === 0) throw new Error("No changes selected");
+  if (new Set(selected_ids).size !== selected_ids.length || selected.length !== selected_ids.length) {
+    throw new Error("Unknown cleanup selection");
+  }
+  validateCleanupChanges(entity, selected);
 
   // Run order: updates first → deletes → merges last. Otherwise a "tidy"
   // update can target a row a merge already absorbed and nuke the run.
@@ -337,26 +344,27 @@ export async function applyCleanup(
       // tidying fields on a customer we're absorbing into another.
       if (willBeDeleted.has(id)) continue;
       // Capture before for undo
-      const { data: before } = await tbl(supabase, table).select("*").eq("id", id).maybeSingle();
+      const { data: before } = await tbl(supabase, table).select("*").eq("id", id).eq("business_id", businessId).maybeSingle();
       if (!before) continue; // Row vanished between propose and apply — skip silently
       const { data: after, error } = await tbl(supabase, table)
-        .update(patch).eq("id", id).select().maybeSingle();
+        .update(patch).eq("id", id).eq("business_id", businessId).select().maybeSingle();
       if (error) throw new Error(`Update failed on ${table} ${id}: ${error.message}`);
       if (!after) continue;
       log.push({ change_id: change.change_id, op: "update", table, before, after });
     } else if (change.op === "delete") {
       const { table, id } = change.payload as DeletePayload;
-      const { data: before } = await tbl(supabase, table).select("*").eq("id", id).maybeSingle();
-      const { error } = await tbl(supabase, table).delete().eq("id", id);
+      const { data: before } = await tbl(supabase, table).select("*").eq("id", id).eq("business_id", businessId).maybeSingle();
+      const { error } = await tbl(supabase, table).delete().eq("id", id).eq("business_id", businessId);
       if (error) throw new Error(`Delete failed on ${table} ${id}: ${error.message}`);
       log.push({ change_id: change.change_id, op: "delete", table, before, after: null });
     } else if (change.op === "merge") {
       const { table, survivor_id, duplicate_ids, fk_columns } = change.payload as MergePayload;
 
       // Capture full duplicates so undo can re-create them with same ids
-      const { data: dupRows } = await tbl(supabase, table).select("*").in("id", duplicate_ids);
+      const { data: dupRows } = await tbl(supabase, table).select("*").in("id", duplicate_ids).eq("business_id", businessId);
       // Pull the survivor too — we'll fill any null fields from duplicates
-      const { data: survivor } = await tbl(supabase, table).select("*").eq("id", survivor_id).maybeSingle();
+      const { data: survivor } = await tbl(supabase, table).select("*").eq("id", survivor_id).eq("business_id", businessId).maybeSingle();
+      if (!survivor || (dupRows ?? []).length !== duplicate_ids.length) throw new Error("Cleanup targets not found");
 
       // Re-link FK rows that point at any of the duplicates → survivor.
       // Capture each FK update so undo can flip them back.
@@ -364,6 +372,7 @@ export async function applyCleanup(
       for (const fc of fk_columns) {
         const { data: refs } = await tbl(supabase, fc.table)
           .select(`id, ${fc.column}`)
+          .eq("business_id", businessId)
           .in(fc.column, duplicate_ids);
         const refRows = (refs ?? []) as Array<Record<string, string>>;
         for (const r of refRows) {
@@ -379,7 +388,8 @@ export async function applyCleanup(
         for (const r of refRows) {
           const { error: relinkErr } = await tbl(supabase, fc.table)
             .update({ [fc.column]: survivor_id })
-            .eq("id", r.id);
+            .eq("id", r.id)
+            .eq("business_id", businessId);
           if (relinkErr) console.error(`Relink ${fc.table}.${fc.column} for ${r.id} failed:`, relinkErr.message);
         }
       }
@@ -396,11 +406,11 @@ export async function applyCleanup(
       delete merged.id;
       delete merged.created_at;
       delete merged.updated_at;
-      const { error: updateErr } = await tbl(supabase, table).update(merged).eq("id", survivor_id);
+      const { error: updateErr } = await tbl(supabase, table).update(merged).eq("id", survivor_id).eq("business_id", businessId);
       if (updateErr) console.error("Survivor merge update failed:", updateErr.message);
 
       // Delete duplicates last
-      const { error: delErr } = await tbl(supabase, table).delete().in("id", duplicate_ids);
+      const { error: delErr } = await tbl(supabase, table).delete().in("id", duplicate_ids).eq("business_id", businessId);
       if (delErr) throw new Error(`Delete duplicates failed: ${delErr.message}`);
 
       log.push({
@@ -438,6 +448,7 @@ export async function undoCleanup(run_id: string): Promise<{ reverted: number }>
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "identity_conflict");
 
   const { data: run, error: runErr } = await tbl(supabase, "cleanup_runs")
     .select("*")
@@ -448,6 +459,7 @@ export async function undoCleanup(run_id: string): Promise<{ reverted: number }>
   if (run.status === "undone") throw new Error("This cleanup has already been undone");
 
   const log: AppliedChangeEntry[] = (run.change_log ?? []) as AppliedChangeEntry[];
+  validateCleanupAuditLog(run.entity as CleanupEntity, log as unknown as Array<Record<string, unknown>>, businessId);
   let reverted = 0;
 
   // Reverse in reverse order so dependent operations untangle cleanly
@@ -466,7 +478,7 @@ export async function undoCleanup(run_id: string): Promise<{ reverted: number }>
         }
       }
       if (Object.keys(restore).length > 0) {
-        await tbl(supabase, targetTable).update(restore).eq("id", before.id);
+        await tbl(supabase, targetTable).update(restore).eq("id", before.id).eq("business_id", businessId);
       }
       reverted++;
     } else if (entry.op === "delete") {
@@ -485,7 +497,7 @@ export async function undoCleanup(run_id: string): Promise<{ reverted: number }>
       }
       // Flip every captured FK update back to its original duplicate id.
       for (const fk of entry.fk_updates ?? []) {
-        await tbl(supabase, fk.table).update({ [fk.column]: fk.from }).eq("id", fk.row_id);
+        await tbl(supabase, fk.table).update({ [fk.column]: fk.from }).eq("id", fk.row_id).eq("business_id", businessId);
       }
       reverted++;
     }
@@ -494,7 +506,8 @@ export async function undoCleanup(run_id: string): Promise<{ reverted: number }>
   // Mark the run undone
   await tbl(supabase, "cleanup_runs")
     .update({ status: "undone", undone_at: new Date().toISOString() })
-    .eq("id", run_id);
+    .eq("id", run_id)
+    .eq("business_id", businessId);
 
   revalidatePath(`/${run.entity}`);
   return { reverted };

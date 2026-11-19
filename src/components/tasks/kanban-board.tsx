@@ -2,8 +2,10 @@
 
 import { useConfirm } from "@/components/ui/confirm";
 import { DatePicker } from "@/components/ui/date-picker";
+import { FollowUpCompletion } from "@/components/tasks/follow-up-completion";
 
-import { useMemo, useState, useTransition } from "react";
+import { useId, useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
   DndContext,
   DragOverlay,
@@ -36,7 +38,7 @@ import {
   type TaskPriority,
 } from "@/lib/actions/tasks";
 
-type Member = { user_id: string; email: string; name: string | null };
+type Member = { user_id: string; email: string; name: string | null; canFollowUp?: boolean };
 type WorkOrderLite = { id: string; title: string | null };
 type CustomerLite = { id: string; name: string; company: string | null };
 type ContactLite = { id: string; name: string; company: string | null };
@@ -63,17 +65,30 @@ export function KanbanBoard({
   workOrders = [],
   customers = [],
   contacts = [],
+  leads = [],
+  initialLeadId,
+  initialTaskId,
 }: {
   initialTasks: Task[];
   members: Member[];
   workOrders?: WorkOrderLite[];
   customers?: CustomerLite[];
   contacts?: ContactLite[];
+  leads?: { id: string; name: string }[];
+  initialLeadId?: string;
+  initialTaskId?: string;
 }) {
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
+  const router = useRouter();
+  const dndContextId = useId();
   const confirm = useConfirm();
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [editing, setEditing] = useState<Task | null>(null);
+  const [editing, setEditing] = useState<Task | null>(() => initialLeadId ? {
+    id: "", business_id: "", title: "Lead follow-up", description: null, status: "todo", priority: "normal",
+    assignee_user_id: null, due_date: null, position: 0, created_by: "", completed_at: null,
+    tags: [], related_work_order_id: null, related_customer_id: null, related_contact_id: null,
+    related_lead_id: initialLeadId, created_at: "", updated_at: "",
+  } : initialTasks.find(t => t.id === initialTaskId) ?? null);
   const [composerStatus, setComposerStatus] = useState<TaskStatus | null>(null);
   const [, startTransition] = useTransition();
 
@@ -214,10 +229,12 @@ export function KanbanBoard({
     related_work_order_id?: string | null;
     related_customer_id?: string | null;
     related_contact_id?: string | null;
+    related_lead_id?: string | null;
   }) {
-    const updated = await updateTask(patch);
-    setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    const updated = patch.id ? await updateTask(patch) : await createTask({ ...patch, title: patch.title || "Lead follow-up" });
+    setTasks((prev) => patch.id ? prev.map((t) => (t.id === updated.id ? updated : t)) : [...prev, updated]);
     setEditing(null);
+    if (!patch.id) router.replace("/tasks");
   }
 
   async function handleDelete(id: string) {
@@ -248,6 +265,7 @@ export function KanbanBoard({
 
   return (
     <DndContext
+      id={dndContextId}
       sensors={sensors}
       collisionDetection={closestCorners}
       onDragStart={onDragStart}
@@ -340,8 +358,13 @@ export function KanbanBoard({
           workOrders={workOrders}
           customers={customers}
           contacts={contacts}
+          leads={leads}
           onClose={() => setEditing(null)}
           onSave={handleSave}
+          onStatusUpdated={(updated) => {
+            setTasks(prev => prev.map(task => task.id === updated.id ? updated : task));
+            setEditing(updated);
+          }}
           onDelete={() => handleDelete(editing.id)}
         />
       )}
@@ -473,6 +496,7 @@ function TaskCard({
       )}
     >
       <div className="text-sm font-medium leading-snug">{task.title}</div>
+      {task.related_lead_id && <span className="text-xs text-blue-600">Lead follow-up</span>}
       {task.description && (
         <div className="text-xs text-neutral-500 mt-1 line-clamp-2">{task.description}</div>
       )}
@@ -584,15 +608,18 @@ function TaskModal({
   workOrders,
   customers,
   contacts,
+  leads,
   onClose,
   onSave,
   onDelete,
+  onStatusUpdated,
 }: {
   task: Task;
   members: Member[];
   workOrders: WorkOrderLite[];
   customers: CustomerLite[];
   contacts: ContactLite[];
+  leads: { id: string; name: string }[];
   onClose: () => void;
   onSave: (p: {
     id: string;
@@ -605,8 +632,10 @@ function TaskModal({
     related_work_order_id?: string | null;
     related_customer_id?: string | null;
     related_contact_id?: string | null;
+    related_lead_id?: string | null;
   }) => Promise<void>;
   onDelete: () => void;
+  onStatusUpdated: (task: Task) => void;
 }) {
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description ?? "");
@@ -618,6 +647,8 @@ function TaskModal({
   const [workOrderId, setWorkOrderId] = useState<string>(task.related_work_order_id ?? "");
   const [customerId, setCustomerId] = useState<string>(task.related_customer_id ?? "");
   const [contactId, setContactId] = useState<string>(task.related_contact_id ?? "");
+  const [leadId, setLeadId] = useState(task.related_lead_id ?? "");
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   function addTag(raw: string) {
@@ -631,6 +662,10 @@ function TaskModal({
   }
 
   async function save() {
+    setSaveError(null);
+    if (leadId && (!dueDate || !assignee)) {
+      setSaveError("Choose a due date and assigned staff member for this lead follow-up."); return;
+    }
     setSaving(true);
     try {
       await onSave({
@@ -644,7 +679,10 @@ function TaskModal({
         related_work_order_id: workOrderId || null,
         related_customer_id: customerId || null,
         related_contact_id: contactId || null,
+        related_lead_id: leadId || null,
       });
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Could not save follow-up. Please retry.");
     } finally {
       setSaving(false);
     }
@@ -656,7 +694,7 @@ function TaskModal({
       onClick={onClose}
     >
       <div
-        className="bg-white dark:bg-neutral-900 rounded-xl w-full max-w-xl shadow-xl border border-neutral-200 dark:border-neutral-800"
+        className="bg-white dark:bg-neutral-900 rounded-xl w-full max-w-xl max-h-[90vh] overflow-y-auto shadow-xl border border-neutral-200 dark:border-neutral-800"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-5 border-b border-neutral-200 dark:border-neutral-800 flex items-start justify-between gap-4">
@@ -670,6 +708,20 @@ function TaskModal({
           </button>
         </div>
         <div className="p-5 space-y-4">
+          {saveError && <p role="alert" className="text-sm text-red-600">{saveError}</p>}
+          {task.id && task.related_lead_id && <div className="space-y-1">
+            <p className="text-sm">Status: {task.status.replaceAll("_", " ")}</p>
+            <FollowUpCompletion task={task} disabled={saving} onUpdated={onStatusUpdated} />
+            <p className="text-xs text-neutral-500">Changes status only. Reopen returns to To do. Use Save for other edits.</p>
+          </div>}
+          <div>
+            <label htmlFor="task-lead" className="text-xs text-neutral-500 block mb-1">Lead follow-up</label>
+            <select id="task-lead" value={leadId} onChange={e => setLeadId(e.target.value)} className="w-full rounded-md border p-2 bg-transparent text-sm">
+              <option value="">— not a lead follow-up —</option>
+              {leads.map(lead => <option key={lead.id} value={lead.id}>{lead.name}</option>)}
+            </select>
+            {leadId && <a href={`/leads/${leadId}`} className="text-xs underline">Open lead</a>}
+          </div>
           <div>
             <label className="text-xs text-neutral-500 block mb-1">Description</label>
             <textarea
@@ -680,8 +732,8 @@ function TaskModal({
               className="w-full px-3 py-2 rounded-md border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-sm"
             />
           </div>
-          <div className="grid grid-cols-3 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="min-w-0">
               <label className="text-xs text-neutral-500 block mb-1">Priority</label>
               <select
                 value={priority}
@@ -694,7 +746,7 @@ function TaskModal({
                 <option value="urgent">Urgent</option>
               </select>
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="text-xs text-neutral-500 block mb-1">Assignee</label>
               <select
                 value={assignee}
@@ -702,14 +754,14 @@ function TaskModal({
                 className="w-full px-3 py-1.5 rounded-md border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-sm"
               >
                 <option value="">Unassigned</option>
-                {members.map((m) => (
+                {members.filter(m => !leadId || m.canFollowUp).map((m) => (
                   <option key={m.user_id} value={m.user_id}>
                     {m.name || m.email}
                   </option>
                 ))}
               </select>
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="text-xs text-neutral-500 block mb-1">Due</label>
               <DatePicker value={dueDate} onChange={setDueDate} clearable />
             </div>
@@ -747,8 +799,8 @@ function TaskModal({
           </div>
 
           {/* Context links */}
-          <div className="grid grid-cols-3 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="min-w-0">
               <label className="text-xs text-neutral-500 block mb-1">Work order</label>
               <select
                 value={workOrderId}
@@ -761,7 +813,7 @@ function TaskModal({
                 ))}
               </select>
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="text-xs text-neutral-500 block mb-1">Customer</label>
               <select
                 value={customerId}
@@ -774,7 +826,7 @@ function TaskModal({
                 ))}
               </select>
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="text-xs text-neutral-500 block mb-1">Contact</label>
               <select
                 value={contactId}
@@ -792,6 +844,7 @@ function TaskModal({
         <div className="px-5 py-3 border-t border-neutral-200 dark:border-neutral-800 flex items-center justify-between">
           <button
             onClick={onDelete}
+            disabled={!task.id || saving}
             className="text-xs flex items-center gap-1 text-red-600 hover:text-red-700"
           >
             <Trash2 className="size-3.5" /> Delete

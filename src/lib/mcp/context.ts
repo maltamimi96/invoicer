@@ -14,6 +14,8 @@ export interface McpContext {
   businessId: string;
   userId: string;
   scopes: ApiScope[];
+  /** Set by API-key authentication only; absent in cookie/in-app contexts. */
+  keyId?: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sb: any; // admin Supabase client (service role)
 }
@@ -42,6 +44,7 @@ export function buildContext(auth: {
   businessId: string;
   userId: string;
   scopes: ApiScope[];
+  keyId?: string;
 }): McpContext {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let client: any;
@@ -49,6 +52,7 @@ export function buildContext(auth: {
     businessId: auth.businessId,
     userId: auth.userId,
     scopes: auth.scopes,
+    ...(auth.keyId === undefined ? {} : { keyId: auth.keyId }),
     get sb() {
       client ??= createAdminClient();
       return client;

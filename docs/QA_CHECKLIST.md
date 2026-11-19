@@ -1,5 +1,145 @@
 # Kirei QA Checklist
 
+## Next contact validation finding — local 2026-10-24
+
+- [x] Prospect phone editing accepted `not-a-phone`; the shared edit-path validation in section 35 now rejects it visibly while retaining realistic local and explicit international formats.
+- [x] Restored Sophie's original demo phone `+61455502000`; local SQL confirmed original email, phone and converted status. No outreach, payments or hosted services used. Further exploration paused at this confirmed failure.
+
+## Local development responsiveness — 24 October 2026
+
+- [x] One explicitly Webpack-backed local session showed a roughly 2.7-minute first compile for `/prospects/[id]`; already-warm reachability checks returned in roughly 30–50 ms.
+- [x] `dev:check:local` now verifies only the exact loopback reachability marker and explicitly does not claim protected routes were authenticated, requested or compiled.
+- [x] The local launcher warns when the explicit Webpack fallback is selected; the shared test server was not restarted or switched while browser verification was underway.
+- [x] During a later Lead cold compile, the fail-closed guard became temporarily unavailable and recovered after a healthy marker response and Retry.
+- [ ] A code-level root cause and authenticated cold-route compile improvement remain unproven; no production responsiveness claim is made.
+
+## Continued Prospect filtering — local 24 October 2026
+
+- [x] Searching `Sophie` returned the expected prospect.
+- [x] Combining `New` with `Sophie` returned no rows; `Converted` returned Jack and Sophie; clearing filters restored all six local demo prospects.
+
+## Remaining Prospect/Lead contact boundaries — local 24 October 2026
+
+- [x] Manual Lead create and Prospect create/import normalize optional email and phone before session/database access; malformed supplied values reject before writes.
+- [x] Legacy REST/MCP Lead creation and MCP Prospect create/import use the same contact rules; blank contact fields remain optional.
+- [x] Canonical inbound enquiry behavior is unchanged: malformed or missing identity is retained as `invalid`/`incomplete` review evidence rather than rejected at the adapter.
+- [x] Cookie and MCP Lead deletion share a pre-delete converted-Prospect check with a clear refusal; the existing database trigger remains the direct-write boundary.
+- [x] Linked converted-Prospect Leads expose a disabled detail delete control with the preservation reason; list actions refuse before opening the destructive confirmation.
+- [x] Focused source/mock suite: 7 files / 72 tests; no-emit nonincremental TypeScript and scoped diff checks pass.
+- [x] Rollback-only local SQL: intake regression 44/44 passes; inbound-review visibility allows owner/admin and denies editor/viewer/worker/outsider. Existing conversion/follow-up invariant suites pass.
+- [x] Rollback-only API-key/source binding SQL: default-disabled binding denied; enabled binding created once and replayed the same Lead; revoked, expired, read-only-key and disabled-source cases denied without extra Lead/event rows.
+- [x] Managing Director browser: malformed Prospect/Lead create showed persistent inline errors and wrote zero rows; mixed Prospect import showed its validation error and wrote none of the batch.
+- [x] Rollback SQL directly attempted to delete a linked Lead and confirmed the database refused it; browser verification showed Sophie’s disabled Delete control and persistent conversion-history explanation while the Lead remained intact.
+- [ ] No native-device verification is claimed.
+
+This is local validation/invariant work only. The binding check proves the local SQL wrapper contract, not provider delivery, HTTP activation or concurrent delivery. It did not send messages, call providers, process payments, change production, or deploy.
+
+### Mobile-web Lead detail correction
+
+- [x] Contact facts use one column below `sm`, two from `sm`, and retain four columns at `lg`, preventing narrow phone/email fragmentation without changing desktop layout.
+- [x] Edit contact retains a persistent accessible inline error after malformed email/phone submission; the existing toast remains supplementary.
+- [x] Browser at 390×844 and 320px: no page overflow; phone fact remained one readable line at 320px; malformed Edit contact stayed as an inline error and did not save.
+
+### Mobile-web follow-up editor correction
+
+- [x] Priority/Assignee/Due and Work order/Customer/Contact stack to one column below `sm`, retain three columns at `sm`, and allow each control cell to shrink.
+- [x] Required Lead follow-up due-date/assignee validation and desktop field order are unchanged.
+- [x] Task board `DndContext` uses a React-stable ID so server/client accessibility descriptions hydrate consistently.
+- [x] Browser at 320px: controls and date picker fit without horizontal page overflow; Jack completion/reopen passed and was restored to To do.
+- [x] Fresh full Tasks reload produced no new console error after the stable DnD ID; the only matching log entries were two timestamped pre-fix records.
+- [x] At both 320px and 390px the full date picker remained visible and body scroll width equalled the viewport. Missing date/staff stayed inline-denied; Jack completion → Done → reopen → To do preserved due date and assignee.
+- [x] At 390px, converted Prospect history navigated to the correct linked Lead.
+- [ ] Physical-phone Safari/Android touch, keyboard and native-app behavior were not tested or inferred from responsive browser viewports.
+
+### Mobile-web create, import and inbound-review pass
+
+- [x] At 320×740, malformed Lead phone creation retained its inline error, wrote zero `LOCAL Mobile Reject` rows, and the dialog contained horizontal content (`clientWidth = scrollWidth = 271`) while remaining vertically scrollable.
+- [x] At 320px, a mixed Prospect paste import (`mobile-import@test.invalid` plus `bad@`) retained its inline error and wrote zero rows for either item; dialog content remained horizontally contained (`clientWidth = scrollWidth = 286`).
+- [x] The read-only inbound-review empty state rendered at 320px with no page overflow (`body clientWidth = scrollWidth = 320`).
+- [ ] Populated inbound-review rows were not checked in this pass. Review resolution and promotion remain unavailable and are not certified functionality.
+- [ ] Evidence is local responsive-web only. LAN access stayed disabled; no physical device, live system, payment or outbound action was used.
+
+## Prospect conversion timeline — local 2026-10-23
+
+- [x] Shared reader merges `prospect_activities` with business/prospect-scoped `prospect_promoted` lifecycle evidence; notes and email activity remain present.
+- [x] Conversion items use stable `lifecycle:` IDs, original `occurred_at`, “Converted to lead” summary and resulting Lead link; repeated source rows are deduplicated.
+- [x] Mixed-offset timestamps sort by instant, not string representation.
+- [x] A failure from either activity store produces a visible unavailable state rather than “No activity yet.”
+- [x] MCP `list_prospect_activities` uses the same reader under `prospects:read`, then resolves the API-key actor's current business role before the service-role read; worker/missing/inactive actors fail closed.
+- [x] Isolated activity suite: 1 file / 6 tests pass. TypeScript passes.
+- [x] Local browser: Sophie's fresh conversion appears with the prior note preserved and links to the correct Lead; Contacted persists after reload. Jack's historic event appears exactly once, uses the correct Sydney-local display date for its stored instant, and links to the correct Lead.
+- [ ] Native Prospect activity parity remains Phase 2. No schema, backfill, provider call, payment, hosted access or deployment was performed.
+
+## Lead calendar follow-up visibility — local 2026-10-23
+
+- [x] Source wiring retains lead-arrival events and adds linked tasks by their date-only `due_date`, with distinct completed styling, title, Lead, status, assignee, and task/Lead links.
+- [x] Task loading uses the existing session/RLS-scoped `listTasks`; failure produces a visible warning while arrival dates remain available.
+- [x] Linked task create, edit, completion, move and delete paths invalidate `/leads` and affected Lead detail pages.
+- [x] Focused follow-up suite: 4 files / 22 tests pass, including date-only grouping, filtered Lead visibility and completed labeling. TypeScript passes.
+- [x] Local browser: October 23 showed Jack's completed follow-up with title, Completed state, Owner, and working task/Lead links; reopening changed it to todo after refresh. Search filtering hid/restored it correctly, and September retained all ten arrival events behind the existing collapsed count.
+- [ ] Native calendar parity and device tests remain Phase 2. No reminders, sends, payments, hosted data or deployment were exercised.
+- [ ] Prospect conversion activity remains a separate follow-up: Prospects was enabled for the local demo business and the fictional converted prospect links to the correct Lead, but its Activity panel still says “No activity yet.”
+
+## Follow-up completion controls — local 2026-10-23
+
+- [x] Lead detail Mark complete updates the fictional Jack task to done; local SQL confirms completed_at is set and due date / lead link remain intact.
+- [x] Reopen returns the lead panel to todo with Mark complete available again.
+- [x] Task editor Mark complete moves the card to Done and exposes Reopen. Demo task left done after this second completion test.
+- [x] Local SQL verifies reopening clears completed_at without changing the due date.
+- [x] Focused suite: 19 tests pass, including completion/reopen action tests, denied/missing row failure, authentication and input validation. TypeScript passes.
+- [x] Web Lead code review PASS; existing MCP status tool covers done/todo. No hosted database, migration, deployment, messages or payments.
+- [ ] Native completion controls and device tests remain Phase 2.
+- [x] The prior source gap is closed: Lead calendar now includes due-date follow-ups as well as lead arrivals. Browser confirmation is tracked in the section above.
+- [ ] Prospect walkthrough blocked in current demo configuration: /prospects redirects to /dashboard; dashboard layout gates disabled plugins and Prospects defaults off. No plugin configuration changed during this pass.
+
+## Scheduled Lead follow-ups — local 2026-10-22
+
+- [x] Local database backup created and archive directory verified before additive migration; no remote connection or reset.
+- [x] Lead detail → Schedule follow-up preselects the correct Lead.
+- [x] Saving without due date/assignee displays an inline error without saving.
+- [x] Created fictional Jack task due 2026-10-23, assigned Owner; local SQL confirms persisted lead/date/assignment and todo status.
+- [x] Task appears on board and Lead detail; reopened from Lead, edited description and saved successfully.
+- [x] Focused follow-up schema/MCP tests: 14 pass; TypeScript check passes.
+- [x] Local rollback integrity tests reject missing fields, wrong-business Lead and outsider assignee; valid owner accepted. Fixtures rolled back.
+- [x] Isolation migration reviewed PASS and applied locally; post-apply transaction/rollback test passes worker denial, viewer read-only, editor/admin access and unlink protection. Ordinary unlinked task policies unchanged.
+- [ ] Native UI parity/device tests: pending, Phase 2.
+- [ ] Reminder delivery: deliberately not implemented or tested. These are internal due-dated tasks, not automatic communications.
+
+The previous missing Lead relation blocker is resolved by this slice. Payments and live systems remain out of scope.
+
+## Local lead stage and follow-up pass — 2026-10-22
+
+- [x] Ten lifecycle stages represented in shared stage vocabulary; Jack visible under Awaiting payment, Qualified demo lead also restored to board.
+- [x] Manual Won entry/exit blocked in menus, drawer, detail and drag handling; existing server enforcement unchanged. Drawer updates only after success.
+- [x] Customer promotion replaced with payment-rule explanation; linked quote action opens quote instead of claiming it remains drafted.
+- [x] Two stage regression tests and TypeScript check pass; Web Lead PASS.
+- [x] Fictional follow-up note saved in Jack's drawer and persisted when reopened.
+- [ ] Scheduled lead follow-up: blocked by missing lead relation in Tasks. Task editor has assignee/due date and job/customer/contact links, but no lead selector; customer list contains paid clients only. Lead calendar groups creation date, not follow-up date. No reminder delivery tested.
+- [ ] Native stage UI parity and device checks remain Phase 2 follow-up. Shared mobile LeadStatus mirror updated.
+
+No payments, outbound messages, remote database access or deployments in this pass.
+
+## Local quote walkthrough — 2026-10-22
+
+- [x] Draft save preserves immutable account/invoice identity (three isolated tests, local UI save).
+- [x] Web draft conversion disabled with acceptance guidance; list/detail share policy (five isolated policy tests; detail browser checked).
+- [x] Secure acceptance through manually shared quote link: explicit Generate acceptance link, sent quote required; fictional local quote accepted in browser (2026-10-22).
+- [x] Shared-link policy tests: role, business/customer-scoped lookup, eligibility, expiry cap, hash-only issuance and issuance failure. 23 focused tests overall.
+- [ ] Accepted quote to invoice, local recorded payment, paid-customer projection: deferred by owner; not exercised.
+- [ ] Native quote conversion UX parity: pending; no production release claimed.
+
+All walkthrough data is fictional and local. No external sends, live payments or production database changes.
+
+## Accepted quote to work order — 2026-10-26
+
+- [x] Source boundary confirmed on fictional Jack quote `8784ce1f-3790-4df3-b517-6768d3609603`: accepted, total 1100, same-business matching customer/Lead, Lead `awaiting_payment`, no linked work order, and no mutation during baseline inspection.
+- [x] Web source uses one business-derived server action. The quote page exposes Create only to owner/admin/editor; an existing linked job remains openable to read-only staff who can view it.
+- [x] MCP parity requires both `quotes:write` and `work_orders:write` and returns only the command receipt.
+- [x] Focused isolated source suite: `vitest.prospect-to-job.config.ts`, 3 files / 14 tests PASS with `envDir: false`, no setup files and an empty environment.
+- [ ] Additive RPC migration, database role/tenant/concurrency cases and AppSec review must pass before Root applies it to the local database.
+- [ ] Local browser: Create once, repeat/reload opens the same job, original quote/customer/Lead links remain, then schedule 28 October 2026 09:00–10:00 without assignment or send.
+- [ ] Payments/invoice/Won state, external delivery, production, native UI/device parity and every quote origin remain out of scope.
+
 A full functional test pass for the app. Use this as the canonical source — copy/paste into a GitHub issue at the start of each QA cycle so you get tickable checkboxes.
 
 How to test efficiently:
@@ -445,3 +585,189 @@ Try saying these and verify behaviour:
 - [ ] Invoice → click customer → press back → returns to the invoice (not /invoices)
 - [ ] Work order → click customer → back → returns to the work order
 - [ ] Bookmarked detail page (no history) → back falls back to the list view
+
+## 27. Prospect/lead intake Slice 0 — local source gate
+
+- [x] REST rejects malformed, non-object, non-string and over-limit parsed input before storage/effects
+- [x] REST authenticates and checks `leads:write` before reading the JSON body
+- [x] RPC results and optional UTM patches must match the authenticated business and lead ID before success effects
+- [x] REST and MCP return only `{id, business_id}` rather than an existing lead's full PII/internal row
+- [x] MCP keeps `leads:write` and never falls back to a plain insert after RPC failure
+- [x] Returned or rejected database errors are generic at the integration boundary
+- [x] Isolated source tests: 4 files / 42 tests; TypeScript and scoped diff check pass
+- [ ] Runtime database/RPC, full HTTP transport-size/rate-limit, webhook consumer mapping, browser and mobile-device verification — **HOLD**
+- [ ] Mobile native lead writer parity — **unchanged/deferred**; this slice modifies REST/MCP only
+
+## 28. Prospect/lead intake Slice 1a — unwired source contract
+
+- [x] Pure envelope parser accepts only bounded normalized fields and rejects business, actor, connection, channel and digest smuggling
+- [x] Automatic identity eligibility requires a name plus a valid email or exact E.164 phone; incomplete/invalid identity remains a reviewable event
+- [x] Command adapter calls only `record_inbound_enquiry_v1`, returns a validated PII-free receipt and has no direct-table fallback or effects
+- [x] Mocked receipt validation and static SQL contract specify that same-event replay preserves its original outcome with `replayed=true`; digest conflict is review-required with `replayed=false`
+- [ ] Database RPC, source-connection authentication, provider/route wiring, runtime idempotency, mobile parity and device verification — **HOLD**
+
+## 29. Slice 1a isolated SQL validation — 25 September 2026
+
+- [x] All 150 original application migrations replayed in a disposable, networkless PostgreSQL database with synthetic fixtures
+- [x] Native SQL intake regression: 44 checks passed (receipt/review visibility, creation, replay, conflicts, continuation and role denials)
+- [x] Original four-table tenant read sentinel reproduced 16 cross-tenant failures out of 64 checks; production applicability remains unknown
+- [x] Additive qualified-policy correction: all 151 migrations replayed and all 320 read/write/tenant-change checks passed
+- [x] Observed actual PostgreSQL lock contention and correct committed outcomes for duplicate delivery, conflicting delivery and distinct enquiries sharing an identity (3 scenarios)
+- [ ] Web/mobile authenticated HTTP and device journeys, assigned-worker customer access and rollout verification — **HOLD**
+
+These are raw PostgreSQL/role-context tests using official compatibility schemas, not a running Supabase Auth/Storage/PostgREST stack. No production migration, release, live-data copy or app push is authorised by these results.
+
+## 30. API-key admin scope correction — 25 September 2026
+
+- [x] REST scope checks accept the documented admin wildcard through the shared scope-expansion helper while preserving explicit matches
+- [x] 111 new permission tests pass, including every concrete admin grant and empty/unrelated-scope denials; 23 existing REST/MCP adapter tests also pass
+- [x] Root TypeScript check passes with no emitted files
+- [x] Original imported-handler reproduction changed from admin-key GET `403` to `200`; missing, unknown, expired, revoked and insufficient-scope controls still deny access
+- [x] Resumed offline checks passed: 15 REST GET/POST invocations, one scope-helper comparison, three MCP create-lead adapter cases and one webhook-failure case (20 result records)
+- [x] Actual webhook dispatcher selected the enabled same-business/event subscription, produced verified HMAC signatures, and logged controlled 204/500 transport responses without storing response bodies
+- [x] Denied/invalid POST requests made no fixture RPC call; rejected POSTs produced no recorded automation or webhook effects
+- [x] Mobile impact assessed: server API-key helper only; no native screen, mobile JWT flow or shared mobile type changed
+- [ ] Full HTTP routing, database-backed API-key authentication, MCP transport, external webhook delivery and mobile-device verification remain separate checks
+
+The handler checkpoints use real application authentication, scope, REST handler, MCP adapter and webhook-dispatch code with an in-memory database substitute, an automation recorder and a substituted webhook destination transport. They do not prove SQL persistence, automation durability, destination-policy enforcement or external delivery. These results do not establish production behavior or authorize deployment.
+
+## 31. Dormant inbound REST/MCP write adapters — 25 September 2026
+
+- [x] 310 focused offline checks in 10 files: bounded request bytes, trusted API-key context, strict flat-envelope preflight, receipt validation, REST/MCP parity and existing legacy lead contracts
+- [x] Independent no-emit/nonincremental TypeScript check; Web Lead source review complete
+- [x] Final independent application-security source review: PASS for source/mock scope only
+- [ ] Separately gated disposable 152-migration database verification, including current authorization, locks, replay/conflict and review-row persistence
+- [ ] Retention/deletion policy, activation controls, rate limits, source-principal authenticity and provider setup — HOLD
+- [ ] Review queue/detail/resolution UI, mobile/device journeys and reliable outbound delivery — future slices
+
+The additive `POST /api/v1/inbound-enquiries` and MCP `record_inbound_enquiry` share one command adapter. Bindings default disabled, no binding is seeded, and no setup/activation writer is provided. The new service-only wrapper resolves the connection from the authenticated API-key binding and locks/rechecks current authority before calling the existing canonical command. Its SQL behavior is not yet runtime verified.
+
+MCP deliberately uses an unknown-valued nested envelope to preserve attempted authority/prototype keys until the shared strict preflight rejects them; the public schema is not itself the validation boundary. Missing server-authenticated key identity denies cookie/in-app assistant contexts before database creation. Responses expose only a validated eight-field receipt; there is no new PII read endpoint or outbound side effect. Source/mock tests cannot establish SQL persistence, concurrency, source authenticity or production readiness. Legacy lead create routes remain unchanged.
+
+## 32. Read-only owner/admin inbound review queue — 2 October 2026
+
+- [x] 402 focused source/mock checks in 19 files and root no-emit/nonincremental TypeScript check
+- [ ] Targeted native no-emit typecheck — HOLD: first harness React-type lookup failure corrected; the single retry stopped at missing Expo/Node ambient `process` declarations in the targeted type environment
+- [x] Independent Web Lead and Application Security final source review (source/mock only; not runtime/release)
+- [ ] Separately gated database replay: grants, current key/actor authority, observed lock races, exact tenant evidence joins, pagination and zero intake/evidence mutation
+- [ ] Browser and native-device journeys: owner/admin access, restricted-role refusal, business/user switch and logout, background/blur masking, stale responses, back/refresh and private/no-store behavior
+- [ ] Audited resolution, immutable evidence enforcement, retention/activation and deployment — HOLD
+
+Source adds open-only list/detail for four inbound review types on web and native, plus `list_inbound_reviews` / `get_inbound_review` API-key MCP tools. Summaries exclude contact data; detail returns only original name/email/phone/subject/service/suburb and safe source context. Changed-event conflict shows original evidence only; the rejected body is not retained. Resolution is explicitly unavailable and no resolution control/tool is added.
+
+MCP requires a dedicated `inbound_reviews:read` (or admin) key and current owner/active-admin authority in a service-only SQL wrapper. Cookie assistant tools intentionally cannot use this key-only path, even for owners/admins; owner/admin web/native session reads use their separate authenticated wrapper. This does not change ordinary clean-lead staff access. Existing direct queue-update and mutable inbound-evidence permissions are unresolved prerequisites for a future audited resolution slice, not guarantees delivered here. No database, browser/device, provider, app push or deployment is authorized by source/mock results.
+
+### Incomplete-identity resolution source slice — 25 October 2026
+
+- [x] Strict correction and minimal receipt validators; owner/admin session action and dedicated `inbound_reviews:write` API-key MCP command
+- [x] Separate resolved-detail projection/parser; original event evidence remains read-only and distinct from corrected identity
+- [x] Successful web action invalidates the queue, detail and resulting Lead; rejected form data remains entered with persistent field/command errors
+- [x] Conflicts remain read-only; cookie assistant cannot invoke resolution and the write scope is never auto-granted
+- [x] Local database runtime/replay and both concurrency races passed; owner web journey passed at desktop, 390 px and 320 px with no horizontal overflow or console errors
+- [x] Invalid required/optional identity kept values entered and left the review open with zero corrections; valid email resolved once, persisted after reload and opened the correctly attributed Lead
+- [x] Web/MCP capability copy now states that incomplete-identity reviews can be resolved while conflicts remain read-only; native copy explicitly identifies only the mobile screen as read-only
+- [x] Resolved panels use theme `ok`/foreground tokens rather than fixed light emerald colours; dark-theme screenshot and measured text/background contrast remained readable at 320 px with no overflow or console errors
+- [ ] Admin browser journey, conflict-detail browser journey, physical-phone/native resolution, provider/runtime wiring and deployment — **HOLD**
+
+Focused checks use the dedicated environment-isolated Vitest config with no setup files, network denied and `.env*` reads denied. Final focused evidence is 9 files / 240 tests plus TypeScript. Local runtime and owner-browser evidence do not prove hosted authorization, an admin browser journey, physical-device/native resolution or production readiness.
+
+### Phone-width web detail correction — 11 October 2026
+
+The isolated 10 October static fixture reached desktop navigation but exposed mobile detail overflow. The local correction adds a zero-minimum single grid track and shrinkable field children; it preserves all evidence, privacy markers and desktop columns. No native code, shared type, role, API or database contract changes.
+
+- [ ] Focused source-contract regression passes for grid sizing, wrapping, full value rendering and privacy markers
+- [ ] At 390×844, the original 200-emoji name and unbroken service value wrap inside the card without page overflow, clipping or lost text; Back remains usable
+- [ ] At 1280×900, two-column detail remains readable; phone list keeps its internal table scroll without page overflow
+- [ ] Remaining six static-fixture browser states and keyboard/error checks complete after the failed detail boundary passes
+- [ ] Native device/full Next cookie/RSC acceptance remains separate; a static fixture cannot close these checks
+
+All checks above are pending at source freeze. The existing isolated fixture substitutes action results; it is not a live service or full application build, and no release is authorized.
+
+## 33. Converted prospect invariants — local only, 24 October 2026
+
+- [x] Shared policy rejects status regression for both `converted` and Lead-linked prospects, rejects manual `converted` without a Lead, and permits contact-only edits
+- [x] Web detail disables the converted status control, preserves contact saves and shows the linked Lead action
+- [x] Server action and MCP update paths invoke the shared guard; the database trigger remains the final boundary for direct/bulk writes
+- [x] Verified local database backup before apply: custom-format dump validated by `pg_restore --list`, SHA-256 `4a773e67527bcf64c8c14da8ed697de8ba429ac8c01b16651a60f4aafa797ce6`
+- [x] Applied only `20261024090000_prospect_conversion_invariants.sql` to the existing local demo database; Sophie remained `converted` with the same Lead
+- [x] Rollback-only SQL checks: contact edit allowed; status regression, unlink, manual converted-without-Lead and linked-Lead tenant moves denied; a fresh promotion atomically linked/converted, returned the same Lead on retry and retained exactly one conversion event
+- [x] Focused policy/source checks: 1 file / 5 tests; no-emit, nonincremental TypeScript check passed
+- [x] Managing Director browser verification: disabled Converted state and View Lead persisted; a temporary title edit saved/reloaded without changing status or Lead, then was restored
+- [ ] Follow-up defect: the linked Lead edit accepted `not-an-email`, persisted it and rendered `mailto:not-an-email`; the original local-demo email was restored and verification stopped at this first unrelated failure
+- [ ] Native device UX, outreach caller error handling, Lead deletion UX, hosted/production migration and deployment — **HOLD**
+
+The browser and database evidence is local demo evidence only. The direct SQL checks ran inside one transaction and rolled back. The database trigger intentionally prevents `ON DELETE SET NULL` from unlinking a converted prospect; no Lead deletion flow was changed or tested. No production database, provider, payment flow, deployment, commit or push was used.
+
+## 34. Lead/prospect edit email validation — local only, 24 October 2026
+
+- [x] Shared rule trims/lowercases valid email, permits explicit blank/null clearing and preserves omitted fields
+- [x] Malformed nonblank values reject before mixed lead status/contact writes or lead/prospect MCP/API edit writes
+- [x] Web lead detail, lead-list edit and prospect detail use `type=email`, the shared rule and visible thrown messages
+- [x] Focused pure/source checks: 1 file / 15 tests; no-emit nonincremental TypeScript and scoped diff checks pass
+- [x] Managing Director browser: invalid Lead email left Lead/contact unchanged; mixed-case plus-tag normalised; blank email retained phone; original restored; malformed prospect email left DB unchanged and a valid spaced mixed-case address saved
+- [ ] Native creation/device, bulk/import/provider intake, production and deployment verification — **HOLD**
+
+This correction covers edit paths only. It does not claim that every creation/import/provider path shares the same rule, and it sends no email or other outbound action.
+
+## 35. Lead/prospect edit phone validation — local only, 24 October 2026
+
+- [x] Shared rule accepts realistic formatted AU local, six-digit `13` service and explicit international numbers, removing formatting without adding a country
+- [x] Blank/null clearing and omitted-field semantics remain available for email-only contacts
+- [x] Letters, misplaced `+`, unbalanced parentheses, implausible digit counts, repeated-placeholder digits and absurd lengths reject before mixed writes
+- [x] Lead/prospect web, server action, MCP and v1-agent edit boundaries use the same rule; web fields use `type=tel` and expose validation errors
+- [x] Focused contact validation: 2 files / 35 tests; no-emit nonincremental TypeScript check passes
+- [x] Managing Director browser: malformed Lead/prospect values left DB unchanged; local formatting normalised without adding a country; explicit `+61` retained; blank Lead phone retained email; original values restored and verified
+- [ ] Native creation/device, bulk/import/provider intake, production and deployment verification — **HOLD**
+
+This remains an edit-only syntactic safeguard, not proof that a number is assigned, reachable or owned by the contact. It does not infer Australia for an unprefixed number and performs no network lookup.
+
+## 36. Lead and converted-Prospect deletion guards — local source, 25 October 2026
+
+- [x] Tracked inbound Lead refuses before Prospect lookup/delete using exact tenant-scoped Lead provenance; malformed, missing and lookup-error results fail closed
+- [x] Ordinary manual Lead still reaches the existing linked-Prospect check and one-row delete path; converted-Prospect Lead refusal remains intact
+- [x] Converted or Lead-linked Prospect refuses before single/bulk delete; exact unique input/result sets and one tenant-scoped delete statement prevent false counts
+- [x] Web detail/list show the applicable retention reason; server action and MCP use the same shared helpers
+- [x] Leads navigation now says **Inbound reviews**, matching the available owner/admin web correction workflow
+- [x] Isolated denied-network/denied-`.env*` run: 9 files / 84 tests; nonincremental TypeScript check passed
+- [x] Managing Director browser: inbound Lead, converted Prospect, mixed bulk, shared list/board menu and corrected navigation states passed; ordinary Prospect remained enabled; no delete was clicked
+- [x] Fresh Leads board reload and Board → List → Board navigation produced no new hydration errors; only the two recorded pre-fix 16:01:09 errors remain in history
+- [ ] Rollback-only local database deletion checks — pending; existing FK evidence is not re-certified by this source/browser slice
+- [ ] Historical provenance completeness, hosted database, production, native-device behavior and release — **HOLD**
+
+The same local browser pass exposed a dnd-kit hydration mismatch on the Leads board. `DndContext` now receives a stable React `useId()` value, matching the established Tasks-board correction; the focused contract rejects `suppressHydrationWarning`. A fresh browser reload without a new mismatch remains pending Managing Director verification.
+
+This is a friendly pre-delete source guard, not a replacement for audit foreign keys. No demo record was deleted and no migration, provider, payment, deployment, commit or push was performed.
+
+## 37. Durable canonical Lead webhooks — Slice 1 local source, 25 October 2026
+
+- [x] Only canonical `inbound_lead_created`, `inbound_lead_continued` and `inbound_identity_incomplete_resolved` events map to durable `lead.created` / `lead.updated` deliveries
+- [x] Stable event/delivery IDs, bounded PII-minimal body, per-destination dedupe, leases, attempt-at-claim, backoff/dead-letter and fenced acknowledgements are source-implemented
+- [x] Owner/admin-only redacted status and bounded manual retry share the web/MCP command boundary; MCP also revalidates current active role
+- [x] Destination tombstone/version rules prevent queued data redirect; a claimed old-recipient attempt is the documented cut point
+- [x] Worker/management/cron plus existing destination/security regressions: final isolated 8 files / 84 tests; network and `.env*` reads denied; nonincremental TypeScript passed
+- [x] Legacy dispatcher/callers and payment lifecycle/cron hashes remain unchanged
+- [x] Fresh disposable-clone migration, RLS, role, resolved/continued mapping, unsubscribe/tombstone and claim-v-management concurrency checks passed; the clone was removed with absence proof
+- [x] Normal local database backup and additive schema/history application passed once; protected pre-existing fingerprints matched, queue count stayed zero, no matching cron job existed and the contained launcher forced the worker off with no cron credential
+- [x] Owner browser baseline: authenticated account observed, Webhooks page rendered, Refresh returned the empty durable-delivery state, and an invalid destination URL created no row
+- [ ] Synthetic retry/tombstone controls — **HOLD**; pre-write baseline comparison found only the combined sequence category changed while durable rows/catalog/cron stayed unchanged. No baseline was overwritten and no fixture was created
+- [ ] Scheduled worker, real Zapier/provider, historical replay, retention policy, broader Lead-path cutover and release — **HOLD**
+
+`2xx` means only that the endpoint accepted the request; it does not prove a Zap completed. This first slice does not make manual/API/MCP/Prospect/stage legacy Lead dispatch durable.
+
+## 38. Accepted quote to work order — local only, 26 October 2026
+
+- [x] Owner/admin/editor creation and viewer/worker/inactive/missing/cross-tenant denial are enforced by the shared RPC; cookie actors and MCP actors use the same command
+- [x] The accepted quote, customer and optional Lead are validated and locked; retry returns the same linked work order
+- [x] Work-order numbers are unique per business, stale counters are skipped, and revocation/create plus legacy-allocator/RPC races passed in a fresh disposable clone
+- [x] The created draft is unscheduled and unassigned, links back to the authoritative quote, and carries bounded quantity/name/description-only delivery scope without prices or private quote notes
+- [x] Isolated source tests: 3 files / 15 tests; nonincremental TypeScript and scoped diff checks passed
+- [x] Fresh-clone source contract, rollback role/tenant/state suite and concurrency suite passed; the disposable clone was removed with absence proof
+- [x] The reviewed additive migration was applied once to the named local database after backup and duplicate-number preflight
+- [x] Managing Director browser: Jack Harris accepted quote created exactly one linked `DEMO-WO-0001`; repeat navigation showed the existing job; schedule saved for 28 October 2026, 09:00–10:00
+- [x] Quote **Open work order** reopened the same job UUID; Schedule displayed it on Wednesday 28 October
+- [x] Database verification: customer and Lead links and delivery scope persisted; invoices remained 7 and payments remained 3
+- [ ] The sample has no site address and remains unassigned; staff assignment, field-readiness, mobile/native device behavior, hosted database and release remain **HOLD**
+
+This pass begins at an already accepted local-demo quote. It does not replay or certify prospect conversion, quote acceptance, payment, provider delivery or outbound notification. A legacy work-order creator racing the new atomic path is prevented from duplicating a number by the database, but that older path can surface a unique-conflict error until it adopts the shared allocator.
+
+Follow-up: the Schedule header showed 25–31 October while the rendered columns were 24–30 October. The job was on the correct Wednesday 28 column; the header/column date-boundary mismatch is logged rather than changed in this slice.

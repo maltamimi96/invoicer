@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { acceptAttributedQuote, consumeQuoteAcceptanceCapability, convertAcceptedQuoteToInvoice } from "./quotes";
+import { acceptAttributedQuote, consumeQuoteAcceptanceCapability, convertAcceptedQuoteToInvoice, createAcceptedQuoteWorkOrder } from "./quotes";
 
 function rpcResult(data: unknown, error: unknown = null) {
   const single = vi.fn().mockResolvedValue({ data, error });
@@ -98,5 +98,59 @@ describe("accepted quote conversion", () => {
     expect(rpc).toHaveBeenCalledWith("convert_accepted_quote_to_invoice", {
       p_business_id: "biz-a", p_quote_id: "quote-a", p_actor_id: "user-a", p_due_days: 14,
     });
+  });
+});
+
+describe("accepted quote work-order handoff", () => {
+  it("delegates the entire handoff to one atomic command and projects its receipt", async () => {
+    const { db, rpc } = rpcResult({
+      quote_id: "quote-a",
+      work_order_id: "work-order-a",
+      work_order_number: "WO-0042",
+      lead_id: "lead-a",
+      customer_id: "customer-a",
+      already_created: false,
+      private_field: "do not return",
+    });
+    await expect(createAcceptedQuoteWorkOrder(db, {
+      businessId: "biz-a", quoteId: "quote-a", actorUserId: "editor-a",
+    })).resolves.toEqual({
+      quoteId: "quote-a",
+      workOrderId: "work-order-a",
+      workOrderNumber: "WO-0042",
+      leadId: "lead-a",
+      customerId: "customer-a",
+      kind: "created",
+    });
+    expect(rpc).toHaveBeenCalledWith("create_work_order_from_accepted_quote_v1", {
+      p_business_id: "biz-a", p_quote_id: "quote-a", p_actor_id: "editor-a",
+    });
+  });
+
+  it("preserves an idempotent existing work order and permits a null lead receipt", async () => {
+    const { db } = rpcResult({
+      quote_id: "quote-a", work_order_id: "work-order-a", work_order_number: "WO-0042",
+      lead_id: null, customer_id: "customer-a", already_created: true,
+    });
+    await expect(createAcceptedQuoteWorkOrder(db, {
+      businessId: "biz-a", quoteId: "quote-a", actorUserId: "owner-a",
+    })).resolves.toMatchObject({ kind: "reused", leadId: null });
+  });
+
+  it("fails closed on an incomplete database receipt", async () => {
+    const { db } = rpcResult({ quote_id: "quote-a", work_order_id: "work-order-a" });
+    await expect(createAcceptedQuoteWorkOrder(db, {
+      businessId: "biz-a", quoteId: "quote-a", actorUserId: "owner-a",
+    })).rejects.toThrow(/invalid receipt/i);
+  });
+
+  it("does not expose database details when the command fails", async () => {
+    const { db } = rpcResult(null, { code: "XX000", message: "private database detail" });
+    await expect(createAcceptedQuoteWorkOrder(db, {
+      businessId: "biz-a", quoteId: "quote-a", actorUserId: "owner-a",
+    })).rejects.toThrow("Could not create work order from accepted quote");
+    await expect(createAcceptedQuoteWorkOrder(db, {
+      businessId: "biz-a", quoteId: "quote-a", actorUserId: "owner-a",
+    })).rejects.not.toThrow(/private database detail/i);
   });
 });

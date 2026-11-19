@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
-import { getLead } from "@/lib/actions/leads";
+import { getLead, getLinkedProspectLeadIds } from "@/lib/actions/leads";
 import { LeadDetailClient } from "@/components/leads/lead-detail-client";
+import { leadDeletionProtectionMessage } from "@/lib/leads/delete";
 import {
   getOnboardingSettings, getOnboardingForms, getOnboardingResponsesForLead, getSecureFieldsAvailable,
 } from "@/lib/actions/onboarding";
@@ -8,6 +9,10 @@ import { staffFillableFields } from "@/lib/onboarding/staff-fill";
 import { getFillablePublicForms, getPublicFormFillsForLead } from "@/lib/actions/public-form-fill";
 import { getLeadDocuments } from "@/lib/actions/lead-billing";
 import { getBusiness } from "@/lib/actions/business";
+import { listTasks } from "@/lib/actions/tasks";
+import { FollowUpCompletion } from "@/components/tasks/follow-up-completion";
+import Link from "next/link";
+import { getMembers } from "@/lib/actions/members";
 import type { StaffFillForm } from "@/components/onboarding/staff-onboarding-fill";
 import type { LeadOnboardingData } from "@/components/leads/lead-onboarding-card";
 
@@ -61,15 +66,41 @@ async function loadLeadOnboarding(leadId: string): Promise<LeadOnboardingData | 
 export default async function LeadDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
-    const [lead, onboarding, billing, business] = await Promise.all([
+    const [lead, protectedLeadIds, onboarding, billing, business] = await Promise.all([
       getLead(id),
+      getLinkedProspectLeadIds(),
       loadLeadOnboarding(id),
       // Never break the lead page over its billing panel.
       getLeadDocuments(id).catch(() => null),
       getBusiness().catch(() => null),
     ]);
     const currency = business?.currency ?? "GBP";
-    return <LeadDetailClient lead={lead} onboarding={onboarding} billing={billing} currency={currency} />;
+    const taskResult = await listTasks().then(tasks => ({ tasks, available: true }))
+      .catch(() => ({ tasks: [], available: false }));
+    const followUps = taskResult.tasks.filter(task => task.related_lead_id === id)
+      .sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999"));
+    const members = await getMembers().catch(() => []);
+    const staffLabel = (userId: string | null) => userId === business?.user_id ? "Owner"
+      : members.find(member => member.user_id === userId)?.email ?? "Assigned staff";
+    return <>
+      <LeadDetailClient lead={lead} deletionBlockReason={leadDeletionProtectionMessage(lead, protectedLeadIds.includes(id))} onboarding={onboarding} billing={billing} currency={currency} />
+      <section className="mt-6 rounded-xl border bg-card p-5 space-y-3" aria-label="Scheduled follow-ups">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-semibold">Scheduled follow-ups</h2>
+          <Link className="text-sm underline" href={`/tasks?lead=${id}`}>Schedule follow-up</Link>
+        </div>
+        <p className="text-xs text-muted-foreground">Internal tasks with a due date and assigned staff. No email or SMS reminder is sent.</p>
+        {!taskResult.available ? <p role="status" className="text-sm">Follow-ups could not be loaded. Refresh to retry; your lead is still available.</p> : followUps.length === 0 ? <p className="text-sm">No scheduled follow-ups yet.</p> : followUps.map(task => (
+          <div key={task.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 text-sm">
+          <Link href={`/tasks?task=${task.id}`}>
+            <span className="font-medium">{task.title}</span>
+            <span className="block text-xs text-muted-foreground">Due {task.due_date} · {task.status.replaceAll("_", " ")} · {staffLabel(task.assignee_user_id)}</span>
+          </Link>
+          <FollowUpCompletion task={{ id: task.id, status: task.status }} />
+          </div>
+        ))}
+      </section>
+    </>;
   } catch {
     notFound();
   }

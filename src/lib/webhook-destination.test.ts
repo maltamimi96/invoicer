@@ -1,11 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { EventEmitter } from "node:events";
+import type { request as httpsRequest } from "node:https";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   isPublicWebhookAddress,
   postWebhookToValidatedDestination,
   resolveWebhookDestination,
   WebhookDestinationError,
+  createPinnedHttpsTransport,
 } from "./webhook-destination";
+
+afterEach(() => vi.useRealTimers());
 
 describe("webhook destination policy", () => {
   it.each([
@@ -61,5 +66,32 @@ describe("webhook destination policy", () => {
         transport: async () => ({ statusCode: 302 }),
       },
     )).rejects.toThrow("Webhook redirect refused");
+  });
+
+  it("destroys the response immediately after headers instead of waiting for a slow body", async () => {
+    const request = Object.assign(new EventEmitter(), { end: vi.fn(), destroy: vi.fn() });
+    const response = Object.assign(new EventEmitter(), { statusCode: 204, destroy: vi.fn() });
+    let onResponse: ((value: typeof response) => void) | undefined;
+    const requestImpl = vi.fn((_options, callback) => {
+      onResponse = callback as (value: typeof response) => void;
+      return request;
+    }) as unknown as typeof httpsRequest;
+    const transport = createPinnedHttpsTransport(requestImpl, 1_000);
+    const delivered = transport({ url: new URL("https://hooks.example.test/event"), address: "93.184.216.34", family: 4 }, "{}", {});
+    onResponse!(response);
+    await expect(delivered).resolves.toEqual({ statusCode: 204 });
+    expect(response.destroy).toHaveBeenCalledOnce();
+  });
+
+  it("enforces an absolute wall-clock deadline before response headers", async () => {
+    vi.useFakeTimers();
+    const request = Object.assign(new EventEmitter(), { end: vi.fn(), destroy: vi.fn() });
+    const requestImpl = vi.fn(() => request) as unknown as typeof httpsRequest;
+    const transport = createPinnedHttpsTransport(requestImpl, 1_000);
+    const delivered = transport({ url: new URL("https://hooks.example.test/event"), address: "93.184.216.34", family: 4 }, "{}", {});
+    const rejected = expect(delivered).rejects.toThrow("Webhook delivery failed");
+    await vi.advanceTimersByTimeAsync(1_001);
+    await rejected;
+    expect(request.destroy).toHaveBeenCalledOnce();
   });
 });

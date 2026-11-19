@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "dev:local": "node scripts/with-local-supabase.mjs dev",
+    "dev:check:local": "node scripts/check-local-readiness.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",

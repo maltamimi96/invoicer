@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kirei service-worker harness</title>
+  </head>
+  <body>
+    <main>
+      <h1>Kirei real service-worker harness</h1>
+      <p id="worker-status" role="status">Registering worker…</p>
+      <p>
+        <button id="inspect-worker" type="button">Inspect worker and caches</button>
+        <button id="cleanup-worker" type="button">Unregister and clear Kirei caches</button>
+      </p>
+      <pre id="worker-inspection" aria-live="polite">Inspection pending.</pre>
+      <label for="draft">Synthetic draft</label>
+      <textarea id="draft" rows="5" cols="48">Keep this text while testing the separate hydrated-tab guard.</textarea>
+      <p><a href="/synthetic-next">Open synthetic page</a></p>
+      <p>This origin is isolated from the Next.js development server and registers the repository’s actual <code>public/sw.js</code>.</p>
+    </main>
+    <script src="/harness.js" defer></script>
+  </body>
+</html>

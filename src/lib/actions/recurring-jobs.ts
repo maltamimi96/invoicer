@@ -6,6 +6,8 @@ import { getActiveBizId } from "@/lib/active-business";
 import type { RecurringJob, RecurringJobCadence, LineItem } from "@/types/database";
 
 import { getUser } from "@/lib/auth";
+import { assertBusinessAction } from "@/lib/authz/business-action-server";
+import { pickAllowedFields } from "@/lib/authz/allowed-fields";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const tbl = (sb: any, name: string) => sb.from(name);
 
@@ -50,6 +52,7 @@ export async function createRecurringJob(input: RecurringJobInput): Promise<Recu
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sensitive_money");
 
   const { data, error } = await tbl(supabase, "recurring_jobs").insert({
     business_id: businessId,
@@ -85,8 +88,16 @@ export async function updateRecurringJob(id: string, updates: Partial<RecurringJ
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sensitive_money");
 
-  const fields: Record<string, unknown> = { ...updates, updated_at: new Date().toISOString() };
+  const fields = pickAllowedFields(updates, [
+    "name", "title", "description", "customer_id", "site_id", "property_address",
+    "reported_issue", "member_profile_ids", "cadence", "preferred_weekday",
+    "preferred_day_of_month", "preferred_start_time", "preferred_duration_minutes",
+    "generate_days_ahead", "next_occurrence_at", "ends_on", "active", "auto_invoice",
+    "invoice_line_items", "auto_charge",
+  ], "recurring job update");
+  fields.updated_at = new Date().toISOString();
   const { error } = await tbl(supabase, "recurring_jobs")
     .update(fields).eq("id", id).eq("business_id", businessId);
   if (error) throw error;
@@ -101,10 +112,10 @@ export async function deleteRecurringJob(id: string): Promise<void> {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sensitive_money");
 
   const { error } = await tbl(supabase, "recurring_jobs")
     .delete().eq("id", id).eq("business_id", businessId);
   if (error) throw error;
   revalidatePath("/recurring");
 }
-

@@ -1,13 +1,16 @@
-const CACHE = "invoicer-v2";
-
-// App shell — pages that should always load fast
-const APP_SHELL = ["/dashboard", "/leads", "/customers", "/invoices", "/quotes", "/work-orders"];
+const CACHE = "invoicer-offline-v3";
+const OFFLINE_URL = "/offline.html";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) =>
-      cache.addAll(["/", ...APP_SHELL]).catch(() => {})
-    )
+    // A worker without its privacy-safe fallback must not install.
+    fetch(OFFLINE_URL, { cache: "reload", redirect: "error" }).then(async (response) => {
+      if (!response.ok || response.redirected || response.type === "opaque") {
+        throw new Error("Offline fallback could not be validated");
+      }
+      const cache = await caches.open(CACHE);
+      await cache.put(OFFLINE_URL, response);
+    })
   );
   self.skipWaiting();
 });
@@ -15,52 +18,77 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
-    )
+      Promise.all(
+        keys
+          .filter((key) => key.startsWith("invoicer-") && key !== CACHE)
+          .map((key) => caches.delete(key))
+      )
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
+
+function isRscRequest(request, url) {
+  return (
+    url.searchParams.has("_rsc") ||
+    request.headers.get("rsc") !== null ||
+    (request.headers.get("accept") || "").includes("text/x-component")
+  );
+}
+
+function isPrefetchRequest(request) {
+  return (
+    request.headers.get("next-router-prefetch") !== null ||
+    request.headers.get("x-middleware-prefetch") !== null ||
+    (request.headers.get("purpose") || "").includes("prefetch") ||
+    (request.headers.get("sec-purpose") || "").includes("prefetch")
+  );
+}
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Only cache same-origin GET requests; skip API, auth, Supabase calls
   if (
     request.method !== "GET" ||
     url.origin !== self.location.origin ||
+    url.pathname === "/api" ||
     url.pathname.startsWith("/api/") ||
+    url.pathname === "/auth" ||
     url.pathname.startsWith("/auth/") ||
-    url.pathname.includes("supabase")
+    isRscRequest(request, url) ||
+    isPrefetchRequest(request)
   ) {
     return;
   }
 
-  // Next.js static assets — cache first, long-lived
-  if (url.pathname.startsWith("/_next/static/")) {
+  // Document navigations are network-only. A rejected fetch receives the one
+  // generic fallback; successful HTML is never written to Cache Storage.
+  if (request.mode === "navigate") {
     event.respondWith(
-      caches.match(request).then((cached) => {
-        if (cached) return cached;
-        return fetch(request).then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE).then((cache) => cache.put(request, clone));
-          return res;
-        });
+      fetch(request).catch(async () => {
+        const cache = await caches.open(CACHE);
+        const fallback = await cache.match(OFFLINE_URL);
+        if (!fallback) throw new Error("Offline fallback is unavailable");
+        return fallback;
       })
     );
     return;
   }
 
-  // Navigation requests — network first, fall back to cache
-  if (request.mode === "navigate") {
+  // Only immutable, same-origin Next assets use cache-first. Redirected/error
+  // responses are returned but never persisted.
+  if (url.pathname.startsWith("/_next/static/")) {
     event.respondWith(
-      fetch(request)
-        .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE).then((cache) => cache.put(request, clone));
-          return res;
-        })
-        .catch(() => caches.match(request).then((cached) => cached || caches.match("/dashboard")))
+      caches.open(CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+
+        const response = await fetch(request);
+        if (response.ok && !response.redirected && response.type !== "opaque") {
+          await cache.put(request, response.clone());
+        }
+        return response;
+      })
     );
   }
 });

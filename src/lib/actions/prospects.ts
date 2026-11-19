@@ -14,6 +14,12 @@ import { sendToProspects } from "@/lib/prospects/outreach";
 import { ilikeAcross } from "@/lib/pg-filter";
 import { promoteProspectToLead } from "@/lib/lifecycle/prospects";
 import type { Prospect, ProspectStatus } from "@/types/database";
+import { fetchProspectActivityTimeline } from "@/lib/prospects/activity";
+import { assertProspectStatusPatchAllowed } from "@/lib/prospects/status-policy";
+import { normalizeOptionalEmail } from "@/lib/contacts/email";
+import { normalizeOptionalPhone } from "@/lib/contacts/phone";
+import { normalizeContactInput } from "@/lib/contacts/input";
+import { deleteProspectRecords } from "@/lib/prospects/delete";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const tbl = (sb: any, name: string) => sb.from(name);
@@ -53,10 +59,11 @@ export async function getProspect(id: string): Promise<Prospect | null> {
 }
 
 export async function createProspect(input: ProspectInput): Promise<Prospect> {
+  const contacts = normalizeContactInput(input);
   const { supabase, user, businessId } = await ctx();
   const { data, error } = await tbl(supabase, "prospects").insert({
     business_id: businessId, user_id: user.id,
-    name: clean(input.name), email: clean(input.email)?.toLowerCase() ?? null, phone: clean(input.phone),
+    name: clean(input.name), email: contacts.email ?? null, phone: contacts.phone ?? null,
     company: clean(input.company), title: clean(input.title), website: clean(input.website), source: clean(input.source) ?? "manual",
     status: input.status ?? "new", tags: input.tags ?? [], notes: clean(input.notes), custom_fields: input.custom_fields ?? {},
   }).select().single();
@@ -69,11 +76,17 @@ export async function createProspect(input: ProspectInput): Promise<Prospect> {
 }
 
 export async function updateProspect(id: string, patch: ProspectInput & { status?: ProspectStatus }): Promise<void> {
+  const normalizedEmail = patch.email === undefined ? undefined : normalizeOptionalEmail(patch.email);
+  const normalizedPhone = patch.phone === undefined ? undefined : normalizeOptionalPhone(patch.phone);
   const { supabase, businessId } = await ctx();
+  const { data: current, error: currentError } = await tbl(supabase, "prospects")
+    .select("status, lead_id").eq("id", id).eq("business_id", businessId).maybeSingle();
+  if (currentError || !current) throw new Error("Prospect not found or unavailable.");
+  assertProspectStatusPatchAllowed(current, patch.status);
   const c: Record<string, unknown> = {};
   if (patch.name !== undefined) c.name = clean(patch.name);
-  if (patch.email !== undefined) c.email = clean(patch.email)?.toLowerCase() ?? null;
-  if (patch.phone !== undefined) c.phone = clean(patch.phone);
+  if (patch.email !== undefined) c.email = normalizedEmail;
+  if (patch.phone !== undefined) c.phone = normalizedPhone;
   if (patch.company !== undefined) c.company = clean(patch.company);
   if (patch.title !== undefined) c.title = clean(patch.title);
   if (patch.website !== undefined) c.website = clean(patch.website);
@@ -91,25 +104,25 @@ export async function updateProspect(id: string, patch: ProspectInput & { status
 
 export async function deleteProspect(id: string): Promise<void> {
   const { supabase, businessId } = await ctx();
-  const { error } = await tbl(supabase, "prospects").delete().eq("id", id).eq("business_id", businessId);
-  if (error) throw error;
+  await deleteProspectRecords(supabase, businessId, [id]);
   revalidatePath("/prospects");
 }
 
 /** Import an array of prospects, deduped by email (existing emails skipped). */
 export async function importProspects(rows: ProspectInput[]): Promise<{ imported: number; skipped: number }> {
+  const normalizedRows = rows.map((row) => ({ row, contacts: normalizeContactInput(row) }));
   const { supabase, user, businessId } = await ctx();
   const { data: existing } = await tbl(supabase, "prospects").select("email").eq("business_id", businessId).not("email", "is", null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const seen = new Set(((existing ?? []) as any[]).map((r) => String(r.email).toLowerCase()));
   const toInsert: Record<string, unknown>[] = [];
   let skipped = 0;
-  for (const r of rows) {
-    const email = clean(r.email)?.toLowerCase() ?? null;
+  for (const { row: r, contacts } of normalizedRows) {
+    const email = contacts.email ?? null;
     if (email && seen.has(email)) { skipped++; continue; }
     if (email) seen.add(email);
     toInsert.push({
-      business_id: businessId, user_id: user.id, name: clean(r.name), email, phone: clean(r.phone),
+      business_id: businessId, user_id: user.id, name: clean(r.name), email, phone: contacts.phone ?? null,
       company: clean(r.company), title: clean(r.title), website: clean(r.website), source: clean(r.source) ?? "import",
       status: r.status ?? "new", tags: r.tags ?? [], notes: clean(r.notes), custom_fields: r.custom_fields ?? {},
     });
@@ -151,11 +164,9 @@ export async function bulkUpdateProspects(ids: string[], patch: { status?: Prosp
 
 export async function bulkDeleteProspects(ids: string[]): Promise<{ deleted: number }> {
   const { supabase, businessId } = await ctx();
-  if (ids.length === 0) return { deleted: 0 };
-  const { error } = await tbl(supabase, "prospects").delete().in("id", ids).eq("business_id", businessId);
-  if (error) throw error;
+  const deleted = await deleteProspectRecords(supabase, businessId, ids);
   revalidatePath("/prospects");
-  return { deleted: ids.length };
+  return { deleted };
 }
 
 /** Email one or more prospects (merge fields {{name}} {{first_name}} {{company}}). */
@@ -178,9 +189,7 @@ export async function addProspectNote(prospectId: string, note: string): Promise
 
 export async function listProspectActivities(prospectId: string) {
   const { supabase, businessId } = await ctx();
-  const { data } = await tbl(supabase, "prospect_activities").select("id, type, summary, created_at")
-    .eq("business_id", businessId).eq("prospect_id", prospectId).order("created_at", { ascending: false }).limit(100);
-  return (data ?? []) as Array<{ id: string; type: string; summary: string; created_at: string }>;
+  return fetchProspectActivityTimeline(supabase, businessId, prospectId);
 }
 
 /** Convert a prospect through the transactional lifecycle command. */

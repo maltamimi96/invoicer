@@ -15,6 +15,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { chooseDefaultBusiness } from "@/lib/oauth/authorize-policy";
 import { randomBytes } from "crypto";
 
 export const dynamic = "force-dynamic";
@@ -49,18 +50,21 @@ async function validateClient(sb: any, clientId: string, redirectUri: string): P
   return null;
 }
 
-/** List businesses the signed-in user can expose (owned + active member of). */
+/** List businesses the signed-in user may expose with an admin-capability key. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function listBusinesses(sb: any, userId: string): Promise<Array<{ id: string; name: string }>> {
   const [{ data: owned }, { data: memberships }] = await Promise.all([
     sb.from("businesses").select("id, name").eq("user_id", userId),
-    sb.from("business_members").select("business_id, businesses(id, name)").eq("user_id", userId).eq("status", "active"),
+    sb.from("business_members").select("business_id, role, businesses(id, name)")
+      .eq("user_id", userId).eq("status", "active").eq("role", "admin"),
   ]);
   const map = new Map<string, string>();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (owned ?? []).forEach((b: any) => map.set(b.id, b.name));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (memberships ?? []).forEach((m: any) => { if (m.businesses) map.set(m.businesses.id, m.businesses.name); });
+  (memberships ?? []).forEach((m: any) => {
+    if (m.role === "admin" && m.businesses) map.set(m.businesses.id, m.businesses.name);
+  });
   return [...map.entries()].map(([id, name]) => ({ id, name }));
 }
 
@@ -83,15 +87,6 @@ function errorRedirect(redirectUri: string, state: string, error: string, desc: 
  * branches can be tested directly — the deciding input is an httpOnly cookie,
  * which a browser test cannot set.
  */
-export function chooseDefaultBusiness(
-  businesses: Array<{ id: string }>,
-  activeId: string,
-): string {
-  if (businesses.some((b) => b.id === activeId)) return activeId;
-  if (businesses.length === 1) return businesses[0]!.id;
-  return "";
-}
-
 export async function GET(req: NextRequest) {
   const p = readParams(req.nextUrl.searchParams);
   const sb = createAdminClient();

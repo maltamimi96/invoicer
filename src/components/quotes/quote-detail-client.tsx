@@ -4,14 +4,15 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTrackedRefresh } from "@/components/layout/use-mutation";
-import { Edit, Trash2, ArrowRight, MoreHorizontal, Send, Copy, Link2, FileCheck, Calendar, DollarSign } from "@/components/ui/icons";
+import { Edit, Trash2, ArrowRight, MoreHorizontal, Send, Copy, Link2, FileCheck, Calendar, DollarSign, Wrench } from "@/components/ui/icons";
 import { toast } from "sonner";
+import { quoteConversionBlockReason } from "@/lib/quote-conversion-policy";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { deleteQuote, updateQuote, convertQuoteToInvoice, sendQuoteEmail, sendQuoteSms, duplicateQuote } from "@/lib/actions/quotes";
+import { createWorkOrderFromAcceptedQuote, deleteQuote, updateQuote, convertQuoteToInvoice, sendQuoteEmail, sendQuoteSms, duplicateQuote } from "@/lib/actions/quotes";
 import { ShareWithCustomerDialog } from "@/components/share/share-with-customer-dialog";
 import { DeliveryStatusCard } from "@/components/delivery/delivery-status-card";
 import { ScheduledSendsCard } from "@/components/delivery/scheduled-sends-card";
@@ -41,9 +42,10 @@ interface QuoteDetailClientProps {
   products: Product[];
   materials?: Material[];
   business: Business;
+  canCreateWorkOrder: boolean;
 }
 
-export function QuoteDetailClient({ quote: initial, customers, products, materials, business }: QuoteDetailClientProps) {
+export function QuoteDetailClient({ quote: initial, customers, products, materials, business, canCreateWorkOrder }: QuoteDetailClientProps) {
   const router = useRouter();
   // The scrim has to outlast the refresh: a local `finally { setBusy(false) }`
   // fires when refresh() is CALLED, not when the server output arrives.
@@ -52,6 +54,7 @@ export function QuoteDetailClient({ quote: initial, customers, products, materia
   const [editing, setEditing] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
   const [converting, setConverting] = useState(false);
+  const [creatingJob, setCreatingJob] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
 
@@ -75,12 +78,33 @@ export function QuoteDetailClient({ quote: initial, customers, products, materia
   };
 
   const handleConvert = async () => {
+    const blocked = quoteConversionBlockReason(quote);
+    if (blocked) { toast.error(blocked); return; }
     setConverting(true);
     try {
       const invoice = await convertQuoteToInvoice(quote.id);
       toast.success("Converted to invoice!");
       router.push(`/invoices/${invoice.id}`);
-    } catch { toast.error("Conversion failed"); setConverting(false); }
+    } catch { toast.error("Could not create the invoice. Refresh to check the quote's acceptance status and try again."); }
+    finally { setConverting(false); }
+  };
+
+  const handleWorkOrder = async () => {
+    if (quote.work_order_id) {
+      router.push(`/work-orders/${quote.work_order_id}`);
+      return;
+    }
+    setCreatingJob(true);
+    try {
+      const result = await createWorkOrderFromAcceptedQuote(quote.id);
+      setQuote((previous) => ({ ...previous, work_order_id: result.workOrderId }));
+      toast.success(result.created ? `${result.workOrderNumber} created` : `${result.workOrderNumber} already linked`);
+      router.push(`/work-orders/${result.workOrderId}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not create the work order");
+    } finally {
+      setCreatingJob(false);
+    }
   };
 
   const handleDelete = async () => {
@@ -119,12 +143,14 @@ export function QuoteDetailClient({ quote: initial, customers, products, materia
         actions={
           <>
             {!quote.invoice_id && quote.status !== "rejected" && (
-              <AnimatedPress
+              <Button
+                disabled={converting || Boolean(quoteConversionBlockReason(quote))}
+                title={quoteConversionBlockReason(quote) ?? undefined}
                 onClick={handleConvert}
                 className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-primary text-primary-foreground text-sm font-semibold shadow-sm cursor-pointer ${converting ? "opacity-60" : ""}`}
               >
-                <ArrowRight className="w-4 h-4" />{converting ? "Converting…" : "Convert to invoice"}
-              </AnimatedPress>
+                <ArrowRight className="w-4 h-4" />{converting ? "Converting…" : quote.status !== "accepted" ? "Awaiting customer acceptance" : "Convert to invoice"}
+              </Button>
             )}
             {quote.status !== "rejected" && (
               <AnimatedPress
@@ -168,6 +194,33 @@ export function QuoteDetailClient({ quote: initial, customers, products, materia
           </>
         }
       />
+
+      {(quote.status === "accepted" || quote.lead_id) && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">Sale and delivery</p>
+            <p className="text-xs text-muted-foreground">
+              Keep the accepted quote, originating lead and delivery work linked.
+            </p>
+          </div>
+          {quote.status === "accepted" && (quote.work_order_id || canCreateWorkOrder) && (
+            <Button
+              variant="outline"
+              disabled={creatingJob}
+              onClick={handleWorkOrder}
+              className="inline-flex items-center gap-1.5"
+            >
+              <Wrench className="w-4 h-4" />
+              {creatingJob ? "Creating…" : quote.work_order_id ? "Open work order" : "Create work order"}
+            </Button>
+          )}
+          {quote.lead_id && (
+            <Button asChild variant="outline">
+              <Link href={`/leads/${quote.lead_id}`}>Open lead</Link>
+            </Button>
+          )}
+        </div>
+      )}
 
       {/* Fact strip */}
       <FadeIn delay={80}>

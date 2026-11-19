@@ -45,10 +45,21 @@ import { registerVaultTools } from "./tools/vault-tools";
 import { registerPaymentDetailTools } from "./tools/payment-detail-tools";
 import { registerOutreachTools } from "./tools/outreach-tools";
 import { registerAssistantTools } from "./tools/assistant-tools";
+import { registerAcceptedQuoteWorkOrderTools } from "./tools/accepted-quote-work-order";
 import { ilikeAcross } from "@/lib/pg-filter";
 import { createLeadAccount, ensureAccountForLead } from "@/lib/lifecycle/accounts";
+import { deleteLeadRecord } from "@/lib/leads/delete";
 import { convertAcceptedQuoteToInvoice, issueQuoteAcceptanceCapability } from "@/lib/lifecycle/quotes";
+import { issueSharedQuoteAcceptance } from "@/lib/lifecycle/quote-share";
 import { setLeadStage } from "@/lib/lifecycle/stages";
+import { filterLifecycleAccounts, getLifecycleAccount, listLifecycleAccounts } from "@/lib/lifecycle/customer-reads";
+import { executeCreateLeadTool } from "./tools/create-lead";
+import { registerInboundEnquiryTools } from "./tools/inbound-enquiry";
+import { registerInboundReviewTools } from "./tools/inbound-reviews";
+import { registerLeadWebhookTools } from "./tools/lead-webhook-tools";
+import { assertMcpLeadTaskWrite, assertMcpTaskMutation, mcpMayReadLeadTasks } from "@/lib/tasks/mcp-access";
+import { normalizeOptionalEmail } from "@/lib/contacts/email";
+import { normalizeOptionalPhone } from "@/lib/contacts/phone";
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -158,25 +169,24 @@ export function registerTools(register: ToolFn): void {
       }
     });
 
+  registerAcceptedQuoteWorkOrderTools(tool);
+
   // ===== CUSTOMERS =====
   tool("list_customers", "List customers for the business. Optionally filter by a search term against name/email/company.",
     { search: z.string().optional(), limit: z.number().int().min(1).max(200).optional() },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "customers:read");
-      let q = t(ctx, "customers").select("id, name, company, email, phone, address, city, postcode, archived")
-        .eq("business_id", ctx.businessId).eq("lifecycle_stage", "client").order("name").limit(args.limit ?? 50);
-      if (args.search) q = q.or(ilikeAcross(["name", "email", "company"], args.search));
-      const { data, error } = await q;
-      if (error) throw error;
-      return text(data);
+      const accounts = await listLifecycleAccounts(ctx.sb, ctx.businessId, "customer");
+      return text(filterLifecycleAccounts(accounts, args.search, args.limit ?? 50).map(({
+        id, name, company, email, phone, address, city, postcode, archived,
+      }) => ({ id, name, company, email, phone, address, city, postcode, archived })));
     });
 
   tool("get_customer", "Get one customer with their invoices, quotes and work orders.",
     { customer_id: UUID },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "customers:read");
-      const { data: customer } = await t(ctx, "customers").select("*").eq("id", args.customer_id)
-        .eq("business_id", ctx.businessId).eq("lifecycle_stage", "client").maybeSingle();
+      const customer = await getLifecycleAccount(ctx.sb, ctx.businessId, args.customer_id, "customer");
       if (!customer) return errorText("Customer not found");
       const [{ data: invoices }, { data: quotes }, { data: workOrders }] = await Promise.all([
         t(ctx, "invoices").select("id, number, status, total, amount_paid, issue_date").eq("customer_id", args.customer_id).eq("business_id", ctx.businessId),
@@ -402,6 +412,9 @@ export function registerTools(register: ToolFn): void {
     });
 
   // ===== LEADS =====
+  registerInboundEnquiryTools(tool);
+  registerInboundReviewTools(tool);
+  registerLeadWebhookTools(tool);
   tool("list_leads", "List leads. Optionally filter by status (new/contacted/quoted/won/lost).",
     { status: z.string().optional(), limit: z.number().int().min(1).max(200).optional() },
     async (args, extra) => {
@@ -420,28 +433,8 @@ export function registerTools(register: ToolFn): void {
       suburb: z.string().optional(), service: z.string().optional(), source: z.string().optional(), notes: z.string().optional(),
     },
     async (args, extra) => {
-      const ctx = ctxFrom(extra); assertScope(ctx, "leads:write");
-      // upsert_lead handles dedup (it's the single ingest path). It's
-      // SECURITY INVOKER and requires p_user_id — the service-role client
-      // satisfies it.
-      const { data, error } = await ctx.sb.rpc("upsert_lead", {
-        p_business_id: ctx.businessId, p_user_id: ctx.userId, p_name: args.name,
-        p_phone: args.phone ?? null, p_email: args.email ?? null,
-        p_suburb: args.suburb ?? null, p_service: args.service ?? null,
-        p_source: args.source ?? "manual", p_notes: args.notes ?? null,
-      });
-      if (error) {
-        // Fall back to a plain insert (leads.user_id is NOT NULL).
-        const { data: ins, error: insErr } = await t(ctx, "leads").insert({
-          business_id: ctx.businessId, user_id: ctx.userId, name: args.name,
-          phone: args.phone ?? null, email: args.email ?? null,
-          suburb: args.suburb ?? null, service: args.service ?? null,
-          source: args.source ?? "manual", notes: args.notes ?? null, status: "new",
-        }).select().single();
-        if (insErr) throw insErr;
-        return text({ created: true, lead: ins });
-      }
-      return text({ created: true, lead: data });
+      const ctx = ctxFrom(extra);
+      return text(await executeCreateLeadTool(ctx, args, () => assertScope(ctx, "leads:write")));
     });
 
   tool("set_lead_status", "Update a lead's pipeline status. Won is payment-derived and cannot be set directly.",
@@ -501,9 +494,11 @@ export function registerTools(register: ToolFn): void {
     { status: z.string().optional(), limit: z.number().int().min(1).max(200).optional() },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "tasks:read");
-      let q = t(ctx, "tasks").select("id, title, description, status, priority, due_date, tags")
+      const mayReadLeadTasks = await mcpMayReadLeadTasks(ctx);
+      let q = t(ctx, "tasks").select("id, title, description, status, priority, assignee_user_id, due_date, tags, related_lead_id")
         .eq("business_id", ctx.businessId).order("position").limit(args.limit ?? 100);
       if (args.status) q = q.eq("status", args.status);
+      if (!mayReadLeadTasks) q = q.is("related_lead_id", null);
       const { data, error } = await q;
       if (error) throw error;
       return text(data);
@@ -514,16 +509,24 @@ export function registerTools(register: ToolFn): void {
       title: z.string().min(1), description: z.string().optional(),
       status: z.enum(["todo", "in_progress", "in_review", "done"]).optional(),
       priority: z.enum(["low", "normal", "high", "urgent"]).optional(),
-      due_date: z.string().optional(), tags: z.array(z.string()).optional(),
+      assignee_user_id: UUID.optional(),
+      due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), tags: z.array(z.string()).optional(),
+      related_lead_id: UUID.optional(),
     },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "tasks:write");
+      if (args.related_lead_id && (!args.due_date || !args.assignee_user_id)) {
+        return errorText("Lead follow-ups require both due_date and assignee_user_id.");
+      }
+      if (args.related_lead_id) await assertMcpLeadTaskWrite(ctx);
       const status = args.status ?? "todo";
       const { data: maxRow } = await t(ctx, "tasks").select("position").eq("business_id", ctx.businessId).eq("status", status).order("position", { ascending: false }).limit(1).maybeSingle();
       const { data, error } = await t(ctx, "tasks").insert({
         business_id: ctx.businessId, created_by: ctx.userId,
         title: args.title, description: args.description ?? null,
         status, priority: args.priority ?? "normal", due_date: args.due_date ?? null,
+        assignee_user_id: args.assignee_user_id ?? null,
+        related_lead_id: args.related_lead_id ?? null,
         tags: args.tags ?? [], position: (maxRow?.position ?? -1) + 1,
       }).select().single();
       if (error) throw error;
@@ -534,6 +537,7 @@ export function registerTools(register: ToolFn): void {
     { task_id: UUID, status: z.enum(["todo", "in_progress", "in_review", "done"]) },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "tasks:write");
+      await assertMcpTaskMutation(ctx, args.task_id);
       const { error } = await t(ctx, "tasks").update({ status: args.status }).eq("id", args.task_id).eq("business_id", ctx.businessId);
       if (error) throw error;
       return text({ updated: true });
@@ -1170,6 +1174,8 @@ export function registerTools(register: ToolFn): void {
       const ctx = ctxFrom(extra); assertScope(ctx, "leads:write");
       const { lead_id, ...patch } = args;
       const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+      if ("email" in clean) clean.email = normalizeOptionalEmail(clean.email);
+      if ("phone" in clean) clean.phone = normalizeOptionalPhone(clean.phone);
       if (Object.keys(clean).length === 0) return errorText("No fields to update.");
       const { data, error } = await t(ctx, "leads").update(clean).eq("id", lead_id).eq("business_id", ctx.businessId).select().single();
       if (error) throw error;
@@ -1180,8 +1186,7 @@ export function registerTools(register: ToolFn): void {
     { lead_id: UUID },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "leads:write");
-      const { error } = await t(ctx, "leads").delete().eq("id", args.lead_id).eq("business_id", ctx.businessId);
-      if (error) throw error;
+      await deleteLeadRecord(ctx.sb, ctx.businessId, args.lead_id);
       return text({ deleted: true });
     });
 
@@ -1419,14 +1424,21 @@ export function registerTools(register: ToolFn): void {
     });
 
   // ===== TASKS (update / delete) =====
-  tool("update_task", "Update a task's title / description / priority / due date / tags.",
+  tool("update_task", "Update a task, including its optional Lead follow-up assignment.",
     {
       task_id: UUID, title: z.string().optional(), description: z.string().optional(),
-      priority: z.enum(["low", "normal", "high", "urgent"]).optional(), due_date: z.string().optional(), tags: z.array(z.string()).optional(),
+      priority: z.enum(["low", "normal", "high", "urgent"]).optional(),
+      due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      assignee_user_id: UUID.nullable().optional(), related_lead_id: UUID.nullable().optional(),
+      tags: z.array(z.string()).optional(),
     },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "tasks:write");
       const { task_id, ...patch } = args;
+      if (args.related_lead_id && (!args.due_date || !args.assignee_user_id)) {
+        return errorText("Setting a Lead follow-up requires both due_date and assignee_user_id.");
+      }
+      await assertMcpTaskMutation(ctx, task_id, args.related_lead_id);
       const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
       if (Object.keys(clean).length === 0) return errorText("No fields to update.");
       const { data, error } = await t(ctx, "tasks").update(clean).eq("id", task_id).eq("business_id", ctx.businessId).select().single();
@@ -1438,6 +1450,7 @@ export function registerTools(register: ToolFn): void {
     { task_id: UUID },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "tasks:write");
+      await assertMcpTaskMutation(ctx, args.task_id);
       const { error } = await t(ctx, "tasks").delete().eq("id", args.task_id).eq("business_id", ctx.businessId);
       if (error) throw error;
       return text({ deleted: true });
@@ -1733,7 +1746,7 @@ export function registerTools(register: ToolFn): void {
   // ===== CUSTOMER PORTAL LINKS =====
   tool("get_portal_links",
     "Get shareable customer-portal (hub) links for a customer, plus optional deep links to a specific invoice / quote / report. The customer opens these without logging in. Pass a customer_id, or an invoice_id / quote_id / report_id to resolve the customer automatically.",
-    { customer_id: UUID.optional(), invoice_id: UUID.optional(), quote_id: UUID.optional(), report_id: UUID.optional() },
+    { customer_id: UUID.optional(), invoice_id: UUID.optional(), quote_id: UUID.optional(), report_id: UUID.optional(), include_acceptance: z.boolean().optional().describe("Explicitly generate a quote acceptance link (requires quotes:write and sales-write role). Replaces previous acceptance links; sends nothing.") },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "customers:read");
       let customerId = args.customer_id ?? null;
@@ -1747,11 +1760,21 @@ export function registerTools(register: ToolFn): void {
       await resolve("reports", args.report_id);
       if (!customerId) return errorText("Provide a customer_id, or an invoice/quote/report id that belongs to a customer.");
 
+      let acceptance: string | null = null;
+      if (args.include_acceptance) {
+        assertScope(ctx, "quotes:write");
+        if (!args.quote_id) return errorText("A quote_id is required for acceptance.");
+        acceptance = await issueSharedQuoteAcceptance(ctx.sb, {
+          businessId: ctx.businessId, actorUserId: ctx.userId, quoteId: args.quote_id, customerId,
+        });
+      }
+
       const token = await getOrMintPortalToken(ctx, customerId);
       const base = appBase();
       const out: Record<string, string> = { customer_id: customerId, hub_url: `${base}/portal/${token}` };
       if (args.invoice_id) out.invoice_url = `${base}/portal/${token}/invoice/${args.invoice_id}`;
       if (args.quote_id) out.quote_url = `${base}/portal/${token}/quote/${args.quote_id}`;
+      if (acceptance) out.acceptance_url = `${out.quote_url}?acceptance=${encodeURIComponent(acceptance)}`;
       if (args.report_id) out.report_url = `${base}/portal/${token}/report/${args.report_id}`;
       return text(out);
     });

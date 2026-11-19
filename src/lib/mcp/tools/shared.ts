@@ -30,6 +30,7 @@ interface AuthExtra {
   businessId: string;
   userId: string;
   scopes: ApiScope[];
+  keyId?: string;
 }
 
 /** Build the business-scoped context from the authenticated API key. */

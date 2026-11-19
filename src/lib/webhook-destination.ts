@@ -131,8 +131,24 @@ export async function resolveWebhookDestination(
   return { url, address, family: isIP(address) as 4 | 6 };
 }
 
-export const pinnedHttpsTransport: WebhookTransport = (destination, body, headers) => new Promise((resolve, reject) => {
-  const req = httpsRequest({
+export function createPinnedHttpsTransport(
+  requestImpl: typeof httpsRequest = httpsRequest,
+  wallClockTimeoutMs = 10_000,
+): WebhookTransport {
+  return (destination, body, headers) => new Promise((resolve, reject) => {
+  let settled = false;
+  let req: ReturnType<typeof httpsRequest> | undefined;
+  const finish = (result?: { statusCode: number }, error?: Error) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(wallClockTimer);
+    if (error) reject(error); else resolve(result!);
+  };
+  const wallClockTimer = setTimeout(() => {
+    finish(undefined, new Error("Webhook delivery failed"));
+    req?.destroy(new Error("Webhook delivery exceeded wall-clock limit"));
+  }, wallClockTimeoutMs);
+  req = requestImpl({
     protocol: "https:",
     hostname: destination.url.hostname.replace(/^\[|\]$/g, ""),
     port: 443,
@@ -143,13 +159,19 @@ export const pinnedHttpsTransport: WebhookTransport = (destination, body, header
     lookup: (_hostname, _options, callback) => callback(null, destination.address, destination.family),
     timeout: 10_000,
   }, (response) => {
-    response.resume();
-    resolve({ statusCode: response.statusCode ?? 0 });
+    const result = { statusCode: response.statusCode ?? 0 };
+    // Delivery diagnostics use headers only. Never retain or stream an
+    // untrusted response body, and do not let a slow body hold the worker.
+    response.destroy();
+    finish(result);
   });
   req.on("timeout", () => req.destroy(new Error("timeout")));
-  req.on("error", () => reject(new Error("Webhook delivery failed")));
+  req.on("error", () => finish(undefined, new Error("Webhook delivery failed")));
   req.end(body);
-});
+  });
+}
+
+export const pinnedHttpsTransport = createPinnedHttpsTransport();
 
 export async function postWebhookToValidatedDestination(
   rawUrl: string,

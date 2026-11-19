@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { FlatList, Modal, Pressable, Text, TextInput, View } from "react-native";
 import { ChevronDown, Search, X } from "lucide-react-native";
-import { supabase } from "@/lib/supabase";
+import { listMobileAccounts } from "@/lib/customer-reads";
 import { colors, radius, space } from "@/lib/theme";
 
 interface CustomerLite {
@@ -26,12 +26,8 @@ export function CustomerPicker({
 
   useEffect(() => {
     if (!open) return;
-    supabase.from("customers")
-      .select("id, name, email, phone, lifecycle_stage")
-      .eq("business_id", businessId)
-      .eq("archived", false)
-      .order("name", { ascending: true })
-      .then(({ data }) => setAll((data ?? []) as CustomerLite[]));
+    listMobileAccounts(businessId, "operational")
+      .then((data) => setAll(data as CustomerLite[]));
   }, [open, businessId]);
 
   const filtered = useMemo(() => {

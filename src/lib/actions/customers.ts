@@ -7,6 +7,7 @@ import { dispatchWebhook } from "@/lib/webhooks";
 import { emitAutomationEvent } from "@/lib/automations/emit";
 import type { Customer } from "@/types/database";
 import { createLeadAccount } from "@/lib/lifecycle/accounts";
+import { getLifecycleAccount, listLifecycleAccounts } from "@/lib/lifecycle/customer-reads";
 
 import { getUser } from "@/lib/auth";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -29,18 +30,12 @@ async function getCustomers(
 
   return unstable_cache(
     async () => {
-      // Bounded: this getter feeds list pages and pickers — an unbounded
-      // select was shipping every customer row (all columns) into the RSC
-      // payload on every consumer page. 1000 covers realistic tenants; a
-      // paginated getter is the follow-up if someone outgrows it.
-      let query = tbl(supabase, "customers").select("*").eq("business_id", businessId).order("name").limit(1000);
-      // A lead you have quoted has a contact row but is not a client until
-      // they pay; the Clients list would otherwise show them twice over.
-      if (stage) query = query.eq("lifecycle_stage", stage);
-      if (!includeArchived) query = query.eq("archived", false);
-      const { data, error } = await query;
-      if (error) throw error;
-      return data as Customer[];
+      return listLifecycleAccounts(
+        supabase,
+        businessId,
+        stage === "client" ? "customer" : "operational",
+        includeArchived,
+      );
     },
     // `stage` MUST be in the key: the Clients list asks for clients only and
     // the pickers ask for everyone, so sharing one entry would let whichever
@@ -69,27 +64,18 @@ async function getCustomer(id: string): Promise<Customer> {
 
   const businessId = await getActiveBizId(supabase, user.id);
 
-  const { data, error } = await tbl(supabase, "customers")
-    .select("*")
-    .eq("id", id)
-    .eq("business_id", businessId)
-    .single();
-  if (error) throw error;
-  return data as Customer;
+  const account = await getLifecycleAccount(supabase, businessId, id, "operational");
+  if (!account) throw new Error("Account not found");
+  return account;
 }
 
 export async function getCustomerOnly(id: string): Promise<Customer> {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
-  const { data, error } = await tbl(supabase, "customers")
-    .select("*")
-    .eq("id", id)
-    .eq("business_id", businessId)
-    .eq("lifecycle_stage", "client")
-    .single();
-  if (error) throw error;
-  return data as Customer;
+  const customer = await getLifecycleAccount(supabase, businessId, id, "customer");
+  if (!customer) throw new Error("Customer not found");
+  return customer;
 }
 
 /** Explicit detail lookup for billing/workflow account shells. */

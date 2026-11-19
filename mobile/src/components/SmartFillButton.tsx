@@ -6,6 +6,9 @@ import { supabase } from "@/lib/supabase";
 import { LineItem, newLineItem } from "./LineItemsEditor";
 import { colors, radius, space } from "@/lib/theme";
 import { newOperationId } from "@/lib/payments-ledger";
+import { listMobileCustomers } from "@/lib/customer-reads";
+import { useActiveBusiness } from "@/lib/active-business";
+import { canEdit } from "@/lib/permissions";
 
 interface SmartFillResult {
   existing_customer_id: string | null;
@@ -39,6 +42,7 @@ export function SmartFillButton({
     terms: string;
   }) => void;
 }) {
+  const { role } = useActiveBusiness();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -81,14 +85,17 @@ export function SmartFillButton({
   };
 
   const run = async () => {
+    if (!canEdit(role)) {
+      Alert.alert("Read-only access", "Your role cannot create lead accounts or sales documents.");
+      return;
+    }
     if (!text.trim()) { Alert.alert("Paste something first", "Drop in an email, scope of works, or rough notes."); return; }
     setBusy(true);
     try {
       // Pull customer list so the AI can match an existing one
-      const { data: customersData } = await supabase
-        .from("customers").select("id, name, company, email")
-        .eq("business_id", businessId).eq("archived", false).limit(500);
-      const customers = (customersData ?? []) as Array<{ id: string; name: string; company: string | null; email: string | null }>;
+      const customers = (await listMobileCustomers(businessId)).map(({
+        id, name, company, email,
+      }) => ({ id, name, company, email }));
 
       const base = process.env.EXPO_PUBLIC_APP_URL ?? "https://kireihq.com";
       const res = await fetch(`${base}/api/ai`, {

@@ -30,6 +30,19 @@ export const STAGES: StageDef[] = [
   { status: "lost",      label: "Lost",      dot: "bg-rose-500",    soft: "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300",          rail: "border-l-rose-500",    cardBg: "bg-rose-50/70 dark:bg-rose-950/20" },
 ];
 
+// Keep every database lifecycle stage visible, including automated stages.
+STAGES.splice(2, 0,
+  { ...STAGES[1], status: "engaged", label: "Engaged" },
+  { ...STAGES[1], status: "qualified", label: "Qualified" },
+);
+STAGES.splice(5, 0,
+  { ...STAGES[4], status: "proposal_sent", label: "Proposal sent" },
+  { ...STAGES[4], status: "awaiting_payment", label: "Awaiting payment" },
+);
+STAGES.push({ ...STAGES[STAGES.length - 1], status: "disqualified", label: "Disqualified" });
+
+export const canManuallySetLeadStage = (status: LeadStatus, current?: LeadStatus) => status !== "won" && current !== "won";
+
 export const STAGE_BY_STATUS: Record<LeadStatus, StageDef> = Object.fromEntries(
   STAGES.map((s) => [s.status, s])
 ) as Record<LeadStatus, StageDef>;
@@ -38,7 +51,6 @@ export const STAGE_BY_STATUS: Record<LeadStatus, StageDef> = Object.fromEntries(
 export const NEXT_STATUS: Partial<Record<LeadStatus, LeadStatus>> = {
   new: "contacted",
   contacted: "quoted",
-  quoted: "won",
 };
 
 /** Friendly labels for known sources. Anything else is title-cased. */
@@ -79,6 +91,7 @@ export interface LeadActionHandlers {
   onMove: (id: string, status: LeadStatus) => void;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
+  deletionBlockReason?: (id: string) => string | null;
   onConvert: (id: string, target: ConvertTarget) => void;
   onAddAsContact: (id: string) => void;
   /** Open the lead's side drawer (details + tags + notes). */

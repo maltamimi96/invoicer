@@ -91,6 +91,15 @@ describe("what must never be redirected", () => {
       }
     });
   });
+
+  it("never redirects worker, fallback, manifest or reachability assets", () => {
+    withAppHost(APP, () => {
+      for (const p of ["/sw.js", "/offline.html", "/manifest.json", "/app-reachability"]) {
+        expect(hostRedirectTarget(SITE, p)).toBeNull();
+        expect(hostRedirectTarget(APP, p)).toBeNull();
+      }
+    });
+  });
 });
 
 describe("www counts as the marketing host", () => {

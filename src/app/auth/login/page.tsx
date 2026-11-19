@@ -3,7 +3,6 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { motion } from "framer-motion";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -69,11 +68,7 @@ export default function LoginPage() {
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, ease: "easeOut" }}
-    >
+    <div>
       {/* Invite banner for users who already have an account */}
       {inviteEmail && inviteBiz && (
         <div className="flex items-center gap-3 p-3.5 rounded-xl bg-blue-50 border border-blue-200 mb-6">
@@ -156,6 +151,6 @@ export default function LoginPage() {
           Sign up
         </Link>
       </p>
-    </motion.div>
+    </div>
   );
 }

@@ -13,7 +13,7 @@
  * interaction.
  */
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   DndContext, DragOverlay, PointerSensor, useSensor, useSensors,
   useDraggable, useDroppable, closestCorners,
@@ -21,7 +21,7 @@ import {
 } from "@dnd-kit/core";
 import { motion, AnimatePresence } from "framer-motion";
 import { LeadCard } from "./lead-card";
-import { STAGES, type LeadActionHandlers } from "./lead-shared";
+import { STAGES, canManuallySetLeadStage, type LeadActionHandlers } from "./lead-shared";
 import type { Lead, LeadStatus } from "@/types/database";
 
 function DraggableCard({
@@ -33,7 +33,7 @@ function DraggableCard({
   busy: boolean;
   handlers: LeadActionHandlers;
 }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: lead.id });
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: lead.id, disabled: lead.status === "won" });
 
   return (
     <motion.div
@@ -70,7 +70,7 @@ function Column({
   busyId: string | null;
   handlers: LeadActionHandlers;
 }) {
-  const { setNodeRef, isOver } = useDroppable({ id: status });
+  const { setNodeRef, isOver } = useDroppable({ id: status, disabled: !canManuallySetLeadStage(status) });
 
   return (
     <div className="flex flex-col gap-2 w-[280px] shrink-0 xl:w-auto xl:shrink">
@@ -124,6 +124,7 @@ export function LeadsBoard({
   busyId: string | null;
   handlers: LeadActionHandlers;
 }) {
+  const dndContextId = useId();
   const [activeId, setActiveId] = useState<string | null>(null);
 
   // A few px of travel before a drag starts, so clicking the actions menu or a
@@ -137,14 +138,15 @@ export function LeadsBoard({
   const onDragEnd = (e: DragEndEvent) => {
     setActiveId(null);
     const overId = e.over?.id as LeadStatus | undefined;
-    if (!overId) return;
+    if (!overId || !canManuallySetLeadStage(overId)) return;
 
     const lead = leads.find((l) => l.id === e.active.id);
-    if (lead && lead.status !== overId) handlers.onMove(lead.id, overId);
+    if (lead && lead.status !== overId && canManuallySetLeadStage(overId, lead.status)) handlers.onMove(lead.id, overId);
   };
 
   return (
     <DndContext
+      id={dndContextId}
       sensors={sensors}
       collisionDetection={closestCorners}
       onDragStart={(e: DragStartEvent) => setActiveId(String(e.active.id))}

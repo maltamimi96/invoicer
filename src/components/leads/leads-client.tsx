@@ -47,6 +47,10 @@ import {
 import { addLeadAsContact } from "@/lib/actions/contacts";
 import type { Lead, LeadStatus, LeadSource, LeadTagPreset } from "@/types/database";
 import { BUILT_IN_LEAD_SOURCES } from "@/types/database";
+import type { LeadCalendarFollowUp } from "@/lib/leads/calendar-followups";
+import { normalizeOptionalEmail } from "@/lib/contacts/email";
+import { normalizeOptionalPhone } from "@/lib/contacts/phone";
+import { normalizeContactInput } from "@/lib/contacts/input";
 
 type View = "board" | "list" | "calendar";
 const VIEWS: { id: View; label: string; icon: typeof LayoutGrid }[] = [
@@ -66,7 +70,19 @@ const EMPTY_FORM: NewLeadForm = {
   service: "", property_type: "", timing: "", notes: "", source: "manual",
 };
 
-export function LeadsClient({ leads: initial, tagPresets: initialPresets = [] }: { leads: Lead[]; tagPresets?: LeadTagPreset[] }) {
+export function LeadsClient({
+  leads: initial,
+  deletionProtection = {},
+  tagPresets: initialPresets = [],
+  followUps = [],
+  followUpsAvailable = true,
+}: {
+  leads: Lead[];
+  deletionProtection?: Record<string, string>;
+  tagPresets?: LeadTagPreset[];
+  followUps?: LeadCalendarFollowUp[];
+  followUpsAvailable?: boolean;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -75,6 +91,7 @@ export function LeadsClient({ leads: initial, tagPresets: initialPresets = [] }:
   const [busyId, setBusyId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [addError, setAddError] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState<NewLeadForm>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
@@ -130,14 +147,17 @@ export function LeadsClient({ leads: initial, tagPresets: initialPresets = [] }:
       await deleteLead(deleteId);
       setLeads((prev) => prev.filter((l) => l.id !== deleteId));
       toast.success("Lead deleted");
-    } catch {
-      toast.error("Couldn't delete the lead");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Couldn't delete the lead");
     }
     setDeleteId(null);
   };
 
   const handleAdd = async () => {
-    if (!form.name.trim()) { toast.error("A name is required"); return; }
+    setAddError(null);
+    if (!form.name.trim()) { setAddError("A name is required."); return; }
+    try { normalizeContactInput({ email: form.email, phone: form.phone }); }
+    catch (error) { setAddError(error instanceof Error ? error.message : "Check the contact details."); return; }
     setSaving(true);
     try {
       const lead = await createLead({
@@ -154,9 +174,10 @@ export function LeadsClient({ leads: initial, tagPresets: initialPresets = [] }:
       setLeads((prev) => [lead, ...prev]);
       setForm(EMPTY_FORM);
       setShowAdd(false);
+      setAddError(null);
       toast.success("Lead added");
-    } catch {
-      toast.error("Couldn't add the lead");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Couldn't add the lead");
     }
     setSaving(false);
   };
@@ -221,12 +242,17 @@ export function LeadsClient({ leads: initial, tagPresets: initialPresets = [] }:
     if (!editLead) return;
     setSaving(true);
     try {
-      await updateLead(editLead.id, editForm);
-      setLeads((prev) => prev.map((l) => (l.id === editLead.id ? { ...l, ...editForm } : l)));
+      const normalized = {
+        ...editForm,
+        email: normalizeOptionalEmail(editForm.email) ?? null,
+        phone: normalizeOptionalPhone(editForm.phone) ?? null,
+      };
+      await updateLead(editLead.id, normalized);
+      setLeads((prev) => prev.map((l) => (l.id === editLead.id ? { ...l, ...normalized } : l)));
       setEditLead(null);
       toast.success("Lead updated");
-    } catch {
-      toast.error("Couldn't update the lead");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Couldn't update the lead");
     }
     setSaving(false);
   };
@@ -234,7 +260,12 @@ export function LeadsClient({ leads: initial, tagPresets: initialPresets = [] }:
   const handlers: LeadActionHandlers = {
     onMove: handleMove,
     onEdit: openEdit,
-    onDelete: (id) => setDeleteId(id),
+    onDelete: (id) => {
+      const reason = deletionProtection[id];
+      if (reason) { toast.error(reason); return; }
+      setDeleteId(id);
+    },
+    deletionBlockReason: (id) => deletionProtection[id] ?? null,
     onConvert: handleConvert,
     onAddAsContact: handleAddAsContact,
     onOpen: (id) => setOpenId(id),
@@ -333,7 +364,15 @@ export function LeadsClient({ leads: initial, tagPresets: initialPresets = [] }:
         >
           {view === "board" && <LeadsBoard leads={filtered} busyId={busyId} handlers={handlers} />}
           {view === "list" && <LeadsList leads={filtered} busyId={busyId} handlers={handlers} />}
-          {view === "calendar" && <LeadsCalendar leads={filtered} busyId={busyId} handlers={handlers} />}
+          {view === "calendar" && (
+            <LeadsCalendar
+              leads={filtered}
+              followUps={followUps}
+              followUpsAvailable={followUpsAvailable}
+              busyId={busyId}
+              handlers={handlers}
+            />
+          )}
         </motion.div>
       </AnimatePresence>
 
@@ -343,36 +382,37 @@ export function LeadsClient({ leads: initial, tagPresets: initialPresets = [] }:
           <DialogHeader><DialogTitle>Add lead</DialogTitle></DialogHeader>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-2">
             <div className="col-span-full space-y-1.5">
-              <Label>Name *</Label>
-              <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="John Smith" />
+              <Label htmlFor="new-lead-name">Name *</Label>
+              <Input id="new-lead-name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="John Smith" />
             </div>
             <div className="space-y-1.5">
-              <Label>Phone</Label>
-              <Input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} placeholder="0400 000 000" />
+              <Label htmlFor="new-lead-phone">Phone</Label>
+              <Input id="new-lead-phone" type="tel" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} placeholder="0400 000 000" />
             </div>
             <div className="space-y-1.5">
-              <Label>Email</Label>
-              <Input value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} placeholder="john@example.com" />
+              <Label htmlFor="new-lead-email">Email</Label>
+              <Input id="new-lead-email" type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} placeholder="john@example.com" />
             </div>
             <div className="space-y-1.5">
-              <Label>Suburb</Label>
-              <Input value={form.suburb} onChange={(e) => setForm((f) => ({ ...f, suburb: e.target.value }))} placeholder="Sydney" />
+              <Label htmlFor="new-lead-suburb">Suburb</Label>
+              <Input id="new-lead-suburb" value={form.suburb} onChange={(e) => setForm((f) => ({ ...f, suburb: e.target.value }))} placeholder="Sydney" />
             </div>
             <div className="space-y-1.5">
-              <Label>Service</Label>
-              <Input value={form.service} onChange={(e) => setForm((f) => ({ ...f, service: e.target.value }))} placeholder="Gutter cleaning" />
+              <Label htmlFor="new-lead-service">Service</Label>
+              <Input id="new-lead-service" value={form.service} onChange={(e) => setForm((f) => ({ ...f, service: e.target.value }))} placeholder="Gutter cleaning" />
             </div>
             <div className="space-y-1.5">
-              <Label>Property type</Label>
-              <Input value={form.property_type} onChange={(e) => setForm((f) => ({ ...f, property_type: e.target.value }))} placeholder="Residential" />
+              <Label htmlFor="new-lead-property-type">Property type</Label>
+              <Input id="new-lead-property-type" value={form.property_type} onChange={(e) => setForm((f) => ({ ...f, property_type: e.target.value }))} placeholder="Residential" />
             </div>
             <div className="space-y-1.5">
-              <Label>Timing</Label>
-              <Input value={form.timing} onChange={(e) => setForm((f) => ({ ...f, timing: e.target.value }))} placeholder="ASAP" />
+              <Label htmlFor="new-lead-timing">Timing</Label>
+              <Input id="new-lead-timing" value={form.timing} onChange={(e) => setForm((f) => ({ ...f, timing: e.target.value }))} placeholder="ASAP" />
             </div>
             <div className="space-y-1.5">
-              <Label>Source</Label>
+              <Label htmlFor="new-lead-source">Source</Label>
               <Input
+                id="new-lead-source"
                 list="lead-source-suggestions"
                 value={form.source}
                 onChange={(e) => setForm((f) => ({ ...f, source: e.target.value }))}
@@ -391,10 +431,11 @@ export function LeadsClient({ leads: initial, tagPresets: initialPresets = [] }:
               <p className="text-[11px] text-muted-foreground">Pick a suggestion or type your own.</p>
             </div>
             <div className="col-span-full space-y-1.5">
-              <Label>Notes</Label>
-              <Textarea value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} rows={3} placeholder="Anything else worth knowing…" />
+              <Label htmlFor="new-lead-notes">Notes</Label>
+              <Textarea id="new-lead-notes" value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} rows={3} placeholder="Anything else worth knowing…" />
             </div>
           </div>
+          {addError && <p role="alert" className="text-sm text-destructive">{addError}</p>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowAdd(false)}>Cancel</Button>
             <Button onClick={handleAdd} disabled={saving}>{saving ? "Saving…" : "Add lead"}</Button>
@@ -412,12 +453,12 @@ export function LeadsClient({ leads: initial, tagPresets: initialPresets = [] }:
               <Input value={editForm.name ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))} />
             </div>
             <div className="space-y-1.5">
-              <Label>Phone</Label>
-              <Input value={editForm.phone ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))} />
+              <Label htmlFor="lead-edit-phone">Phone</Label>
+              <Input id="lead-edit-phone" type="tel" value={editForm.phone ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))} />
             </div>
             <div className="space-y-1.5">
-              <Label>Email</Label>
-              <Input value={editForm.email ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))} />
+              <Label htmlFor="lead-edit-email">Email</Label>
+              <Input id="lead-edit-email" type="email" value={editForm.email ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))} />
             </div>
             <div className="space-y-1.5">
               <Label>Suburb</Label>
@@ -462,7 +503,7 @@ export function LeadsClient({ leads: initial, tagPresets: initialPresets = [] }:
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete lead?</AlertDialogTitle>
-            <AlertDialogDescription>This can&apos;t be undone.</AlertDialogDescription>
+            <AlertDialogDescription>This can&apos;t be undone. Leads linked to converted prospects must be kept as conversion history.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>

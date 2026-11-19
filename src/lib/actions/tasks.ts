@@ -11,6 +11,10 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveBizId } from "@/lib/active-business";
 import { getUser } from "@/lib/auth";
+import {
+  createTaskInputSchema,
+  updateTaskInputSchema,
+} from "@/lib/tasks/input";
 
 export type TaskStatus = "todo" | "in_progress" | "in_review" | "done";
 export type TaskPriority = "low" | "normal" | "high" | "urgent";
@@ -31,6 +35,7 @@ export type Task = {
   related_work_order_id: string | null;
   related_customer_id: string | null;
   related_contact_id: string | null;
+  related_lead_id: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -46,6 +51,15 @@ async function ctx() {
   return { supabase, user, businessId };
 }
 
+function revalidateTaskViews(...leadIds: Array<string | null | undefined>) {
+  revalidatePath("/tasks");
+  const affectedLeadIds = new Set(leadIds.filter((value): value is string => Boolean(value)));
+  if (affectedLeadIds.size > 0) revalidatePath("/leads");
+  for (const leadId of affectedLeadIds) {
+    revalidatePath(`/leads/${leadId}`);
+  }
+}
+
 export async function listTasks(): Promise<Task[]> {
   const { supabase, businessId } = await ctx();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -59,21 +73,8 @@ export async function listTasks(): Promise<Task[]> {
   return (data ?? []) as Task[];
 }
 
-const createSchema = z.object({
-  title: z.string().min(1).max(300),
-  description: z.string().max(5000).optional().nullable(),
-  status: z.enum(STATUSES).default("todo"),
-  priority: z.enum(PRIORITIES).default("normal"),
-  assignee_user_id: z.string().uuid().optional().nullable(),
-  due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
-  tags: z.array(z.string().max(40)).max(20).optional(),
-  related_work_order_id: z.string().uuid().optional().nullable(),
-  related_customer_id: z.string().uuid().optional().nullable(),
-  related_contact_id: z.string().uuid().optional().nullable(),
-});
-
-export async function createTask(input: z.input<typeof createSchema>): Promise<Task> {
-  const args = createSchema.parse(input);
+export async function createTask(input: z.input<typeof createTaskInputSchema>): Promise<Task> {
+  const args = createTaskInputSchema.parse(input);
   const { supabase, user, businessId } = await ctx();
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -103,6 +104,7 @@ export async function createTask(input: z.input<typeof createSchema>): Promise<T
       related_work_order_id: args.related_work_order_id ?? null,
       related_customer_id: args.related_customer_id ?? null,
       related_contact_id: args.related_contact_id ?? null,
+      related_lead_id: args.related_lead_id ?? null,
       position: nextPosition,
       created_by: user.id,
     })
@@ -110,30 +112,26 @@ export async function createTask(input: z.input<typeof createSchema>): Promise<T
     .single();
 
   if (error) throw new Error(error.message);
-  revalidatePath("/tasks");
+  revalidateTaskViews(args.related_lead_id);
   return data as Task;
 }
 
-const updateSchema = z.object({
-  id: z.string().uuid(),
-  title: z.string().min(1).max(300).optional(),
-  description: z.string().max(5000).nullable().optional(),
-  priority: z.enum(PRIORITIES).optional(),
-  assignee_user_id: z.string().uuid().nullable().optional(),
-  due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  tags: z.array(z.string().max(40)).max(20).optional(),
-  related_work_order_id: z.string().uuid().nullable().optional(),
-  related_customer_id: z.string().uuid().nullable().optional(),
-  related_contact_id: z.string().uuid().nullable().optional(),
-});
-
-export async function updateTask(input: z.input<typeof updateSchema>): Promise<Task> {
-  const args = updateSchema.parse(input);
+export async function updateTask(input: z.input<typeof updateTaskInputSchema>): Promise<Task> {
+  const args = updateTaskInputSchema.parse(input);
   const { supabase, businessId } = await ctx();
+  // Capture previous provenance so moving a follow-up refreshes both Lead
+  // panels instead of leaving the old Lead's list stale.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: previous } = await (supabase as any)
+    .from("tasks")
+    .select("related_lead_id")
+    .eq("id", args.id)
+    .eq("business_id", businessId)
+    .maybeSingle();
   const patch: Record<string, unknown> = {};
   for (const k of [
     "title", "description", "priority", "assignee_user_id", "due_date",
-    "tags", "related_work_order_id", "related_customer_id", "related_contact_id",
+    "tags", "related_work_order_id", "related_customer_id", "related_contact_id", "related_lead_id",
   ] as const) {
     if (args[k] !== undefined) patch[k] = args[k];
   }
@@ -146,7 +144,7 @@ export async function updateTask(input: z.input<typeof updateSchema>): Promise<T
     .select()
     .single();
   if (error) throw new Error(error.message);
-  revalidatePath("/tasks");
+  revalidateTaskViews(previous?.related_lead_id, data.related_lead_id);
   return data as Task;
 }
 
@@ -156,6 +154,21 @@ const moveSchema = z.object({
   position: z.number().int().min(0),
 });
 
+/** Set completion explicitly without reordering or editing other task fields. */
+export async function setFollowUpCompletion(input: { id: string; completed: boolean }): Promise<Task> {
+  const args = z.object({ id: z.string().uuid(), completed: z.boolean() }).strict().parse(input);
+  const { supabase, businessId } = await ctx();
+  // RLS enforces owner/admin/editor access; single() rejects denied or missing rows.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase as any).from("tasks")
+    .update({ status: args.completed ? "done" : "todo" })
+    .eq("id", args.id).eq("business_id", businessId)
+    .not("related_lead_id", "is", null).select().single();
+  if (error) throw new Error("Could not update this follow-up. Check your access and try again.");
+  revalidateTaskViews(data.related_lead_id);
+  return data as Task;
+}
+
 /**
  * Move a task to (status, position). Re-numbers the destination column so the
  * task lands at the requested index; other columns are left alone. Source-column
@@ -164,6 +177,14 @@ const moveSchema = z.object({
 export async function moveTask(input: z.input<typeof moveSchema>): Promise<void> {
   const args = moveSchema.parse(input);
   const { supabase, businessId } = await ctx();
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: movedTask } = await (supabase as any)
+    .from("tasks")
+    .select("related_lead_id")
+    .eq("id", args.id)
+    .eq("business_id", businessId)
+    .maybeSingle();
 
   // Pull all tasks currently in the destination column (excluding the one being moved)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -199,7 +220,7 @@ export async function moveTask(input: z.input<typeof moveSchema>): Promise<void>
     if (error) throw new Error(error.message);
   }
 
-  revalidatePath("/tasks");
+  revalidateTaskViews(movedTask?.related_lead_id);
 }
 
 const assignSchema = z.object({
@@ -218,11 +239,18 @@ export async function deleteTask(input: z.input<typeof deleteSchema>): Promise<v
   const args = deleteSchema.parse(input);
   const { supabase, businessId } = await ctx();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: existing } = await (supabase as any)
+    .from("tasks")
+    .select("related_lead_id")
+    .eq("id", args.id)
+    .eq("business_id", businessId)
+    .maybeSingle();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error } = await (supabase as any)
     .from("tasks")
     .delete()
     .eq("id", args.id)
     .eq("business_id", businessId);
   if (error) throw new Error(error.message);
-  revalidatePath("/tasks");
+  revalidateTaskViews(existing?.related_lead_id);
 }

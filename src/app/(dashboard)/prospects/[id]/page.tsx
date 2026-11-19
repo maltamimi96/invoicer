@@ -14,6 +14,8 @@ export default async function ProspectDetailPage({ params }: { params: Promise<{
 
   const prospect = await getProspect(id);
   if (!prospect) notFound();
-  const activities = await listProspectActivities(id);
-  return <ProspectDetail prospect={prospect} activities={activities} />;
+  const activityResult = await listProspectActivities(id)
+    .then((activities) => ({ activities, available: true }))
+    .catch(() => ({ activities: [], available: false }));
+  return <ProspectDetail prospect={prospect} activities={activityResult.activities} activityAvailable={activityResult.available} />;
 }

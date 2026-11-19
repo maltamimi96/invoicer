@@ -7,7 +7,7 @@
 
 import { NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { ApiScope } from "@/types/database";
+import { expandApiScopes, type ApiScope } from "@/types/database";
 
 export interface ApiKeyContext {
   businessId: string;
@@ -119,7 +119,7 @@ export async function authenticateApiKey(req: NextRequest): Promise<ApiKeyContex
 // ── Scope checking ───────────────────────────────────────────────────────────
 
 export function requireScope(scopes: ApiScope[], required: ApiScope): boolean {
-  return scopes.includes(required);
+  return scopes.includes(required) || expandApiScopes(scopes).includes(required);
 }
 
 // ── Key generation ───────────────────────────────────────────────────────────

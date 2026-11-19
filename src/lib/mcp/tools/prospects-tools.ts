@@ -8,6 +8,13 @@ import { ctxFrom, UUID, type ToolFn } from "./shared";
 import { sendToProspects } from "@/lib/prospects/outreach";
 import { ilikeAcross } from "@/lib/pg-filter";
 import { promoteProspectToLead } from "@/lib/lifecycle/prospects";
+import { fetchProspectActivityTimeline, prospectActivityRoleMayRead } from "@/lib/prospects/activity";
+import { resolveBusinessRole } from "@/lib/authz/business-action-server";
+import { assertProspectStatusPatchAllowed } from "@/lib/prospects/status-policy";
+import { normalizeOptionalEmail } from "@/lib/contacts/email";
+import { normalizeOptionalPhone } from "@/lib/contacts/phone";
+import { normalizeContactInput } from "@/lib/contacts/input";
+import { deleteProspectRecords } from "@/lib/prospects/delete";
 
 const STATUS = z.enum(["new", "contacted", "responded", "qualified", "unqualified", "converted"]);
 const PFIELDS = {
@@ -18,9 +25,10 @@ const PFIELDS = {
 const clean = (v?: string) => (v?.trim() ? v.trim() : null);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function row(businessId: string, userId: string, p: any) {
+  const contacts = normalizeContactInput(p);
   return {
-    business_id: businessId, user_id: userId, name: clean(p.name), email: clean(p.email)?.toLowerCase() ?? null,
-    phone: clean(p.phone), company: clean(p.company), title: clean(p.title), website: clean(p.website),
+    business_id: businessId, user_id: userId, name: clean(p.name), email: contacts.email ?? null,
+    phone: contacts.phone ?? null, company: clean(p.company), title: clean(p.title), website: clean(p.website),
     source: clean(p.source) ?? "import", status: p.status ?? "new", tags: p.tags ?? [], notes: clean(p.notes), custom_fields: p.custom_fields ?? {},
   };
 }
@@ -47,6 +55,15 @@ export function registerProspectTools(tool: ToolFn): void {
       const { data } = await t(ctx, "prospects").select("*").eq("id", args.prospect_id).eq("business_id", ctx.businessId).maybeSingle();
       if (!data) return errorText("Prospect not found");
       return text(data);
+    });
+
+  tool("list_prospect_activities", "List a prospect's notes, emails and authoritative conversion history.",
+    { prospect_id: UUID, limit: z.number().int().min(1).max(100).optional() },
+    async (args, extra) => {
+      const ctx = ctxFrom(extra); assertScope(ctx, "prospects:read");
+      const role = await resolveBusinessRole(ctx.sb, ctx.userId, ctx.businessId);
+      if (!prospectActivityRoleMayRead(role)) throw new Error("Forbidden");
+      return text(await fetchProspectActivityTimeline(ctx.sb, ctx.businessId, args.prospect_id, args.limit ?? 100));
     });
 
   tool("create_prospect", "Add a prospect to the cold list.",
@@ -81,8 +98,15 @@ export function registerProspectTools(tool: ToolFn): void {
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "prospects:write");
       const { prospect_id, ...rest } = args;
+      const normalizedEmail = rest.email === undefined ? undefined : normalizeOptionalEmail(rest.email);
+      const normalizedPhone = rest.phone === undefined ? undefined : normalizeOptionalPhone(rest.phone);
+      const { data: current, error: currentError } = await t(ctx, "prospects")
+        .select("status, lead_id").eq("id", prospect_id).eq("business_id", ctx.businessId).maybeSingle();
+      if (currentError || !current) return errorText("Prospect not found or unavailable.");
+      assertProspectStatusPatchAllowed(current, rest.status);
       const c = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
-      if ("email" in c && typeof c.email === "string") c.email = c.email.toLowerCase();
+      if ("email" in c) c.email = normalizedEmail;
+      if ("phone" in c) c.phone = normalizedPhone;
       if (Object.keys(c).length === 0) return errorText("No fields to update.");
       const { error } = await t(ctx, "prospects").update(c).eq("id", prospect_id).eq("business_id", ctx.businessId);
       if (error) throw error;
@@ -93,8 +117,7 @@ export function registerProspectTools(tool: ToolFn): void {
     { prospect_id: UUID },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "prospects:write");
-      const { error } = await t(ctx, "prospects").delete().eq("id", args.prospect_id).eq("business_id", ctx.businessId);
-      if (error) throw error;
+      await deleteProspectRecords(ctx.sb, ctx.businessId, [args.prospect_id]);
       return text({ deleted: true });
     });
 
@@ -115,9 +138,8 @@ export function registerProspectTools(tool: ToolFn): void {
     { prospect_ids: z.array(UUID).min(1).max(1000) },
     async (args, extra) => {
       const ctx = ctxFrom(extra); assertScope(ctx, "prospects:write");
-      const { error } = await t(ctx, "prospects").delete().in("id", args.prospect_ids).eq("business_id", ctx.businessId);
-      if (error) throw error;
-      return text({ deleted: args.prospect_ids.length });
+      const deleted = await deleteProspectRecords(ctx.sb, ctx.businessId, args.prospect_ids);
+      return text({ deleted });
     });
 
   tool("email_prospects", "Email one or more prospects (merge fields {{first_name}} {{name}} {{company}}). Adds an unsubscribe link + skips suppressed contacts. Requires email:send.",

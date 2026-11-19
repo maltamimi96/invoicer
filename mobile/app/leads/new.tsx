@@ -5,6 +5,7 @@ import { Stack, useRouter } from "expo-router";
 import { ArrowLeft, Check } from "lucide-react-native";
 import { supabase } from "@/lib/supabase";
 import { useActiveBusiness } from "@/lib/active-business";
+import { canEdit } from "@/lib/permissions";
 import { colors, radius, space } from "@/lib/theme";
 
 const SOURCE_PRESETS = [
@@ -23,7 +24,7 @@ function fmtSource(s: string): string {
 
 export default function NewLead() {
   const router = useRouter();
-  const { active } = useActiveBusiness();
+  const { active, role } = useActiveBusiness();
   const [busy, setBusy] = useState(false);
 
   const [name, setName]       = useState("");
@@ -36,6 +37,10 @@ export default function NewLead() {
   const [source, setSource]   = useState("manual");
 
   const submit = async () => {
+    if (!canEdit(role)) {
+      Alert.alert("Read-only access", "Your role cannot create leads.");
+      return;
+    }
     if (!active || !name.trim()) {
       Alert.alert("Name required", "Add a name for this lead.");
       return;

@@ -9,6 +9,7 @@ import {
 } from "lucide-react-native";
 import { supabase } from "@/lib/supabase";
 import { useActiveBusiness } from "@/lib/active-business";
+import { canManageTeam, isOwner, type Role as BusinessRole } from "@/lib/permissions";
 import { colors, radius, space } from "@/lib/theme";
 import { Avatar } from "@/components/Avatar";
 import { EmptyState } from "@/components/EmptyState";
@@ -75,7 +76,7 @@ const STATUS_BADGE: Record<Member["status"], { bg: string; fg: string; label: st
 export default function TeamScreen() {
   const router = useRouter();
   const { active, role } = useActiveBusiness();
-  const canManage = role === "owner" || role === "admin";
+  const canManage = canManageTeam(role);
 
   const [members,    setMembers]    = useState<Member[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -95,12 +96,21 @@ export default function TeamScreen() {
   useEffect(() => { load(); }, [active?.id]);
 
   const remove = (m: Member) => {
+    if (!active || !canManage) {
+      Alert.alert("Permission required", "Only owners and admins can remove members.");
+      return;
+    }
+    if (m.role === "admin" && !isOwner(role)) {
+      Alert.alert("Owner required", "Only the owner can remove an admin.");
+      return;
+    }
     Alert.alert("Remove member?", `${m.email} will lose access to ${active?.name ?? "this business"}.`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove", style: "destructive",
         onPress: async () => {
-          const { error } = await supabase.from("business_members").delete().eq("id", m.id);
+          if (!canManageTeam(role) || (m.role === "admin" && !isOwner(role))) return;
+          const { error } = await supabase.from("business_members").delete().eq("id", m.id).eq("business_id", active.id);
           if (error) Alert.alert("Couldn't remove", error.message);
           load();
         },
@@ -109,7 +119,15 @@ export default function TeamScreen() {
   };
 
   const changeRole = async (m: Member, r: Role) => {
-    const { error } = await supabase.from("business_members").update({ role: r }).eq("id", m.id);
+    if (!active || !canManage) {
+      Alert.alert("Permission required", "Only owners and admins can change roles.");
+      return;
+    }
+    if ((m.role === "admin" || r === "admin") && !isOwner(role)) {
+      Alert.alert("Owner required", "Only the owner can add or change an admin.");
+      return;
+    }
+    const { error } = await supabase.from("business_members").update({ role: r }).eq("id", m.id).eq("business_id", active.id);
     if (error) { Alert.alert("Couldn't update", error.message); return; }
     setEditing(null);
     load();
@@ -170,17 +188,17 @@ export default function TeamScreen() {
                       </Text>
                       <Text style={{ fontSize: 11, color: colors.muted, marginTop: 2 }}>{r.hint}</Text>
                     </View>
-                    {canManage && (
+                    {canManage && (isOwner(role) || item.role !== "admin") && (
                       <Pressable onPress={() => remove(item)} hitSlop={8} style={{ padding: 4 }}>
                         <Trash2 size={16} color="#991b1b" />
                       </Pressable>
                     )}
                   </View>
                   <View style={{ flexDirection: "row", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-                    <Pressable onPress={canManage ? () => setEditing(item) : undefined} disabled={!canManage}
+                    <Pressable onPress={canManage && (isOwner(role) || item.role !== "admin") ? () => setEditing(item) : undefined} disabled={!canManage || (!isOwner(role) && item.role === "admin")}
                       style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: r.bg, flexDirection: "row", alignItems: "center", gap: 4 }}>
                       <Text style={{ fontSize: 11, fontWeight: "800", color: r.fg, textTransform: "uppercase", letterSpacing: 0.5 }}>{r.label}</Text>
-                      {canManage && (
+                      {canManage && (isOwner(role) || item.role !== "admin") && (
                         <Text style={{ fontSize: 11, color: r.fg, opacity: 0.7 }}>·  Change</Text>
                       )}
                     </Pressable>
@@ -198,6 +216,7 @@ export default function TeamScreen() {
       {modalOpen && active && (
         <AddMemberModal
           businessId={active.id}
+          callerRole={role}
           onClose={() => setModalOpen(false)}
           onAdded={() => { setModalOpen(false); load(); }}
         />
@@ -206,6 +225,7 @@ export default function TeamScreen() {
       {editing && canManage && (
         <ChangeRoleModal
           member={editing}
+          callerRole={role}
           onClose={() => setEditing(null)}
           onPick={(r) => changeRole(editing, r)}
         />
@@ -214,14 +234,22 @@ export default function TeamScreen() {
   );
 }
 
-function AddMemberModal({ businessId, onClose, onAdded }: {
-  businessId: string; onClose: () => void; onAdded: () => void;
+function AddMemberModal({ businessId, callerRole, onClose, onAdded }: {
+  businessId: string; callerRole: BusinessRole; onClose: () => void; onAdded: () => void;
 }) {
   const [email, setEmail] = useState("");
   const [role, setRole]   = useState<Role>("worker");
   const [busy, setBusy]   = useState(false);
 
   const submit = async () => {
+    if (!canManageTeam(callerRole)) {
+      Alert.alert("Permission required", "Only owners and admins can add members.");
+      return;
+    }
+    if (role === "admin" && !isOwner(callerRole)) {
+      Alert.alert("Owner required", "Only the owner can add admins.");
+      return;
+    }
     const e = email.trim().toLowerCase();
     if (!e) { Alert.alert("Enter an email", "Member email is required."); return; }
     setBusy(true);
@@ -261,7 +289,7 @@ function AddMemberModal({ businessId, onClose, onAdded }: {
 
           <View style={{ gap: 8 }}>
             <Text style={lbl()}>Access level</Text>
-            {(Object.values(ROLES) as RoleInfo[]).map((r) => {
+            {(Object.values(ROLES) as RoleInfo[]).filter((r) => r.id !== "admin" || isOwner(callerRole)).map((r) => {
               const selected = r.id === role;
               return (
                 <Pressable key={r.id} onPress={() => setRole(r.id)}
@@ -302,8 +330,9 @@ function AddMemberModal({ businessId, onClose, onAdded }: {
   );
 }
 
-function ChangeRoleModal({ member, onClose, onPick }: {
+function ChangeRoleModal({ member, callerRole, onClose, onPick }: {
   member: Member;
+  callerRole: BusinessRole;
   onClose: () => void;
   onPick: (r: Role) => void;
 }) {
@@ -314,7 +343,7 @@ function ChangeRoleModal({ member, onClose, onPick }: {
           <Text style={{ fontSize: 17, fontWeight: "800", color: colors.text }}>Change access level</Text>
           <Text style={{ fontSize: 12, color: colors.muted }} numberOfLines={1}>{member.email}</Text>
           <ScrollView contentContainerStyle={{ gap: 8 }}>
-            {(Object.values(ROLES) as RoleInfo[]).map((r) => {
+            {(Object.values(ROLES) as RoleInfo[]).filter((r) => r.id !== "admin" || isOwner(callerRole)).map((r) => {
               const current = r.id === member.role;
               return (
                 <Pressable key={r.id} onPress={() => onPick(r.id)} disabled={current}

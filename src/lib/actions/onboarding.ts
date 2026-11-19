@@ -5,6 +5,8 @@ import { randomBytes } from "node:crypto";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveBizId } from "@/lib/active-business";
 import { getUser } from "@/lib/auth";
+import { assertBusinessAction } from "@/lib/authz/business-action-server";
+import { pickAllowedFields } from "@/lib/authz/allowed-fields";
 import { appUrl } from "@/lib/app-url";
 import { pluginFlagsTag } from "@/lib/layout-data";
 import { sendEmail, buildBusinessFrom } from "@/lib/email";
@@ -43,6 +45,7 @@ export async function setOnboardingEnabled(enabled: boolean): Promise<void> {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
   const { error } = await tbl(supabase, "onboarding_settings")
     .upsert({ business_id: businessId, enabled }, { onConflict: "business_id" });
   if (error) throw error;
@@ -110,6 +113,7 @@ export async function createOnboardingForm(input: {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
   if (!input.name?.trim()) throw new Error("Form name is required");
   const { data, error } = await tbl(supabase, "onboarding_forms").insert({
     business_id: businessId, name: input.name.trim(),
@@ -137,7 +141,8 @@ export async function updateOnboardingForm(id: string, updates: {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
-  const clean = Object.fromEntries(Object.entries(updates).filter(([, v]) => v !== undefined));
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
+  const clean = pickAllowedFields(updates, ["name", "description", "status", "schema", "settings"], "onboarding form update");
   if (Object.keys(clean).length === 0) return;
   const { error } = await tbl(supabase, "onboarding_forms")
     .update(clean).eq("id", id).eq("business_id", businessId);
@@ -150,6 +155,7 @@ export async function deleteOnboardingForm(id: string): Promise<void> {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
   const { error } = await tbl(supabase, "onboarding_forms")
     .delete().eq("id", id).eq("business_id", businessId);
   if (error) throw error;
@@ -185,6 +191,7 @@ export async function sendOnboardingRequest(
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
   // The work lives in lib/onboarding/send.ts, which takes the business id
   // explicitly so a cron or an automation can send too. This resolves WHO.
@@ -237,6 +244,7 @@ async function saveStaffOnboardingFor(
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
   const subjectTable = subject.kind === "customer" ? "customers" : "leads";
   const [{ data: form }, { data: subjectRow }] = await Promise.all([
@@ -326,6 +334,7 @@ export async function updateOnboardingResponse(
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
   const { data: existing } = await tbl(supabase, "onboarding_responses")
     .select("id, form_id, customer_id, answers, schema_snapshot")
@@ -386,6 +395,7 @@ export async function deleteOnboardingRequest(id: string): Promise<void> {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
   const { error } = await tbl(supabase, "onboarding_requests")
     .delete().eq("id", id).eq("business_id", businessId);
   if (error) throw error;
@@ -464,6 +474,7 @@ export async function sendOnboardingToLead(
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
   const res = await sendOnboardingFormToLead(supabase, businessId, formId, leadId, {
     email: opts.email, createdBy: user.id,

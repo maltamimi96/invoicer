@@ -62,21 +62,19 @@ export const INDUSTRY_PRESETS: IndustryPreset[] = [
   },
   {
     id: "agency",
-    label: "Agency (running Kirei for trade clients)",
-    description: "Operate several trade businesses from one login — plus the SEO, content, outreach and retainer tools you sell them.",
+    label: "Agency operations",
+    description: "Run your agency’s own leads, client work, projects, content, outreach and billing.",
     /**
      * The agency hub: everything the trades hub has, plus everything an agency
      * needs on top. A genuine superset, computed rather than listed, so a new
      * module cannot be added to trades and silently missed here.
      *
-     * The agency's own clients are trade BUSINESSES, not rows in `customers`
-     * — see the console work. Vocabulary keeps those two senses apart.
+     * This is the agency's own operating workspace. Vocabulary keeps client
+     * records distinct from the projects and proposals used to serve them.
      */
     plugins: ALL_OPTIONAL,
     /**
-     * The agency's OWN workspace speaks agency. A trade business it operates
-     * keeps the trades preset and so keeps saying Work Orders and Quotes -
-     * which is right: that business really is a trade business.
+     * The agency's own workspace speaks agency.
      */
     vocab: {
       "/work-orders": "Projects",

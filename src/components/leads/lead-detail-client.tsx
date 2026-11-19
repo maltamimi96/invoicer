@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
   updateLeadStatus, updateLead, deleteLead,
-  convertLeadToCustomer, convertLeadToQuote, convertLeadToWorkOrder,
+  convertLeadToQuote, convertLeadToWorkOrder,
 } from "@/lib/actions/leads";
 import {
   DetailHero, FactCard, AnimatedPress, FadeIn, KireiAvatar, GradientTile,
@@ -27,11 +27,13 @@ import type { GradientName } from "@/components/ui/kirei";
 import { LeadOnboardingCard, type LeadOnboardingData } from "@/components/leads/lead-onboarding-card";
 import { LeadBillingCard } from "@/components/leads/lead-billing-card";
 import { LeadPortalCard } from "@/components/leads/lead-portal-card";
-import { markLeadAsClient } from "@/lib/actions/lead-billing";
 import type { LeadDocuments } from "@/lib/actions/lead-billing";
 import type { Lead, LeadStatus } from "@/types/database";
+import { STAGES, canManuallySetLeadStage } from "./lead-shared";
+import { normalizeOptionalEmail } from "@/lib/contacts/email";
+import { normalizeOptionalPhone } from "@/lib/contacts/phone";
 
-const STATUSES: LeadStatus[] = ["new", "contacted", "quoted", "won", "lost"];
+const STATUSES: LeadStatus[] = STAGES.map(s => s.status);
 
 const STATUS_GRADIENT: Record<LeadStatus, GradientName> = {
   new:       "blue",
@@ -39,6 +41,8 @@ const STATUS_GRADIENT: Record<LeadStatus, GradientName> = {
   quoted:    "violet",
   won:       "emerald",
   lost:      "rose",
+  engaged: "amber", qualified: "blue", proposal_sent: "violet",
+  awaiting_payment: "amber", disqualified: "rose",
 };
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -59,8 +63,9 @@ const SOURCE_LABELS: Record<string, string> = {
 const fmtSource = (s: string | null) =>
   !s ? "—" : (SOURCE_LABELS[s] ?? s.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()));
 
-export function LeadDetailClient({ lead: initial, onboarding, billing, currency }: {
+export function LeadDetailClient({ lead: initial, deletionBlockReason = null, onboarding, billing, currency }: {
   lead: Lead;
+  deletionBlockReason?: string | null;
   /** Onboarding forms for this lead; absent when the plugin is off. */
   onboarding?: LeadOnboardingData | null;
   /** Quotes and invoices raised against this lead's contact row. */
@@ -73,6 +78,7 @@ export function LeadDetailClient({ lead: initial, onboarding, billing, currency 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editingContact, setEditingContact] = useState(false);
   const [contactForm, setContactForm] = useState({ email: "", phone: "" });
+  const [contactError, setContactError] = useState<string | null>(null);
   const [savingContact, setSavingContact] = useState(false);
 
   /**
@@ -86,25 +92,33 @@ export function LeadDetailClient({ lead: initial, onboarding, billing, currency 
    */
   const openContactEdit = () => {
     setContactForm({ email: lead.email ?? "", phone: lead.phone ?? "" });
+    setContactError(null);
     setEditingContact(true);
   };
 
   const saveContact = async () => {
+    setContactError(null);
     setSavingContact(true);
     try {
-      const updates = { email: contactForm.email.trim() || null, phone: contactForm.phone.trim() || null };
+      const updates = {
+        email: normalizeOptionalEmail(contactForm.email) ?? null,
+        phone: normalizeOptionalPhone(contactForm.phone) ?? null,
+      };
       await updateLead(lead.id, updates);
       setLead((prev) => ({ ...prev, ...updates }));
       setEditingContact(false);
       toast.success("Contact updated");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Couldn't update contact");
+      const message = e instanceof Error ? e.message : "Couldn't update contact";
+      setContactError(message);
+      toast.error(message);
     } finally {
       setSavingContact(false);
     }
   };
 
   const setStatus = (status: LeadStatus) => {
+    if (!canManuallySetLeadStage(status, lead.status)) return;
     startTransition(async () => {
       try {
         await updateLeadStatus(lead.id, status);
@@ -113,34 +127,6 @@ export function LeadDetailClient({ lead: initial, onboarding, billing, currency 
       } catch (e) {
         toast.error(e instanceof Error ? e.message : "Couldn't update");
       }
-    });
-  };
-
-  const convertCustomer = () => {
-    startTransition(async () => {
-      try {
-        const { customer_id } = await convertLeadToCustomer(lead.id);
-        toast.success("Customer created");
-        router.push(`/customers/${customer_id}`);
-      } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't convert"); }
-    });
-  };
-
-  /**
-   * Promote by hand.
-   *
-   * Quoting a lead already gives them a contact row (at stage 'lead'), which
-   * used to DISABLE the button above — it read "Customer linked" and did
-   * nothing, so the more you'd worked a lead the more stuck it was. Payment is
-   * still the automatic rule; this is the override for cash, a bank transfer
-   * settled elsewhere, or simply deciding.
-   */
-  const makeClient = () => {
-    startTransition(async () => {
-      const res = await markLeadAsClient(lead.id);
-      if (!res.ok) { toast.error(res.error); return; }
-      toast.success("They're a client now");
-      router.push(`/customers/${res.customerId}`);
     });
   };
 
@@ -237,7 +223,8 @@ export function LeadDetailClient({ lead: initial, onboarding, billing, currency 
               return (
                 <button
                   key={s}
-                  disabled={pending || active}
+                  disabled={pending || active || !canManuallySetLeadStage(s, lead.status)}
+                  title={s === "won" ? "Won is recorded automatically after an attributed successful payment." : undefined}
                   onClick={() => setStatus(s)}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-sm font-semibold transition-all capitalize ${
                     active
@@ -245,7 +232,7 @@ export function LeadDetailClient({ lead: initial, onboarding, billing, currency 
                       : "border border-border bg-card hover:bg-muted text-foreground"
                   }`}
                 >
-                  {s}
+                  {STAGES.find(stage => stage.status === s)?.label ?? s}
                 </button>
               );
             })}
@@ -265,7 +252,7 @@ export function LeadDetailClient({ lead: initial, onboarding, billing, currency 
               <Edit className="w-3.5 h-3.5" /> {lead.email || lead.phone ? "Edit contact" : "Add email or phone"}
             </button>
           </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {lead.service       && <FactCard gradient="primary" icon={<Wrench    className="w-4 h-4" />} label="Service"  value={lead.service} />}
             {lead.property_type && <FactCard gradient="blue"    icon={<MapPin    className="w-4 h-4" />} label="Property" value={lead.property_type} />}
             {lead.timing        && <FactCard gradient="amber"   icon={<Clock     className="w-4 h-4" />} label="Timing"   value={lead.timing} />}
@@ -324,14 +311,14 @@ export function LeadDetailClient({ lead: initial, onboarding, billing, currency 
                 Open their client record
               </button>
             ) : (
-              <button onClick={lead.customer_id ? makeClient : convertCustomer} disabled={pending} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-border bg-card hover:bg-muted text-sm font-medium disabled:opacity-50">
+              <button disabled title="A lead becomes a customer after an attributed successful payment." className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-border bg-card text-sm font-medium disabled:opacity-50">
                 <GradientTile gradient="blue" size={28} radius={8}><UserPlus className="w-3.5 h-3.5" /></GradientTile>
-                {lead.customer_id ? "Mark as client" : "To customer"}
+                Customer status follows payment
               </button>
             )}
-            <button onClick={convertQuote} disabled={pending || !!lead.quote_id} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-border bg-card hover:bg-muted text-sm font-medium disabled:opacity-50">
+            <button onClick={() => lead.quote_id ? router.push(`/quotes/${lead.quote_id}`) : convertQuote()} disabled={pending} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-border bg-card hover:bg-muted text-sm font-medium disabled:opacity-50">
               <GradientTile gradient="violet" size={28} radius={8}><FileCheck className="w-3.5 h-3.5" /></GradientTile>
-              {lead.quote_id ? "Quote drafted" : "To quote"}
+              {lead.quote_id ? "Open quote" : "To quote"}
             </button>
             <button onClick={convertWorkOrder} disabled={pending} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-border bg-card hover:bg-muted text-sm font-medium disabled:opacity-50">
               <GradientTile gradient="amber" size={28} radius={8}><Wrench className="w-3.5 h-3.5" /></GradientTile>
@@ -343,18 +330,25 @@ export function LeadDetailClient({ lead: initial, onboarding, billing, currency 
 
       {/* Danger zone */}
       <div className="pt-2">
-        <button onClick={() => setConfirmDelete(true)} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium text-destructive hover:bg-destructive/10 transition-colors">
+        <button
+          onClick={() => setConfirmDelete(true)}
+          disabled={!!deletionBlockReason}
+          title={deletionBlockReason ?? undefined}
+          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium text-destructive hover:bg-destructive/10 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+        >
           <Trash2 className="w-4 h-4" /> Delete lead
         </button>
+        {deletionBlockReason && <p className="mt-2 text-xs text-muted-foreground">{deletionBlockReason}</p>}
       </div>
 
-      <Dialog open={editingContact} onOpenChange={(o) => { if (!o) setEditingContact(false); }}>
+      <Dialog open={editingContact} onOpenChange={(o) => { if (!o) { setEditingContact(false); setContactError(null); } }}>
         <DialogContent className="max-w-sm">
           <DialogHeader><DialogTitle>Edit contact</DialogTitle></DialogHeader>
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">
-              <Label>Email</Label>
+              <Label htmlFor="lead-contact-email">Email</Label>
               <Input
+                id="lead-contact-email"
                 type="email"
                 placeholder="name@example.com"
                 value={contactForm.email}
@@ -362,13 +356,16 @@ export function LeadDetailClient({ lead: initial, onboarding, billing, currency 
               />
             </div>
             <div className="space-y-1.5">
-              <Label>Phone</Label>
+              <Label htmlFor="lead-contact-phone">Phone</Label>
               <Input
+                id="lead-contact-phone"
+                type="tel"
                 placeholder="+61 400 000 000"
                 value={contactForm.phone}
                 onChange={(e) => setContactForm((f) => ({ ...f, phone: e.target.value }))}
               />
             </div>
+            {contactError && <p role="alert" className="text-sm text-destructive">{contactError}</p>}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditingContact(false)}>Cancel</Button>

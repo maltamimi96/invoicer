@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Webhook, Plus, Trash2, CheckCircle, XCircle, ExternalLink } from "@/components/ui/icons";
+import { Webhook, Plus, Trash2, RefreshCw } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,7 +21,14 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { createWebhook, deleteWebhook, updateWebhookEnabled } from "@/lib/actions/webhooks";
+import {
+  createWebhook,
+  deleteWebhook,
+  listLeadWebhookDeliveries,
+  retryFailedLeadWebhookDelivery,
+  updateWebhookEnabled,
+} from "@/lib/actions/webhooks";
+import type { LeadWebhookDeliverySummary } from "@/lib/lifecycle/lead-webhook-management";
 import type { BusinessWebhook, WebhookEvent } from "@/types/database";
 import { ALL_WEBHOOK_EVENTS } from "@/types/database";
 
@@ -46,6 +53,8 @@ export function WebhooksSettings({ webhooks: initialWebhooks }: WebhooksSettings
   const [showCreate, setShowCreate] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [deliveries, setDeliveries] = useState<LeadWebhookDeliverySummary[] | null>(null);
+  const [deliveryError, setDeliveryError] = useState<string | null>(null);
 
   // Create form state
   const [label, setLabel] = useState("");
@@ -96,6 +105,29 @@ export function WebhooksSettings({ webhooks: initialWebhooks }: WebhooksSettings
       } catch {
         setWebhooks((prev) => prev.map((w) => w.id === id ? { ...w, enabled: !enabled } : w));
         toast.error("Failed to update");
+      }
+    });
+  };
+
+  const refreshDeliveries = () => {
+    setDeliveryError(null);
+    startTransition(async () => {
+      try {
+        setDeliveries(await listLeadWebhookDeliveries());
+      } catch {
+        setDeliveryError("Lead delivery status is unavailable. Database setup may be required.");
+      }
+    });
+  };
+
+  const handleRetry = (deliveryId: string) => {
+    setDeliveryError(null);
+    startTransition(async () => {
+      try {
+        await retryFailedLeadWebhookDelivery(deliveryId, crypto.randomUUID());
+        setDeliveries(await listLeadWebhookDeliveries());
+      } catch {
+        setDeliveryError("This delivery cannot be retried. Check its destination, cooldown and retry limit.");
       }
     });
   };
@@ -190,6 +222,51 @@ export function WebhooksSettings({ webhooks: initialWebhooks }: WebhooksSettings
             </Table>
             </div>
           )}
+
+          <Separator className="my-4" />
+          <section aria-labelledby="lead-webhook-deliveries-heading" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p id="lead-webhook-deliveries-heading" className="text-sm font-medium">Durable Lead deliveries</p>
+                <p className="text-xs text-muted-foreground">Incoming enquiries and corrected enquiries.</p>
+              </div>
+              <Button type="button" variant="outline" size="sm" onClick={refreshDeliveries} disabled={isPending}>
+                <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                Refresh status
+              </Button>
+            </div>
+            {deliveryError ? <p role="alert" className="text-sm text-destructive">{deliveryError}</p> : null}
+            {deliveries ? (
+              deliveries.length ? (
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader><TableRow>
+                      <TableHead>Destination</TableHead><TableHead>Event</TableHead>
+                      <TableHead>Status</TableHead><TableHead>Attempts</TableHead><TableHead />
+                    </TableRow></TableHeader>
+                    <TableBody>{deliveries.map((delivery) => (
+                      <TableRow key={delivery.delivery_id}>
+                        <TableCell>{delivery.destination_label}</TableCell>
+                        <TableCell><code className="text-xs">{delivery.event_name}</code></TableCell>
+                        <TableCell><Badge variant="secondary">{{
+                          pending: "Queued", retry: "Retry scheduled", processing: "Sending",
+                          delivered: "Accepted by endpoint", dead_letter: "Needs attention",
+                          canceled: "Cancelled",
+                        }[delivery.status] ?? "Unknown"}</Badge></TableCell>
+                        <TableCell>{delivery.attempt_count}/{delivery.max_attempts}</TableCell>
+                        <TableCell className="text-right">
+                          {delivery.status === "dead_letter" ? (
+                            <Button type="button" size="sm" variant="outline" disabled={isPending}
+                              onClick={() => handleRetry(delivery.delivery_id)}>Retry</Button>
+                          ) : null}
+                        </TableCell>
+                      </TableRow>
+                    ))}</TableBody>
+                  </Table>
+                </div>
+              ) : <p className="text-xs text-muted-foreground">No durable Lead deliveries yet.</p>
+            ) : null}
+          </section>
 
           <Separator className="my-4" />
           <div className="text-xs text-muted-foreground space-y-1">

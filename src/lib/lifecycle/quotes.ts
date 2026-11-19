@@ -7,6 +7,40 @@ export interface AcceptQuoteResult {
   alreadyAccepted: boolean;
 }
 
+export interface AcceptedQuoteWorkOrderResult {
+  quoteId: string;
+  workOrderId: string;
+  workOrderNumber: string;
+  leadId: string | null;
+  customerId: string;
+  kind: "created" | "reused";
+}
+
+export async function createAcceptedQuoteWorkOrder(
+  db: LifecycleDb,
+  input: { businessId: string; quoteId: string; actorUserId: string },
+): Promise<AcceptedQuoteWorkOrderResult> {
+  const { data, error } = await db.rpc("create_work_order_from_accepted_quote_v1", {
+    p_business_id: input.businessId,
+    p_quote_id: input.quoteId,
+    p_actor_id: input.actorUserId,
+  }).single();
+  if (error) {
+    throw new Error("Could not create work order from accepted quote");
+  }
+  if (!data?.quote_id || !data?.work_order_id || !data?.work_order_number || !data?.customer_id) {
+    throw new Error("Accepted quote work-order command returned an invalid receipt");
+  }
+  return {
+    quoteId: data.quote_id,
+    workOrderId: data.work_order_id,
+    workOrderNumber: data.work_order_number,
+    leadId: data.lead_id ?? null,
+    customerId: data.customer_id,
+    kind: data.already_created ? "reused" : "created",
+  };
+}
+
 export async function convertAcceptedQuoteToInvoice(
   db: LifecycleDb,
   input: { businessId: string; quoteId: string; actorUserId: string; dueDays?: number },

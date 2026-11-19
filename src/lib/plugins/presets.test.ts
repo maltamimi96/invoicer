@@ -73,4 +73,11 @@ describe("the two hubs", () => {
     expect(byId("agency").vocab?.["/work-orders"]).toBe("Projects");
     expect(byId("agency").vocab?.["/quotes"]).toBe("Proposals");
   });
+
+  it("describes agency-owned operations without SEO or delegated-business claims", () => {
+    const agency = byId("agency");
+    expect(agency.label).toBe("Agency operations");
+    expect(agency.description).toContain("agency’s own leads");
+    expect(agency.description).not.toMatch(/SEO|trade business/i);
+  });
 });

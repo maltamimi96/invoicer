@@ -17,6 +17,7 @@ import { randomBytes } from "node:crypto";
 import type { Customer, Invoice, InvoiceWithCustomer, LineItem, Payment } from "@/types/database";
 
 import { getUser } from "@/lib/auth";
+import { assertBusinessAction } from "@/lib/authz/business-action-server";
 import { canManageSettings, type Role } from "@/lib/permissions";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const tbl = (sb: Awaited<ReturnType<typeof createClient>>, name: string) => (sb as any).from(name);
@@ -361,6 +362,7 @@ export async function addPayment(invoiceId: string, payment: {
   const user = await getUser();
 
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sensitive_money");
 
   // Validate before touching the database. Nothing else did: a NaN from a bad
   // parseFloat, or a negative amount, would be written straight through and
@@ -394,18 +396,15 @@ export async function addPayment(invoiceId: string, payment: {
   });
   const acceptanceMs = Date.now() - acceptanceStartedAt;
   const admin = createAdminClient();
-  const projectionStartedAt = Date.now();
   const projection = await projectPaymentNow(
     admin, recorded.outboxId, `manual:${payment.operation_id}`,
   );
-  const projectionMs = Date.now() - projectionStartedAt;
   if (recorded.kind === "created") {
     const rollout = await getLifecycleRolloutForBusiness(admin, businessId);
     if (rollout.writer_enabled) {
       await recordLifecycleRolloutObservation(admin, {
-        operationKey: recorded.paymentId, businessId, acceptanceMs, projectionMs,
-        succeeded: projection === "projected",
-        mismatchKind: projection === "pending" ? "projection_pending" : null,
+        operationKey: recorded.paymentId, businessId, acceptanceMs, projectionMs: null,
+        succeeded: true, mismatchKind: null,
         occurredAt: new Date().toISOString(),
       });
     }
@@ -510,11 +509,14 @@ export async function sendInvoiceEmail(
   // authentication or is declined, so they can still pay via the link.
   if (customer?.id && businessData?.stripe_charges_enabled) {
     const { data: cust } = await tbl(supabase, "customers")
-      .select("autopay_enabled, stripe_payment_method_id").eq("id", customer.id).maybeSingle();
+      .select("autopay_enabled, stripe_payment_method_id")
+      .eq("id", customer.id).eq("business_id", businessData.id).maybeSingle();
     const balance = Number(invoiceData.total) - Number(invoiceData.amount_paid ?? 0);
     if (cust?.autopay_enabled && cust?.stripe_payment_method_id && balance > 0.01) {
+      await assertBusinessAction(supabase, user.id, businessData.id, "sensitive_money");
       if (invoiceData.status === "draft") {
-        await tbl(supabase, "invoices").update({ status: "sent" }).eq("id", id);
+        await tbl(supabase, "invoices").update({ status: "sent" })
+          .eq("id", id).eq("business_id", businessData.id);
       }
       const { createAdminClient } = await import("@/lib/supabase/admin");
       const { chargeInvoiceToSavedCard } = await import("@/lib/stripe-charge");

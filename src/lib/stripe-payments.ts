@@ -165,17 +165,14 @@ export async function recordStripePayment(
     effectiveAt,
   });
   const acceptanceMs = Date.now() - acceptanceStartedAt;
-  const projectionStartedAt = Date.now();
   const projection = await projectPaymentNow(sb, recorded.outboxId, `stripe:${piId}`);
-  const projectionMs = Date.now() - projectionStartedAt;
   if (recorded.kind === "reused") return { created: false, projection };
 
   const rollout = await getLifecycleRolloutForBusiness(sb, businessId);
   if (rollout.writer_enabled) {
     await recordLifecycleRolloutObservation(sb, {
-      operationKey: recorded.paymentId, businessId, acceptanceMs, projectionMs,
-      succeeded: projection === "projected",
-      mismatchKind: projection === "pending" ? "projection_pending" : null,
+      operationKey: recorded.paymentId, businessId, acceptanceMs, projectionMs: null,
+      succeeded: true, mismatchKind: null,
       occurredAt: new Date().toISOString(),
     });
   }

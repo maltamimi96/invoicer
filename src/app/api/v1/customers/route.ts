@@ -10,8 +10,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { authenticateApiKey, requireScope } from "@/lib/api-auth";
 import { dispatchWebhook } from "@/lib/webhooks";
-import { ilikeAcross } from "@/lib/pg-filter";
 import { createLeadAccount } from "@/lib/lifecycle/accounts";
+import { filterLifecycleAccounts, listLifecycleAccounts } from "@/lib/lifecycle/customer-reads";
 
 function err(msg: string, status: number) {
   return NextResponse.json({ error: msg }, { status });
@@ -61,22 +61,13 @@ export async function GET(req: NextRequest) {
   const limit = parseInt(searchParams.get("limit") || "50");
 
   const sb = createAdminClient();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let query = (sb as any)
-    .from("customers")
-    .select("id, name, email, phone, company, address, city, postcode, country")
-    .eq("business_id", ctx.businessId)
-    .eq("lifecycle_stage", "client")
-    .eq("archived", false)
-    .order("name")
-    .limit(limit);
-
-  if (search) {
-    query = query.or(ilikeAcross(["name", "email", "company"], search));
+  try {
+    const accounts = await listLifecycleAccounts(sb, ctx.businessId, "customer");
+    const customers = filterLifecycleAccounts(accounts, search, limit).map(({
+      id, name, email, phone, company, address, city, postcode, country,
+    }) => ({ id, name, email, phone, company, address, city, postcode, country }));
+    return NextResponse.json({ customers, count: customers.length });
+  } catch {
+    return err("Failed to fetch customers", 500);
   }
-
-  const { data, error } = await query;
-  if (error) return err("Failed to fetch customers", 500);
-
-  return NextResponse.json({ customers: data, count: data?.length ?? 0 });
 }

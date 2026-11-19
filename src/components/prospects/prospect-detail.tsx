@@ -15,8 +15,11 @@ import { cn } from "@/lib/utils";
 import { updateProspect, deleteProspect, convertProspectToLead, addProspectNote } from "@/lib/actions/prospects";
 import { ProspectEmailDialog } from "@/components/prospects/prospect-email-dialog";
 import type { Prospect, ProspectStatus } from "@/types/database";
-
-interface Activity { id: string; type: string; summary: string; created_at: string }
+import type { ProspectActivityItem } from "@/lib/prospects/activity";
+import { isConvertedProspect } from "@/lib/prospects/status-policy";
+import { normalizeOptionalEmail } from "@/lib/contacts/email";
+import { normalizeOptionalPhone } from "@/lib/contacts/phone";
+import { CONVERTED_PROSPECT_DELETE_MESSAGE } from "@/lib/prospects/delete";
 
 const STATUSES: ProspectStatus[] = ["new", "contacted", "responded", "qualified", "unqualified", "converted"];
 const TONE: Record<string, string> = {
@@ -25,7 +28,11 @@ const TONE: Record<string, string> = {
 };
 const selectCls = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring";
 
-export function ProspectDetail({ prospect, activities }: { prospect: Prospect; activities: Activity[] }) {
+export function ProspectDetail({ prospect, activities, activityAvailable }: {
+  prospect: Prospect;
+  activities: ProspectActivityItem[];
+  activityAvailable: boolean;
+}) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   // refresh() after an await runs OUTSIDE the transition, so the
@@ -48,12 +55,21 @@ export function ProspectDetail({ prospect, activities }: { prospect: Prospect; a
     status: prospect.status, notes: prospect.notes ?? "",
   });
   const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
-  const converted = prospect.status === "converted";
+  const converted = isConvertedProspect(prospect);
   const customFields = Object.entries(prospect.custom_fields ?? {});
 
   function save() {
     startTransition(async () => {
-      try { await updateProspect(prospect.id, { ...f, status: f.status as ProspectStatus }); toast.success("Saved"); refresh(); }
+      const { status, ...contactFields } = f;
+      try {
+        const normalizedFields = {
+          ...contactFields,
+          email: normalizeOptionalEmail(contactFields.email) ?? null,
+          phone: normalizeOptionalPhone(contactFields.phone) ?? null,
+        };
+        const patch = converted ? normalizedFields : { ...normalizedFields, status: status as ProspectStatus };
+        await updateProspect(prospect.id, patch); toast.success("Saved"); refresh();
+      }
       catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); }
     });
   }
@@ -91,20 +107,24 @@ export function ProspectDetail({ prospect, activities }: { prospect: Prospect; a
             <Field label="Name" v={f.name} onChange={(v) => set("name", v)} />
             <Field label="Company" v={f.company} onChange={(v) => set("company", v)} />
             <Field label="Email" v={f.email} onChange={(v) => set("email", v)} type="email" />
-            <Field label="Phone" v={f.phone} onChange={(v) => set("phone", v)} />
+            <Field label="Phone" v={f.phone} onChange={(v) => set("phone", v)} type="tel" />
             <Field label="Title" v={f.title} onChange={(v) => set("title", v)} />
             <Field label="Website" v={f.website} onChange={(v) => set("website", v)} />
             <Field label="Source" v={f.source} onChange={(v) => set("source", v)} />
             <div className="space-y-1.5">
               <Label htmlFor="pd-status">Status</Label>
-              <select id="pd-status" className={selectCls} value={f.status} onChange={(e) => set("status", e.target.value)}>
+              <select id="pd-status" className={selectCls} value={converted ? "converted" : f.status} disabled={converted} onChange={(e) => set("status", e.target.value)}>
                 {STATUSES.map((s) => <option key={s} value={s} className="capitalize">{s}</option>)}
               </select>
+              {converted && <p className="text-xs text-muted-foreground">Converted status is kept with the linked Lead.</p>}
             </div>
           </div>
           <div className="space-y-1.5"><Label htmlFor="pd-notes">Notes</Label><Textarea id="pd-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></div>
           <div className="flex justify-between items-center pt-1">
-            <button onClick={remove} disabled={isPending} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-destructive"><Trash2 className="w-4 h-4" /> Delete</button>
+            <div>
+              <button onClick={remove} disabled={isPending || converted} title={converted ? CONVERTED_PROSPECT_DELETE_MESSAGE : undefined} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"><Trash2 className="w-4 h-4" /> Delete</button>
+              {converted && <p className="mt-1 max-w-sm text-xs text-muted-foreground">{CONVERTED_PROSPECT_DELETE_MESSAGE}</p>}
+            </div>
             <Button onClick={save} disabled={isPending}>Save</Button>
           </div>
         </div>
@@ -125,14 +145,21 @@ export function ProspectDetail({ prospect, activities }: { prospect: Prospect; a
             <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note…" onKeyDown={(e) => { if (e.key === "Enter") saveNote(); }} />
             <Button variant="outline" onClick={saveNote} disabled={isPending || !note.trim()}>Add</Button>
           </div>
-          {activities.length === 0 ? (
+          {!activityAvailable ? (
+            <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+              Activity could not be loaded. Refresh to retry.
+            </p>
+          ) : activities.length === 0 ? (
             <p className="text-sm text-muted-foreground">No activity yet. Send an email or add a note.</p>
           ) : (
             <ul className="space-y-2">
               {activities.map((a) => (
                 <li key={a.id} className="flex items-start gap-2 text-sm">
-                  <span className={cn("text-[10px] font-medium rounded-full px-1.5 py-0.5 mt-0.5 shrink-0", a.type === "email" ? "bg-blue-100 text-blue-700" : a.type === "unsubscribe" ? "bg-red-100 text-red-700" : "bg-muted text-muted-foreground")}>{a.type}</span>
-                  <span className="flex-1 min-w-0 break-words">{a.summary}</span>
+                  <span className={cn("text-[10px] font-medium rounded-full px-1.5 py-0.5 mt-0.5 shrink-0", a.type === "email" ? "bg-blue-100 text-blue-700" : a.type === "unsubscribe" ? "bg-red-100 text-red-700" : a.type === "converted" ? "bg-emerald-100 text-emerald-700" : "bg-muted text-muted-foreground")}>{a.type}</span>
+                  <span className="flex-1 min-w-0 break-words">
+                    {a.summary}
+                    {a.lead_id && <> · <Link className="underline" href={`/leads/${a.lead_id}`}>View lead</Link></>}
+                  </span>
                   <span className="text-xs text-muted-foreground shrink-0">{new Date(a.created_at).toLocaleDateString("en-AU")}</span>
                 </li>
               ))}

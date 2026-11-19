@@ -5,6 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getActiveBizId } from "@/lib/active-business";
 import { getUser } from "@/lib/auth";
+import { assertBusinessAction } from "@/lib/authz/business-action-server";
+import { pickAllowedFields } from "@/lib/authz/allowed-fields";
 import { slugifyFormName } from "@/lib/forms/slug";
 import { sendPublicFormTo, type SendFormResult } from "@/lib/forms/invite";
 import { pluginFlagsTag } from "@/lib/layout-data";
@@ -35,6 +37,7 @@ export async function setFormBuilderEnabled(enabled: boolean): Promise<void> {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
   const { error } = await tbl(supabase, "form_builder_settings")
     .upsert({ business_id: businessId, enabled }, { onConflict: "business_id" });
   if (error) throw error;
@@ -99,6 +102,7 @@ export async function createPublicForm(input: { name: string; description?: stri
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
   if (!input.name?.trim()) throw new Error("Form name is required");
   const slug = await uniqueSlug(input.name);
   const { data, error } = await tbl(supabase, "public_forms").insert({
@@ -132,23 +136,25 @@ export async function updatePublicForm(id: string, updates: {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const clean: Record<string, any> = Object.fromEntries(Object.entries(updates).filter(([, v]) => v !== undefined));
-  if (clean.slug !== undefined) clean.slug = await uniqueSlug(clean.slug || updates.name || "form", id);
+  const clean = pickAllowedFields(updates, ["name", "description", "status", "slug", "schema", "settings", "theme"], "public form update");
+  if (clean.slug !== undefined) clean.slug = await uniqueSlug(String(clean.slug || updates.name || "form"), id);
   if (Object.keys(clean).length === 0) return {};
 
   const { error } = await tbl(supabase, "public_forms").update(clean).eq("id", id).eq("business_id", businessId);
   if (error) throw error;
   revalidatePath("/forms");
   revalidatePath(`/forms/${id}`);
-  return { slug: clean.slug };
+  return { slug: typeof clean.slug === "string" ? clean.slug : undefined };
 }
 
 export async function deletePublicForm(id: string): Promise<void> {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
   const { error } = await tbl(supabase, "public_forms").delete().eq("id", id).eq("business_id", businessId);
   if (error) throw error;
   revalidatePath("/forms");
@@ -207,6 +213,7 @@ export async function deleteFormSubmission(id: string): Promise<void> {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
   const { error } = await tbl(supabase, "public_form_submissions").delete().eq("id", id).eq("business_id", businessId);
   if (error) throw error;
   revalidatePath("/forms");
@@ -313,6 +320,7 @@ export async function sendFormToLead(
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
   const res = await sendPublicFormTo(supabase, businessId, formId, { kind: "lead", id: leadId }, {
     email: opts.email, createdBy: user.id,
@@ -328,6 +336,7 @@ export async function sendFormToCustomer(
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
   const res = await sendPublicFormTo(supabase, businessId, formId, { kind: "customer", id: customerId }, {
     email: opts.email, createdBy: user.id,

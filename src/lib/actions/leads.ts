@@ -13,6 +13,12 @@ import { assertCallerMaySetLeadStage, setLeadStage } from "@/lib/lifecycle/stage
 import type { Lead, LeadStatus, LeadNote, LeadTagPreset, LineItem } from "@/types/database";
 
 import { getUser } from "@/lib/auth";
+import { assertBusinessAction } from "@/lib/authz/business-action-server";
+import { pickAllowedFields } from "@/lib/authz/allowed-fields";
+import { normalizeOptionalEmail } from "@/lib/contacts/email";
+import { normalizeOptionalPhone } from "@/lib/contacts/phone";
+import { normalizeContactInput } from "@/lib/contacts/input";
+import { deleteLeadRecord } from "@/lib/leads/delete";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const tbl = (sb: any, name: string) => sb.from(name);
 
@@ -32,6 +38,21 @@ export async function getLeads(filters?: { status?: LeadStatus }): Promise<Lead[
   const { data, error } = await query;
   if (error) throw error;
   return data as Lead[];
+}
+
+/** Lead IDs whose converted Prospect provenance must be retained. */
+export async function getLinkedProspectLeadIds(): Promise<string[]> {
+  const supabase = await createClient();
+  const user = await getUser();
+  const businessId = await getActiveBizId(supabase, user.id);
+  const { data, error } = await tbl(supabase, "prospects")
+    .select("lead_id")
+    .eq("business_id", businessId)
+    .not("lead_id", "is", null);
+  if (error) throw new Error("Lead deletion protection could not be loaded.");
+  return Array.from(new Set(
+    (data ?? []).map((row: { lead_id: string | null }) => row.lead_id).filter(Boolean),
+  )) as string[];
 }
 
 /** A route param is a string; the column is a uuid. Anything else is a 404. */
@@ -78,10 +99,12 @@ export async function createLead(payload: {
   utm_medium?: string | null;
   utm_campaign?: string | null;
 }): Promise<Lead> {
+  const contacts = normalizeContactInput(payload);
   const supabase = await createClient();
   const user = await getUser();
 
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
   // Dedup-aware ingest: matches existing leads by identity_key (email > phone
   // > name+address). Existing rows get the new payload merged in (filling
@@ -91,8 +114,8 @@ export async function createLead(payload: {
     p_business_id:   businessId,
     p_user_id:       user.id,
     p_name:          payload.name,
-    p_email:         payload.email   ?? null,
-    p_phone:         payload.phone   ?? null,
+    p_email:         contacts.email ?? null,
+    p_phone:         contacts.phone ?? null,
     p_address:       payload.address ?? null,
     p_suburb:        payload.suburb  ?? null,
     p_service:       payload.service ?? null,
@@ -128,6 +151,7 @@ export async function updateLeadStatus(id: string, status: LeadStatus): Promise<
   const user = await getUser();
 
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
   await setLeadStage(supabase, businessId, id, status);
   revalidatePath("/leads");
@@ -135,13 +159,28 @@ export async function updateLeadStatus(id: string, status: LeadStatus): Promise<
 }
 
 export async function updateLead(id: string, updates: Partial<Lead>): Promise<void> {
-  if (updates.status) assertCallerMaySetLeadStage(updates.status);
+  const clean = pickAllowedFields(updates, [
+    "name", "email", "phone", "address", "suburb", "service", "property_type",
+    "timing", "notes", "source", "source_ref", "utm_source", "utm_medium", "utm_campaign", "status",
+  ], "lead update") as Partial<Lead>;
+  if ("email" in clean) {
+    const email = normalizeOptionalEmail(clean.email);
+    if (email === undefined) delete clean.email;
+    else clean.email = email;
+  }
+  if ("phone" in clean) {
+    const phone = normalizeOptionalPhone(clean.phone);
+    if (phone === undefined) delete clean.phone;
+    else clean.phone = phone;
+  }
+  if (clean.status) assertCallerMaySetLeadStage(clean.status);
   const supabase = await createClient();
   const user = await getUser();
 
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
-  const { status, ...fields } = updates;
+  const { status, ...fields } = clean;
   if (status) await setLeadStage(supabase, businessId, id, status);
   if (Object.keys(fields).length > 0) {
     const { error } = await tbl(supabase, "leads")
@@ -157,7 +196,7 @@ export async function updateLead(id: string, updates: Partial<Lead>): Promise<vo
   // sending still refused, with no way to fix it from this screen. If the lead
   // is linked and the contact has a gap this edit can fill, fill it now rather
   // than waiting for the next document to trigger a backfill.
-  const touchesContact = ["email", "phone", "address", "suburb"].some((k) => k in updates);
+  const touchesContact = ["email", "phone", "address", "suburb"].some((k) => k in clean);
   if (touchesContact) {
     const { data: lead } = await tbl(supabase, "leads")
       .select("id, name, email, phone, address, suburb, customer_id, notes")
@@ -194,6 +233,7 @@ export async function setLeadTags(id: string, tags: string[]): Promise<string[]>
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
   const clean = cleanTags(tags);
 
   const { error } = await tbl(supabase, "leads")
@@ -223,6 +263,7 @@ export async function createLeadTagPreset(label: string, color?: string | null):
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
   const clean = label.trim();
   if (!clean) throw new Error("A tag label is required");
 
@@ -239,6 +280,7 @@ export async function deleteLeadTagPreset(id: string): Promise<void> {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
   const { error } = await tbl(supabase, "lead_tag_presets")
     .delete()
@@ -268,8 +310,13 @@ export async function addLeadNote(leadId: string, body: string): Promise<LeadNot
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
   const clean = body.trim();
   if (!clean) throw new Error("Note can't be empty");
+  const { data: lead, error: leadError } = await tbl(supabase, "leads")
+    .select("id").eq("id", leadId).eq("business_id", businessId).maybeSingle();
+  if (leadError) throw leadError;
+  if (!lead) throw new Error("Lead not found");
 
   const { data, error } = await tbl(supabase, "lead_notes")
     .insert({ business_id: businessId, lead_id: leadId, user_id: user.id, body: clean })
@@ -284,6 +331,7 @@ export async function deleteLeadNote(noteId: string): Promise<void> {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
   const { error } = await tbl(supabase, "lead_notes")
     .delete()
@@ -309,6 +357,7 @@ async function accountForLead(lead: Lead): Promise<string> {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
   const result = await ensureAccountForLead(supabase, businessId, lead.id, user.id);
   return result.accountId;
 }
@@ -359,11 +408,14 @@ export async function convertLeadToQuote(
     property_address: null,
   });
 
-  await updateLead(leadId, {
-    customer_id: customerId,
-    quote_id: quote.id,
-    status: "quoted",
-  } as Partial<Lead>);
+  const supabase = await createClient();
+  const user = await getUser();
+  const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
+  const { error: linkError } = await tbl(supabase, "leads").update({ customer_id: customerId, quote_id: quote.id })
+    .eq("id", leadId).eq("business_id", businessId);
+  if (linkError) throw linkError;
+  await setLeadStage(supabase, businessId, leadId, "quoted");
 
   return { quote_id: quote.id, quote_number: quote.number, customer_id: customerId };
 }
@@ -386,9 +438,13 @@ export async function convertLeadToWorkOrder(
     reported_issue: lead.notes ?? null,
   });
 
-  await updateLead(leadId, {
-    customer_id: customerId,
-  } as Partial<Lead>);
+  const supabase = await createClient();
+  const user = await getUser();
+  const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
+  const { error: linkError } = await tbl(supabase, "leads").update({ customer_id: customerId })
+    .eq("id", leadId).eq("business_id", businessId);
+  if (linkError) throw linkError;
 
   return { work_order_id: wo.id, work_order_number: wo.number, customer_id: customerId };
 }
@@ -398,12 +454,8 @@ export async function deleteLead(id: string): Promise<void> {
   const user = await getUser();
 
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
-  const { error } = await tbl(supabase, "leads")
-    .delete()
-    .eq("id", id)
-    .eq("business_id", businessId);
-
-  if (error) throw error;
+  await deleteLeadRecord(supabase, businessId, id);
   revalidatePath("/leads");
 }

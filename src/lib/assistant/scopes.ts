@@ -36,6 +36,8 @@ import type { Role } from "@/lib/permissions";
  * roles that can't see it in the UI.)
  */
 const NEVER_AUTO_GRANTED: readonly string[] = [
+  "inbound_reviews:read", // Private owner/admin evidence; API-key-only MCP read path.
+  "inbound_reviews:write", // Audited owner/admin correction; never inherited by cookie assistants.
   "vault:read", "vault:write",
   "payment_details:read", "payment_details:write",
 ];

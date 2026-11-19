@@ -185,7 +185,9 @@ export function AgentsStore({ installs: initialInstalls, pluginEnabled, activePr
     !query || `${name} ${description}`.toLowerCase().includes(query);
 
   const filtered = AGENT_CATALOG
-    .filter((a) => activeCategory === "all" || a.category === activeCategory)
+    // A typed search spans every agent category even if a pill was selected
+    // beforehand; category pills only narrow the browse view.
+    .filter((a) => query || activeCategory === "all" || a.category === activeCategory)
     .filter((a) => matches(a.name, a.description));
 
   // Groups whose modules all filtered out are dropped, so a search never leaves
@@ -279,7 +281,7 @@ export function AgentsStore({ installs: initialInstalls, pluginEnabled, activePr
             <div className="min-w-0">
               <h1 className="text-3xl font-bold tracking-tight">Plugins</h1>
               <p className="text-sm text-muted-foreground mt-1">
-                Shape Kirei to your business — turn modules on or off, and add AI agents
+                Presets choose a starting bundle, modules add app features, and AI agents are optional assistants.
               </p>
             </div>
           </div>
@@ -320,29 +322,12 @@ export function AgentsStore({ installs: initialInstalls, pluginEnabled, activePr
           </p>
         )}
 
-        {/* Category filter — agents only, so it is hidden while searching */}
-        <div className={cn("mt-5 flex flex-wrap gap-2", query && "hidden")}>
-          {ALL_CATEGORIES.map((cat) => (
-            <button
-              key={cat}
-              onClick={() => setActiveCategory(cat)}
-              className={cn(
-                "px-3 py-1 rounded-full text-xs font-medium transition-colors",
-                activeCategory === cat
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted text-muted-foreground hover:bg-muted/80"
-              )}
-            >
-              {cat === "all" ? "All" : CATEGORY_LABELS[cat]}
-            </button>
-          ))}
-        </div>
       </div>
 
-      {/* Industry presets — one click to shape the whole app for a business type.
+      {/* Starting presets — one click to shape the whole app for a business type.
           Hidden mid-search: they are not things you search FOR. */}
       <div className={cn("mb-10", query && "hidden")}>
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-3">Industry preset</h2>
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-3">Starting presets</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {INDUSTRY_PRESETS.map((preset) => {
             const isActive = activePreset === preset.id;
@@ -377,7 +362,7 @@ export function AgentsStore({ installs: initialInstalls, pluginEnabled, activePr
           })}
         </div>
         <p className="text-[11px] text-muted-foreground mt-2">
-          A preset turns a bundle of modules on and hides the rest. Nothing is deleted — you can fine-tune individual modules below.
+          Applying or re-applying a preset sets optional-module visibility to that bundle. Records are preserved, and you can still edit individual modules below.
         </p>
       </div>
 
@@ -421,13 +406,39 @@ export function AgentsStore({ installs: initialInstalls, pluginEnabled, activePr
         </div>
         </div>
         ))}
-        <p className="text-[11px] text-muted-foreground mt-2">Turning a module off only hides it — nothing is deleted, and re-enabling brings everything back.</p>
+        <p className="text-[11px] text-muted-foreground mt-2">
+          Module visibility does not grant authorization or mean a provider is connected, configured or ready. Turning a module off only hides it; records are preserved.
+        </p>
       </div>
 
-      <h2 className={cn(
-        "text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-3",
-        filtered.length === 0 && "hidden",
-      )}>AI Agents</h2>
+      <div className={cn("mb-3", filtered.length === 0 && "hidden")}>
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">AI agents</h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Optional assistants, separate from presets and modules. Adding or enabling one does not authorize external sends, purchases or provider actions.
+        </p>
+      </div>
+
+      {/* Category pills filter only AI agents. Search still spans both lists. */}
+      <div className={cn("mb-4", (query || filtered.length === 0) && "hidden")}>
+        <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">AI-agent filter</p>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter AI agents by category">
+          {ALL_CATEGORIES.map((cat) => (
+            <button
+              key={cat}
+              onClick={() => setActiveCategory(cat)}
+              aria-pressed={activeCategory === cat}
+              className={cn(
+                "px-3 py-1 rounded-full text-xs font-medium transition-colors",
+                activeCategory === cat
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground hover:bg-muted/80"
+              )}
+            >
+              {cat === "all" ? "All" : CATEGORY_LABELS[cat]}
+            </button>
+          ))}
+        </div>
+      </div>
       {/* Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {filtered.map((agent, i) => {
@@ -466,7 +477,7 @@ export function AgentsStore({ installs: initialInstalls, pluginEnabled, activePr
             <AlertDialogTitle>Apply the {presetTarget?.label} preset?</AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-3 text-sm">
-                <p>This sets which modules are on for this business. Hidden modules keep all their data — re-enable any of them anytime.</p>
+                <p>This sets optional-module visibility for this business. Records are preserved, and you can edit individual modules afterward. It does not connect providers or grant authorization.</p>
                 {presetTarget && (() => {
                   const on = OPTIONAL_PLUGINS.filter((p) => presetTarget.plugins.includes(p.id));
                   const off = OPTIONAL_PLUGINS.filter((p) => !presetTarget.plugins.includes(p.id));

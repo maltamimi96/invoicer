@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { DISPLAY_ONLY_TYPES } from "@/lib/onboarding/answers";
+import { DISPLAY_ONLY_TYPES } from "@/lib/onboarding/validate";
 import type { OnboardingField, OnboardingAnswers } from "@/types/database";
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;

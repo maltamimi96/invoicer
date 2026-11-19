@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { listMobileCustomers } from "./customer-reads";
 
 /**
  * Snapshot of the active business's state — recent records, stats, today's
@@ -42,7 +43,7 @@ export async function fetchAgentSnapshot(
   const [
     { data: invoiceStats }, { data: jobsTodayCount }, { data: draftQuoteCount },
     { data: newLeadCount },
-    { data: recentCustomers }, { data: recentInvoices }, { data: recentQuotes },
+    recentCustomers, { data: recentInvoices }, { data: recentQuotes },
     { data: todaysJobs }, { data: openLeads },
   ] = await Promise.all([
     supabase.from("invoices")
@@ -53,10 +54,7 @@ export async function fetchAgentSnapshot(
     supabase.from("quotes").select("id").eq("business_id", businessId).eq("status", "draft"),
     supabase.from("leads").select("id").eq("business_id", businessId).gte("created_at", weekAgo),
 
-    supabase.from("customers")
-      .select("id, name, company")
-      .eq("business_id", businessId).eq("lifecycle_stage", "client").eq("archived", false)
-      .order("updated_at", { ascending: false }).limit(8),
+    listMobileCustomers(businessId),
 
     supabase.from("invoices")
       .select("id, number, status, total, amount_paid, customers(name)")
@@ -104,7 +102,7 @@ export async function fetchAgentSnapshot(
       draft_quotes: (draftQuoteCount ?? []).length,
       new_leads_7d: (newLeadCount    ?? []).length,
     },
-    recent_customers: ((recentCustomers ?? []) as Array<{ id: string; name: string; company: string | null }>),
+    recent_customers: recentCustomers.slice(0, 8).map(({ id, name, company }) => ({ id, name, company })),
     recent_invoices:  ((recentInvoices ?? []) as Array<{ id: string; number: string; status: string; total: unknown; amount_paid: unknown }>)
       .map((i) => ({
         id: i.id, number: i.number, status: i.status,

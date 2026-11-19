@@ -10,6 +10,7 @@ import { colors, gradients, radius, space } from "@/lib/theme";
 import { useResponsive } from "@/lib/responsive";
 import { FadeIn } from "@/components/FadeIn";
 import { PatternBackground } from "@/components/PatternBackground";
+import { listMobileCustomers } from "@/lib/customer-reads";
 
 interface Customer {
   id:       string;
@@ -63,14 +64,14 @@ export default function CustomerDetail() {
 
   const load = async () => {
     if (!id || !active) return;
-    const [{ data: c }, { data: invs }, { data: qts }, { data: wos }, { data: ss }] = await Promise.all([
-      supabase.from("customers").select("*").eq("id", id).eq("business_id", active.id).eq("lifecycle_stage", "client").maybeSingle(),
+    const [customerRows, { data: invs }, { data: qts }, { data: wos }, { data: ss }] = await Promise.all([
+      listMobileCustomers(active.id),
       supabase.from("invoices").select("status, total, amount_paid").eq("customer_id", id).eq("business_id", active.id),
       supabase.from("quotes").select("id").eq("customer_id", id).eq("business_id", active.id),
       supabase.from("work_orders").select("id").eq("customer_id", id).eq("business_id", active.id),
       supabase.from("sites").select("id, label, address, city, postcode").eq("account_id", id).eq("business_id", active.id).eq("archived", false).order("created_at", { ascending: true }),
     ]);
-    setCustomer(c as Customer);
+    setCustomer((customerRows.find((row) => row.id === id) ?? null) as Customer | null);
     setSites((ss ?? []) as Site[]);
     setCounts({
       invoices: (invs ?? []).length,

@@ -5,6 +5,7 @@ import { Stack, useRouter } from "expo-router";
 import { ArrowLeft, Check } from "lucide-react-native";
 import { supabase } from "@/lib/supabase";
 import { useActiveBusiness } from "@/lib/active-business";
+import { canEdit } from "@/lib/permissions";
 import { AddressFields, AddressValue } from "@/components/AddressFields";
 import { colors, radius, space } from "@/lib/theme";
 import { newOperationId } from "@/lib/payments-ledger";
@@ -12,7 +13,7 @@ import { newOperationId } from "@/lib/payments-ledger";
 /** New lead-account form. Payment later promotes the account to Customer. */
 export default function NewCustomer() {
   const router = useRouter();
-  const { active } = useActiveBusiness();
+  const { active, role } = useActiveBusiness();
   const [busy, setBusy] = useState(false);
   const operationId = useRef(newOperationId());
 
@@ -27,6 +28,10 @@ export default function NewCustomer() {
   const [notes, setNotes]     = useState("");
 
   const submit = async () => {
+    if (!canEdit(role)) {
+      Alert.alert("Read-only access", "Your role cannot create lead accounts.");
+      return;
+    }
     if (!active || !name.trim()) {
       Alert.alert("Name required");
       return;

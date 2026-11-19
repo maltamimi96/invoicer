@@ -1,6 +1,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "@/types/database";
+import { markPrivateNoStore, privateRedirect } from "@/lib/private-response";
 
 export async function updateSession(request: NextRequest) {
   // Forward the URL path as a header so server components / layouts can make
@@ -46,6 +47,10 @@ export async function updateSession(request: NextRequest) {
     pathname === "/agencies" ||
     pathname === "/pricing" ||
     pathname === "/contact-sales" ||
+    pathname === "/app-reachability" ||
+    pathname === "/sw.js" ||
+    pathname === "/offline.html" ||
+    pathname === "/manifest.json" ||
     pathname === "/api/marketing/contact" ||
     pathname === "/privacy" ||
     pathname === "/support" ||
@@ -95,6 +100,15 @@ export async function updateSession(request: NextRequest) {
   // before touching Supabase auth at all. This keeps portal/booking/form/cron
   // traffic (and Next's link prefetches to them) off the auth server entirely.
   if (isPublicRoute) {
+    if (pathname === "/sw.js") {
+      supabaseResponse.headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
+      supabaseResponse.headers.set("Content-Type", "application/javascript; charset=utf-8");
+    } else if (pathname === "/offline.html") {
+      supabaseResponse.headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
+      supabaseResponse.headers.set("Content-Type", "text/html; charset=utf-8");
+    } else if (pathname === "/manifest.json") {
+      supabaseResponse.headers.set("Content-Type", "application/manifest+json; charset=utf-8");
+    }
     return supabaseResponse;
   }
 
@@ -131,14 +145,14 @@ export async function updateSession(request: NextRequest) {
   if (!claims && !isAuthRoute) {
     const url = request.nextUrl.clone();
     url.pathname = "/auth/login";
-    return NextResponse.redirect(url);
+    return privateRedirect(url, 307, supabaseResponse);
   }
 
   if (claims && isAuthRoute && !isPasswordReset) {
     const url = request.nextUrl.clone();
     url.pathname = "/dashboard";
-    return NextResponse.redirect(url);
+    return privateRedirect(url, 307, supabaseResponse);
   }
 
-  return supabaseResponse;
+  return markPrivateNoStore(supabaseResponse);
 }

@@ -28,6 +28,7 @@ import { getMyRoleCached } from "@/lib/role";
 import { ANTHROPIC_TOOLS } from "@/lib/mcp/anthropic-tools";
 import { invokeTool } from "@/lib/mcp/invoke";
 import { assistantScopesForRole } from "@/lib/assistant/scopes";
+import { assistantRoleMayInvokeTool } from "@/lib/assistant/tool-policy";
 import {
   resolveModel,
   resolveEffort,
@@ -346,6 +347,16 @@ export async function POST(request: NextRequest) {
           const results = await Promise.all(
             toolUses.map(async (block) => {
               const args = (block.input ?? {}) as Record<string, unknown>;
+              if (!assistantRoleMayInvokeTool(role, block.name, args)) {
+                const result = "Forbidden: this payment action requires an owner or admin.";
+                send({ type: "tool_error", id: block.id, name: block.name, result });
+                return {
+                  type: "tool_result" as const,
+                  tool_use_id: block.id,
+                  content: result,
+                  is_error: true as const,
+                };
+              }
 
               // Snapshot before the tool runs, so a destructive call is
               // reversible. Nothing the old agent did was ever logged: it

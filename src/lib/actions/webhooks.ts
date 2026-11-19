@@ -6,6 +6,12 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getActiveBizId } from "@/lib/active-business";
 import { canManageSettings, type Role } from "@/lib/permissions";
 import { resolveWebhookDestination } from "@/lib/webhook-destination";
+import {
+  readLeadWebhookDeliveries,
+  retryLeadWebhookDelivery,
+  type LeadWebhookDeliverySummary,
+  type LeadWebhookManagementDb,
+} from "@/lib/lifecycle/lead-webhook-management";
 import type { BusinessWebhook, WebhookEvent, WebhookDelivery } from "@/types/database";
 
 import { getUser } from "@/lib/auth";
@@ -45,7 +51,7 @@ export async function listWebhooks(): Promise<BusinessWebhook[]> {
     .eq("business_id", businessId)
     .order("created_at", { ascending: false });
   if (error) throw new Error("Failed to list webhooks");
-  return (data ?? []) as BusinessWebhook[];
+  return (data ?? []).filter((row: BusinessWebhook & { deleted_at?: string | null }) => !row.deleted_at) as BusinessWebhook[];
 }
 
 export async function createWebhook(input: {
@@ -97,13 +103,37 @@ export async function updateWebhookEnabled(id: string, enabled: boolean): Promis
 }
 
 export async function deleteWebhook(id: string): Promise<void> {
-  const { businessId } = await getCallerContext();
+  const { user, businessId } = await getCallerContext();
   const sb = createAdminClient();
-  const { error } = await tbl(sb, "business_webhooks")
-    .delete()
-    .eq("id", id)
-    .eq("business_id", businessId);
-  if (error) throw new Error("Failed to delete webhook");
+  const api = sb as unknown as LeadWebhookManagementDb;
+  const { data, error } = await api.rpc("delete_business_webhook_v1", {
+    p_expected_business_id: businessId,
+    p_webhook_id: id,
+    p_actor_id: user.id,
+  });
+  if (error || data !== true) throw new Error("Failed to delete webhook safely");
+  revalidatePath("/settings");
+}
+
+export async function listLeadWebhookDeliveries(
+  destinationId?: string,
+): Promise<LeadWebhookDeliverySummary[]> {
+  const { user, businessId } = await getCallerContext();
+  return readLeadWebhookDeliveries(
+    createAdminClient() as unknown as LeadWebhookManagementDb,
+    user.id, businessId, destinationId ?? null, 25,
+  );
+}
+
+export async function retryFailedLeadWebhookDelivery(
+  deliveryId: string,
+  operationId: string,
+): Promise<void> {
+  const { user, businessId } = await getCallerContext();
+  await retryLeadWebhookDelivery(
+    createAdminClient() as unknown as LeadWebhookManagementDb,
+    user.id, businessId, deliveryId, operationId,
+  );
   revalidatePath("/settings");
 }
 

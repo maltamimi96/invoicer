@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveBizId } from "@/lib/active-business";
 import { getUser } from "@/lib/auth";
+import { assertBusinessAction } from "@/lib/authz/business-action-server";
 import { canManageSettings, type Role } from "@/lib/permissions";
 import { getStripe, DEFAULT_DEPOSIT_PERCENT } from "@/lib/stripe";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -253,6 +254,9 @@ async function getOrMintCustomerToken(
   customerId: string,
   userId: string,
 ): Promise<string | null> {
+  const { data: customer, error: customerError } = await tbl(supabase, "customers")
+    .select("id").eq("id", customerId).eq("business_id", businessId).maybeSingle();
+  if (customerError || !customer) throw new Error("Customer not found");
   const { data: existing } = await tbl(supabase, "customer_portal_tokens")
     .select("token")
     .eq("business_id", businessId)
@@ -276,6 +280,7 @@ export async function getSaveCardLink(customerId: string): Promise<{ url: string
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sensitive_money");
   const token = await getOrMintCustomerToken(supabase, businessId, customerId, user.id);
   if (!token) throw new Error("Couldn't create a secure link");
   const base = (process.env.NEXT_PUBLIC_APP_URL ?? "https://www.kireihq.com").replace(/\/$/, "");
@@ -287,6 +292,7 @@ export async function setCustomerAutopay(customerId: string, enabled: boolean): 
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sensitive_money");
   const { error } = await tbl(supabase, "customers")
     .update({ autopay_enabled: enabled })
     .eq("id", customerId).eq("business_id", businessId);
@@ -299,6 +305,7 @@ export async function removeSavedCard(customerId: string): Promise<void> {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sensitive_money");
 
   const { data: cust } = await tbl(supabase, "customers")
     .select("stripe_payment_method_id").eq("id", customerId).eq("business_id", businessId).maybeSingle();

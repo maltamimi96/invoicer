@@ -15,7 +15,7 @@ import {
   setLeadTags, createLeadTagPreset,
   getLeadNotes, addLeadNote, deleteLeadNote, updateLeadStatus,
 } from "@/lib/actions/leads";
-import { STAGES } from "./lead-shared";
+import { STAGES, canManuallySetLeadStage } from "./lead-shared";
 import type { Lead, LeadStatus, LeadNote, LeadTagPreset } from "@/types/database";
 
 export function LeadDrawer({
@@ -89,9 +89,10 @@ export function LeadDrawer({
   };
 
   const setStatus = async (status: LeadStatus) => {
-    onLeadUpdated(lead.id, { status });
+    if (!canManuallySetLeadStage(status, lead.status)) return;
     try {
       await updateLeadStatus(lead.id, status);
+      onLeadUpdated(lead.id, { status });
     } catch {
       toast.error("Couldn't update status");
     }
@@ -162,7 +163,8 @@ export function LeadDrawer({
                   <button
                     key={s.status}
                     onClick={() => setStatus(s.status)}
-                    disabled={active}
+                    disabled={active || !canManuallySetLeadStage(s.status, lead.status)}
+                    title={s.status === "won" ? "Won follows an attributed successful payment." : undefined}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold capitalize transition-colors ${
                       active ? "bg-primary text-primary-foreground shadow-sm" : "border border-border bg-card hover:bg-muted"
                     }`}

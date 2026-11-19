@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getActiveBizId } from "@/lib/active-business";
 import { appUrl } from "@/lib/app-url";
 import type { CustomerPortalToken } from "@/types/database";
+import { issueSharedQuoteAcceptance } from "@/lib/lifecycle/quote-share";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const tbl = (sb: any, name: string) => sb.from(name);
@@ -62,11 +63,20 @@ export async function getShareLinks(input: {
   customer_id: string;
   doc_type?: "invoice" | "quote" | "report";
   doc_id?: string;
+  include_acceptance?: boolean;
 }): Promise<{ token: string; hub_url: string; doc_url: string | null }> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Not authenticated");
   const businessId = await getActiveBizId(supabase, user.id);
+
+  let acceptance: string | null = null;
+  if (input.include_acceptance) {
+    if (input.doc_type !== "quote" || !input.doc_id) throw new Error("A quote is required for acceptance.");
+    acceptance = await issueSharedQuoteAcceptance(supabase, {
+      businessId, actorUserId: user.id, quoteId: input.doc_id, customerId: input.customer_id,
+    });
+  }
 
   // Reuse any active, non-expired token first so the same link keeps working.
   const { data: existing } = await tbl(supabase, "customer_portal_tokens")
@@ -95,7 +105,7 @@ export async function getShareLinks(input: {
   const base = appUrl();
   const hub_url = `${base}/portal/${token}`;
   const doc_url = input.doc_type && input.doc_id
-    ? `${base}/portal/${token}/${input.doc_type}/${input.doc_id}`
+    ? `${base}/portal/${token}/${input.doc_type}/${input.doc_id}${acceptance ? `?acceptance=${encodeURIComponent(acceptance)}` : ""}`
     : null;
 
   return { token, hub_url, doc_url };

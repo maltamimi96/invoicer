@@ -16,6 +16,7 @@ import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { PWARegister } from "@/components/pwa-register";
+import { AppServerGuard } from "@/components/app-server-guard";
 import { IconProvider } from "@/components/ui/icon-provider";
 import { UI_THEME_KEYS, LIGHT_THEMES, UI_THEME_STORAGE_KEY } from "@/lib/ui-themes";
 
@@ -89,7 +90,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <IconProvider>
-            {children}
+            <AppServerGuard>{children}</AppServerGuard>
             <Toaster richColors position="top-right" />
             <PWARegister />
           </IconProvider>

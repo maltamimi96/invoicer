@@ -15,6 +15,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveBizId } from "@/lib/active-business";
 import { getUser } from "@/lib/auth";
+import { assertBusinessAction } from "@/lib/authz/business-action-server";
 import {
   stripUnfillableAnswers, staffFillProblems, staffFillErrorMessage,
 } from "@/lib/onboarding/staff-fill";
@@ -35,6 +36,7 @@ export async function savePublicFormFill(
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
   const subjectTable = subject.kind === "customer" ? "customers" : "leads";
   const [{ data: form }, { data: subjectRow }] = await Promise.all([

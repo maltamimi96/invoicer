@@ -17,12 +17,16 @@ import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { authenticateApiKey, requireScope } from "@/lib/api-auth";
+import { assertAgentToolScopes } from "@/lib/api/agent-tool-scopes";
+import type { ApiScope } from "@/types/database";
 import { v4 as uuidv4 } from "uuid";
 import type { LineItem } from "@/types/database";
 import { ilikeAcross } from "@/lib/pg-filter";
 import { AI_MODELS } from "@/lib/ai/models";
 import { createLeadAccount } from "@/lib/lifecycle/accounts";
 import { convertAcceptedQuoteToInvoice } from "@/lib/lifecycle/quotes";
+import { normalizeOptionalEmail } from "@/lib/contacts/email";
+import { normalizeOptionalPhone } from "@/lib/contacts/phone";
 
 // ── Rate limiter ─────────────────────────────────────────────────────────────
 
@@ -380,10 +384,12 @@ interface BizContext {
   businessId: string;
   userId: string;
   businessName: string;
+  scopes: ApiScope[];
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function executeTool(name: string, input: Record<string, any>, ctx: BizContext): Promise<unknown> {
+  assertAgentToolScopes(name, ctx.scopes);
   const sb = createAdminClient();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const tbl = (table: string) => (sb as any).from(table);
@@ -784,6 +790,16 @@ async function executeTool(name: string, input: Record<string, any>, ctx: BizCon
 
     case "update_lead": {
       const { lead_id, ...updates } = input;
+      if ("email" in updates) {
+        const email = normalizeOptionalEmail(updates.email);
+        if (email === undefined) delete updates.email;
+        else updates.email = email;
+      }
+      if ("phone" in updates) {
+        const phone = normalizeOptionalPhone(updates.phone);
+        if (phone === undefined) delete updates.phone;
+        else updates.phone = phone;
+      }
       const { error } = await tbl("leads")
         .update(updates)
         .eq("id", lead_id)
@@ -853,6 +869,7 @@ export async function POST(req: NextRequest) {
     businessId: apiCtx.businessId,
     userId: apiCtx.userId,
     businessName: business.name,
+    scopes: apiCtx.scopes,
   };
 
   // 5. Run agent loop

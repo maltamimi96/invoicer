@@ -17,6 +17,7 @@ import { expandApiScopes } from "@/types/database";
 import { registerTools } from "@/lib/mcp/register-tools";
 import { TOOL_SPECS_BY_NAME } from "@/lib/mcp/collect";
 import { coerceRpcBody } from "@/lib/mcp/coerce";
+import { privateMcpHandler } from "@/lib/mcp/private-handler";
 
 export const maxDuration = 120;
 
@@ -61,6 +62,7 @@ const authed = withMcpAuth(
         businessId: ctx.businessId,
         userId: ctx.userId,
         scopes: ctx.scopes,
+        keyId: ctx.keyId,
       },
     };
   },
@@ -114,5 +116,6 @@ async function coercingPost(req: Request): Promise<Response> {
   return authed(new Request(req.url, { method: req.method, headers: req.headers, body: next }));
 }
 
-export { authed as GET, authed as DELETE };
-export { coercingPost as POST };
+export const GET = privateMcpHandler(authed);
+export const DELETE = privateMcpHandler(authed);
+export const POST = privateMcpHandler(coercingPost);

@@ -15,11 +15,33 @@ npm run db:local
 npm run db:local:reset
 npm run test:db
 npm run dev:local
+# In a second terminal, optionally check the local server marker:
+npm run dev:check:local
 ```
 
 `test:db` and `dev:local` read credentials from the running local Supabase CLI
 without printing them or writing them to an env file. They refuse any API URL
 whose hostname is not `127.0.0.1`, `localhost`, or `::1`.
+
+`dev:check:local` never starts or restarts Next. It waits for the exact
+`/app-reachability` marker, refuses non-loopback targets, and sends no cookies
+or credentials. It is a readiness probe only: it does not request, authenticate
+or compile protected UI routes, and it does not replace the fail-closed
+reachability guard.
+
+### Cold-route responsiveness note (24 October 2026)
+
+One local session was launched explicitly with `--webpack`; its first
+`/prospects/[id]` request took about 2.7 minutes to compile while already-warm
+reachability requests returned in roughly 30–50 ms. That establishes a cold
+compile stall in that session, not a proven application-code or machine-memory
+root cause. Next 16.3.5 normally uses Turbopack for `npm run dev:local`; keep
+Webpack as an explicit fallback rather than silently making it the default.
+Do not switch bundlers or restart a shared test server mid-journey. The local
+wrapper now calls out an explicit `--webpack` fallback at startup, while the
+readiness command distinguishes server health from authenticated route compile
+time. No code-level root cause or cold-route performance improvement has been
+established by this change.
 
 The local database is disposable. `db:local:reset` deletes and rebuilds only
 the local Docker database from `supabase/migrations/` and `supabase/seed.sql`.

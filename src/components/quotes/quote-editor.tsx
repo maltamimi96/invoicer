@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ClientSelect } from "@/components/customers/client-select";
 import { AddressSelect } from "@/components/addresses/address-select";
 import { createQuote, updateQuote, sendQuoteEmail, sendQuoteSms } from "@/lib/actions/quotes";
+import { quoteEditorUpdate } from "@/lib/quote-editor-update";
 import { SendDocumentModal } from "@/components/send/send-document-modal";
 import { LineItemsEditor } from "@/components/invoices/line-items-editor";
 import { SmartFillModal } from "@/components/invoices/smart-fill-modal";
@@ -87,7 +88,7 @@ export function QuoteEditor({ customers, products, materials, business, quote, d
   });
 
   const handleSmartFill = (data: SmartFillData) => {
-    if (data.customer_id) setValue("customer_id", data.customer_id);
+    if (data.customer_id && !quote) setValue("customer_id", data.customer_id);
     if (data.newCustomer) setLocalCustomers((prev) => [...prev, data.newCustomer!]);
     if (data.issue_date) setValue("issue_date", data.issue_date);
     if (data.expiry_date) setValue("expiry_date", data.expiry_date);
@@ -128,7 +129,7 @@ export function QuoteEditor({ customers, products, materials, business, quote, d
       };
 
       if (quote) {
-        const updated = await updateQuote(quote.id, payload);
+        const updated = await updateQuote(quote.id, quoteEditorUpdate(payload, quote));
         return updated;
       } else {
         const created = await createQuote(payload);
@@ -214,13 +215,13 @@ export function QuoteEditor({ customers, products, materials, business, quote, d
           left={
             <>
               <MyobField label="Client" noUnderline>
-                <ClientSelect
+                {quote ? <p className="text-sm">{selectedCustomer?.name ?? "No client"} <span className="text-muted-foreground">— fixed for this quote</span></p> : <ClientSelect
                   className="h-11"
                   customers={localCustomers}
                   value={watch("customer_id") ?? ""}
                   onValueChange={(v) => setValue("customer_id", v === "none" ? "" : v)}
                   onCustomerCreated={(c) => setLocalCustomers((prev) => [...prev, c])}
-                />
+                />}
               </MyobField>
               <AddressSelect
                 label="Site / address"

@@ -58,6 +58,7 @@ export function ProspectsImport({ open, onOpenChange }: { open: boolean; onOpenC
   const [dataRows, setDataRows] = useState<string[][]>([]);
   const [mapping, setMapping] = useState<Target[]>([]);
   const [paste, setPaste] = useState("");
+  const [importError, setImportError] = useState<string | null>(null);
 
   function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return;
@@ -94,15 +95,20 @@ export function ProspectsImport({ open, onOpenChange }: { open: boolean; onOpenC
   }
 
   function doImport() {
+    setImportError(null);
     const rows = mode === "csv" ? rowsFromCsv() : rowsFromPaste();
-    if (rows.length === 0) { toast.error("Nothing to import"); return; }
+    if (rows.length === 0) { setImportError("Nothing to import."); return; }
     startTransition(async () => {
       try {
         const r = await importProspects(rows);
         toast.success(`Imported ${r.imported}${r.skipped ? `, skipped ${r.skipped} duplicates` : ""}`);
         onOpenChange(false); setHeaders([]); setDataRows([]); setPaste("");
         refresh();
-      } catch (e) { toast.error(e instanceof Error ? e.message : "Import failed"); }
+      } catch (e) {
+        const message = e instanceof Error ? e.message : "Import failed";
+        setImportError(message);
+        toast.error(message);
+      }
     });
   }
 
@@ -142,6 +148,8 @@ export function ProspectsImport({ open, onOpenChange }: { open: boolean; onOpenC
             <p className="text-[11px] text-muted-foreground">Emails, “Name &lt;email&gt;”, or “name, email, company”. Duplicates are skipped.</p>
           </div>
         )}
+
+        {importError && <p role="alert" className="text-sm text-destructive">{importError}</p>}
 
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={isPending}>Cancel</Button>

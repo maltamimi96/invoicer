@@ -6,6 +6,7 @@ import { ArrowLeft, Send, Copy, MessageSquare, Mail, RotateCcw, DollarSign, Chec
 import { LinearGradient } from "expo-linear-gradient";
 import { supabase } from "@/lib/supabase";
 import { useActiveBusiness } from "@/lib/active-business";
+import { canManageTeam } from "@/lib/permissions";
 import { newOperationId, recordOfflinePayment } from "@/lib/payments-ledger";
 import { colors, gradients, radius, space } from "@/lib/theme";
 import { useResponsive } from "@/lib/responsive";
@@ -58,7 +59,7 @@ export default function InvoiceDetail() {
   const router = useRouter();
   const r = useResponsive();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { active } = useActiveBusiness();
+  const { active, role } = useActiveBusiness();
   const [invoice, setInvoice] = useState<InvoiceFull | null>(null);
   const [busy, setBusy] = useState(false);
   const paymentOperationId = useRef(newOperationId());
@@ -110,6 +111,10 @@ export default function InvoiceDetail() {
    *  "recorded" unless the database actually agreed. */
   const recordPayment = async (amount: number, method: string) => {
     if (!invoice || !active || amount <= 0) return;
+    if (!canManageTeam(role)) {
+      Alert.alert("Permission required", "Only owners and admins can record payments.");
+      return;
+    }
     setBusy(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -339,7 +344,7 @@ export default function InvoiceDetail() {
           {invoice.customer_id && (
             <BigBtn icon={<Send size={16} color="#fff" />} label="Share link" bg={colors.primary} onPress={shareLink} disabled={busy} />
           )}
-          {balance > 0 && invoice.status !== "paid" && invoice.status !== "cancelled" && (
+          {canManageTeam(role) && balance > 0 && invoice.status !== "paid" && invoice.status !== "cancelled" && (
             <BigBtn icon={<DollarSign size={16} color="#fff" />} label="Record payment" bg="#16a34a" onPress={() => setPaymentOpen(true)} disabled={busy} />
           )}
           {invoice.customers?.phone && (

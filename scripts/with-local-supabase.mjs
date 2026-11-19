@@ -63,6 +63,25 @@ function localSupabaseEnv() {
     NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3000",
     ALLOW_REMOTE_DB_TESTS: "0",
     RUN_LIVE_API: "0",
+    // Explicit empty values prevent Next's .env.local loader from restoring
+    // production provider credentials during local demo/testing sessions.
+    RESEND_API_KEY: "",
+    RESEND_WEBHOOK_SECRET: "",
+    STRIPE_SECRET_KEY: "",
+    STRIPE_WEBHOOK_SECRET: "",
+    CLICKSEND_API_KEY: "",
+    CLICKSEND_USERNAME: "",
+    ANTHROPIC_API_KEY: "",
+    OPENAI_API_KEY: "",
+    GOOGLE_PLACES_API_KEY: "",
+    TELEGRAM_BOT_TOKEN: "",
+    SENTRY_DSN: "",
+    APP_ENCRYPTION_KEY: "",
+    ONBOARDING_SECRET_KEY: "",
+    INTERNAL_API_KEY: "",
+    CRON_SECRET: "",
+    PAYMENT_LIFECYCLE_WORKERS_ENABLED: "0",
+    LEAD_WEBHOOK_WORKER_ENABLED: "false",
   };
 }
 
@@ -82,6 +101,17 @@ try {
   const env = localSupabaseEnv();
 
   if (mode === "dev") {
+    if (env.LEAD_WEBHOOK_WORKER_ENABLED !== "false" || env.CRON_SECRET !== "") {
+      throw new Error("Local Lead webhook worker containment is not active.");
+    }
+    console.warn(
+      "Local-only safety: Lead webhook worker is disabled and no cron credential is loaded.",
+    );
+    if (extraArgs.includes("--webpack")) {
+      console.warn(
+        "Local dev is using the explicit Webpack fallback. Cold authenticated routes may compile slowly; the reachability marker only proves the app server is responding.",
+      );
+    }
     run("next", ["dev", ...extraArgs], env);
   } else if (mode === "test-db") {
     run("vitest", ["run", ...extraArgs], { ...env, RUN_DB_TESTS: "1" });

@@ -6,6 +6,7 @@ import { ArrowLeft, Send, Copy, MessageSquare, Mail, RotateCcw, FileCheck } from
 import { LinearGradient } from "expo-linear-gradient";
 import { supabase } from "@/lib/supabase";
 import { useActiveBusiness } from "@/lib/active-business";
+import { canEdit } from "@/lib/permissions";
 import { colors, gradients, radius, space } from "@/lib/theme";
 import { useResponsive } from "@/lib/responsive";
 import { StatusPill } from "@/components/StatusPill";
@@ -51,7 +52,7 @@ export default function QuoteDetail() {
   const router = useRouter();
   const r = useResponsive();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { active } = useActiveBusiness();
+  const { active, role } = useActiveBusiness();
   const [quote, setQuote] = useState<QuoteFull | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -71,13 +72,17 @@ export default function QuoteDetail() {
   useEffect(() => { load(); }, [id, active?.id]);
 
   const setStatus = async (status: QuoteFull["status"]) => {
-    if (!quote) return;
+    if (!quote || !active) return;
+    if (!canEdit(role)) {
+      Alert.alert("Read-only access", "Your role cannot update quotes.");
+      return;
+    }
     if (status === "accepted") {
       Alert.alert("Recipient acceptance required", "Send the quote acceptance link to the recipient.");
       return;
     }
     setBusy(true);
-    const { error } = await supabase.from("quotes").update({ status }).eq("id", quote.id);
+    const { error } = await supabase.from("quotes").update({ status }).eq("id", quote.id).eq("business_id", active.id);
     if (error) {
       Alert.alert("Couldn't update status", error.message);
       setBusy(false);
@@ -89,18 +94,15 @@ export default function QuoteDetail() {
 
   const duplicate = async () => {
     if (!quote || !active) return;
+    if (!canEdit(role)) {
+      Alert.alert("Read-only access", "Your role cannot create quotes.");
+      return;
+    }
     setBusy(true);
     try {
-      // Mint a fresh quote number from the business prefix counter
-      const { data: biz } = await supabase
-        .from("businesses").select("quote_prefix, quote_next_number")
-        .eq("id", active.id).single();
-      const prefix = (biz as { quote_prefix?: string; quote_next_number?: number })?.quote_prefix ?? "QT";
-      const nextNum = (biz as { quote_prefix?: string; quote_next_number?: number })?.quote_next_number ?? 1;
-      const number = `${prefix}-${String(nextNum).padStart(4, "0")}`;
-      await supabase.from("businesses")
-        .update({ quote_next_number: nextNum + 1 })
-        .eq("id", active.id);
+      const { data: number, error: mintError } = await supabase
+        .rpc("next_quote_number", { p_business_id: active.id });
+      if (mintError || !number) throw mintError ?? new Error("Couldn't mint a quote number");
 
       const { data: { user } } = await supabase.auth.getUser();
       const today = new Date().toISOString().split("T")[0];
@@ -133,6 +135,10 @@ export default function QuoteDetail() {
    *  to the new invoice. Mirrors web convertQuoteToInvoice. */
   const convertToInvoice = async () => {
     if (!quote || !active) return;
+    if (!canEdit(role)) {
+      Alert.alert("Read-only access", "Your role cannot update quotes.");
+      return;
+    }
     setBusy(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -152,6 +158,10 @@ export default function QuoteDetail() {
 
   const shareLink = async () => {
     if (!quote || !active || !quote.customer_id) return;
+    if (!canEdit(role)) {
+      Alert.alert("Read-only access", "Your role cannot share quotes.");
+      return;
+    }
     setBusy(true);
     try {
       // Reuse or mint a portal token (90-day) for this customer.

@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveBizId } from "@/lib/active-business";
 import { getUser } from "@/lib/auth";
+import { assertBusinessAction } from "@/lib/authz/business-action-server";
+import { pickAllowedFields } from "@/lib/authz/allowed-fields";
 import type { LineItem, RecurringInvoice, RecurringJobCadence } from "@/types/database";
 import { totalsFromLineItems } from "@/lib/recurring/totals";
 
@@ -40,6 +42,7 @@ export async function createRecurringInvoice(input: RecurringInvoiceInput): Prom
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sensitive_money");
 
   if (!input.name?.trim()) throw new Error("A schedule name is required");
   if (!input.customer_id) throw new Error("A customer is required");
@@ -75,9 +78,13 @@ export async function updateRecurringInvoice(id: string, updates: Partial<Recurr
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sensitive_money");
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const patch: Record<string, any> = { ...updates };
+  const patch = pickAllowedFields(updates, [
+    "name", "customer_id", "line_items", "notes", "terms", "cadence",
+    "preferred_day_of_month", "due_days", "next_run_on", "ends_on",
+    "auto_charge", "send_email", "active",
+  ], "recurring invoice update");
   if (updates.line_items) {
     const t = totalsFromLineItems(updates.line_items);
     patch.subtotal = t.subtotal; patch.tax_total = t.tax_total; patch.total = t.total;
@@ -92,6 +99,7 @@ export async function setRecurringInvoiceActive(id: string, active: boolean): Pr
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sensitive_money");
   const { error } = await tbl(supabase, "recurring_invoices")
     .update({ active }).eq("id", id).eq("business_id", businessId);
   if (error) throw error;
@@ -102,6 +110,7 @@ export async function deleteRecurringInvoice(id: string): Promise<void> {
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sensitive_money");
   const { error } = await tbl(supabase, "recurring_invoices")
     .delete().eq("id", id).eq("business_id", businessId);
   if (error) throw error;
@@ -117,6 +126,7 @@ export async function runRecurringInvoiceNow(id: string): Promise<{ number: stri
   const supabase = await createClient();
   const user = await getUser();
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sensitive_money");
 
   const { data: r } = await tbl(supabase, "recurring_invoices")
     .select("*").eq("id", id).eq("business_id", businessId).maybeSingle();
@@ -134,7 +144,8 @@ export async function runRecurringInvoiceNow(id: string): Promise<{ number: stri
     notes: r.notes, terms: r.terms,
     autoCharge: r.auto_charge, sendEmail: r.send_email,
   });
-  await tbl(supabase, "recurring_invoices").update({ last_invoice_id: out.invoiceId, last_run_at: new Date().toISOString() }).eq("id", id);
+  await tbl(supabase, "recurring_invoices").update({ last_invoice_id: out.invoiceId, last_run_at: new Date().toISOString() })
+    .eq("id", id).eq("business_id", businessId);
   revalidatePath("/recurring-invoices");
   revalidatePath("/invoices");
   return { number: out.number, charged: out.charged, emailed: out.emailed };

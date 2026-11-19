@@ -3,7 +3,7 @@ import { FlatList, Pressable, Text, TextInput, View, Linking } from "react-nativ
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Stack, useRouter } from "expo-router";
 import { ArrowLeft, Search, Phone, Mail, Plus, Users } from "lucide-react-native";
-import { supabase } from "@/lib/supabase";
+import { listMobileCustomers } from "@/lib/customer-reads";
 import { useActiveBusiness } from "@/lib/active-business";
 import { colors, radius, space } from "@/lib/theme";
 import { Avatar } from "@/components/Avatar";
@@ -29,14 +29,7 @@ export default function CustomersList() {
 
   const load = async () => {
     if (!active) return;
-    const { data } = await supabase
-      .from("customers")
-      .select("id, name, company, email, phone")
-      .eq("business_id", active.id)
-      .eq("lifecycle_stage", "client")
-      .eq("archived", false)
-      .order("name", { ascending: true }).limit(100);
-    setCustomers((data ?? []) as CustomerRow[]);
+    setCustomers((await listMobileCustomers(active.id)).slice(0, 100) as CustomerRow[]);
   };
 
   useEffect(() => { load(); }, [active?.id]);

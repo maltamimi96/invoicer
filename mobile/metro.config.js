@@ -15,6 +15,14 @@ const path = require("path");
 
 const config = getDefaultConfig(__dirname);
 
+// The inbound-review client imports the pure shared projection from the web
+// source tree. Keep Metro's visibility expansion limited to that source-only
+// directory; dependency resolution remains pinned to mobile/node_modules.
+config.watchFolders = [
+  ...config.watchFolders,
+  path.resolve(__dirname, "../src/lib/lifecycle"),
+];
+
 // Prefer this folder's node_modules first (so the web app's React up the tree
 // is never resolved). We intentionally leave hierarchical lookup on its
 // default so expo-doctor stays happy; nodeModulesPaths priority is enough.

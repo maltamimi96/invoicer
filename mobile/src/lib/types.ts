@@ -1,4 +1,5 @@
 // Lightweight mirror of the relevant tables; keep in sync with src/types/database.ts in the web app.
+export type LeadStatus = "new" | "contacted" | "engaged" | "qualified" | "quoted" | "proposal_sent" | "awaiting_payment" | "won" | "lost" | "disqualified";
 
 export type WorkOrderStatus =
   | "draft"
@@ -52,6 +53,7 @@ export type Task = {
   due_date: string | null;
   related_work_order_id: string | null;
   related_customer_id: string | null;
+  related_lead_id?: string | null;
   tags: string[];
   position: number;
   created_at: string;

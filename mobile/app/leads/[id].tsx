@@ -5,6 +5,7 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { ArrowLeft, Phone, Mail, MapPin, Clock, MessageSquare, UserCheck, FileCheck } from "lucide-react-native";
 import { supabase } from "@/lib/supabase";
 import { useActiveBusiness } from "@/lib/active-business";
+import { canEdit } from "@/lib/permissions";
 import { colors, radius, space } from "@/lib/theme";
 import { useResponsive } from "@/lib/responsive";
 
@@ -49,7 +50,7 @@ export default function LeadDetail() {
   const router = useRouter();
   const r = useResponsive();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { active } = useActiveBusiness();
+  const { active, role } = useActiveBusiness();
   const [lead, setLead] = useState<Lead | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -68,6 +69,10 @@ export default function LeadDetail() {
 
   const setStatus = async (status: Lead["status"]) => {
     if (!lead) return;
+    if (!canEdit(role)) {
+      Alert.alert("Read-only access", "Your role cannot update leads.");
+      return;
+    }
     if (!active || status === "won") {
       Alert.alert("Payment required", "A lead becomes Won only after an attributed successful payment.");
       return;
@@ -103,6 +108,10 @@ export default function LeadDetail() {
    *  line items. Mirrors web convertLeadToQuote. */
   const convertToQuote = async () => {
     if (!lead || !active) return;
+    if (!canEdit(role)) {
+      Alert.alert("Read-only access", "Your role cannot create quotes.");
+      return;
+    }
     setBusy(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -117,14 +126,9 @@ export default function LeadDetail() {
       }
       const customerId = accountRow.customer_id;
 
-      // Mint a fresh quote number
-      const { data: biz } = await supabase
-        .from("businesses").select("quote_prefix, quote_next_number")
-        .eq("id", active.id).single();
-      const prefix = (biz as { quote_prefix?: string; quote_next_number?: number })?.quote_prefix ?? "QT";
-      const nextNum = (biz as { quote_prefix?: string; quote_next_number?: number })?.quote_next_number ?? 1;
-      const number = `${prefix}-${String(nextNum).padStart(4, "0")}`;
-      await supabase.from("businesses").update({ quote_next_number: nextNum + 1 }).eq("id", active.id);
+      const { data: number, error: mintError } = await supabase
+        .rpc("next_quote_number", { p_business_id: active.id });
+      if (mintError || !number) throw mintError ?? new Error("Couldn't mint a quote number");
 
       const today = new Date().toISOString().split("T")[0];
       const expiry = new Date(Date.now() + 30 * 86_400_000).toISOString().split("T")[0];

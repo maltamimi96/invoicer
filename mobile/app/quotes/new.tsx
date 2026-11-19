@@ -5,6 +5,7 @@ import { Stack, useRouter } from "expo-router";
 import { ArrowLeft, Save } from "lucide-react-native";
 import { supabase } from "@/lib/supabase";
 import { useActiveBusiness } from "@/lib/active-business";
+import { canEdit } from "@/lib/permissions";
 import { CustomerPicker } from "@/components/CustomerPicker";
 import { LineItemsEditor, LineItem, newLineItem, totalsFor } from "@/components/LineItemsEditor";
 import { SmartFillButton } from "@/components/SmartFillButton";
@@ -14,7 +15,7 @@ import { colors, radius, space } from "@/lib/theme";
  *  Mints a fresh number from the business prefix counter. */
 export default function NewQuote() {
   const router = useRouter();
-  const { active } = useActiveBusiness();
+  const { active, role } = useActiveBusiness();
 
   const [customer, setCustomer] = useState<{ id: string; name: string } | null>(null);
   const [items,    setItems]    = useState<LineItem[]>([newLineItem()]);
@@ -26,6 +27,10 @@ export default function NewQuote() {
   const totals   = totalsFor(items);
 
   const save = async () => {
+    if (!canEdit(role)) {
+      Alert.alert("Read-only access", "Your role cannot create quotes.");
+      return;
+    }
     if (!active) return;
     if (!customer) { Alert.alert("Pick a customer", "Quotes need a customer attached."); return; }
     const validItems = items.filter((li) => li.name.trim().length > 0);

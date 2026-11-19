@@ -24,7 +24,9 @@ describe("durable post-payment effect boundary", () => {
     const config = JSON.parse(source("vercel.json")) as { crons: Array<{ path: string; schedule: string }> };
     expect(config.crons).toContainEqual({ path: "/api/cron/payment-lifecycle", schedule: "* * * * *" });
     const route = source("src/app/api/cron/payment-lifecycle/route.ts");
-    expect(route).toContain('value === "true"');
+    const workerPolicy = source("src/lib/lifecycle/payment-lifecycle-worker-policy.ts");
+    expect(workerPolicy).toContain('value === "true"');
+    expect(route).toContain("paymentLifecycleWorkersEnabled(process.env.PAYMENT_LIFECYCLE_WORKERS_ENABLED)");
     expect(route).toContain("requireCron(request)");
     expect(route).toContain("beginLifecycleEffectRun");
     expect(route).toContain("finishLifecycleEffectRun");

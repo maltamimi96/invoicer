@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { motion } from "framer-motion";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -46,7 +45,7 @@ export default function ResetPasswordPage() {
   };
 
   return (
-    <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
+    <div>
       <div className="mb-8">
         <h1 className="text-3xl font-bold tracking-tight">Set a new password</h1>
         <p className="text-sm text-muted-foreground mt-1">Choose something you&apos;ll remember.</p>
@@ -92,6 +91,6 @@ export default function ResetPasswordPage() {
           </Button>
         </form>
       )}
-    </motion.div>
+    </div>
   );
 }

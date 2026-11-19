@@ -9,11 +9,13 @@ import { appUrl } from "@/lib/app-url";
 import { quoteEmailHtml, quoteEmailSubject } from "@/lib/emails/quote";
 import { getResolvedEmailTemplate } from "@/lib/emails/templates";
 import { randomBytes } from "node:crypto";
-import { convertAcceptedQuoteToInvoice, issueQuoteAcceptanceCapability } from "@/lib/lifecycle/quotes";
+import { createAcceptedQuoteWorkOrder, convertAcceptedQuoteToInvoice, issueQuoteAcceptanceCapability } from "@/lib/lifecycle/quotes";
 import { setLeadStage } from "@/lib/lifecycle/stages";
 import type { Customer, Quote, QuoteWithCustomer, Invoice, LineItem } from "@/types/database";
 
 import { getUser } from "@/lib/auth";
+import { assertBusinessAction } from "@/lib/authz/business-action-server";
+import { pickAllowedFields } from "@/lib/authz/allowed-fields";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const tbl = (sb: Awaited<ReturnType<typeof createClient>>, name: string) => (sb as any).from(name);
 
@@ -59,11 +61,51 @@ export async function getQuote(id: string) {
   return data as Quote & { customers: Customer | null };
 }
 
+export async function createWorkOrderFromAcceptedQuote(quoteId: string): Promise<{
+  workOrderId: string;
+  workOrderNumber: string;
+  created: boolean;
+}> {
+  const supabase = await createClient();
+  const user = await getUser();
+  const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
+
+  const result = await createAcceptedQuoteWorkOrder(supabase, {
+    businessId,
+    quoteId,
+    actorUserId: user.id,
+  });
+
+  revalidatePath(`/quotes/${quoteId}`);
+  revalidatePath(`/work-orders/${result.workOrderId}`);
+  revalidatePath("/work-orders");
+  revalidatePath("/schedule");
+  return {
+    workOrderId: result.workOrderId,
+    workOrderNumber: result.workOrderNumber,
+    created: result.kind === "created",
+  };
+}
+
 export async function createQuote(payload: Omit<Quote, "id" | "created_at" | "updated_at" | "user_id" | "number">): Promise<Quote> {
   const supabase = await createClient();
   const user = await getUser();
 
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
+
+  const checks = [
+    payload.customer_id
+      ? tbl(supabase, "customers").select("id").eq("id", payload.customer_id).eq("business_id", businessId).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    payload.lead_id
+      ? tbl(supabase, "leads").select("id").eq("id", payload.lead_id).eq("business_id", businessId).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+  ];
+  const [customerCheck, leadCheck] = await Promise.all(checks);
+  if (customerCheck.error || (payload.customer_id && !customerCheck.data)) throw new Error("Customer not found");
+  if (leadCheck.error || (payload.lead_id && !leadCheck.data)) throw new Error("Lead not found");
 
   // Atomic mint — one round-trip, race-safe
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -83,10 +125,16 @@ export async function createQuote(payload: Omit<Quote, "id" | "created_at" | "up
 }
 
 export async function updateQuote(id: string, payload: Partial<Quote>): Promise<Quote> {
+  const clean = pickAllowedFields(payload, [
+    "status", "issue_date", "expiry_date", "line_items", "subtotal", "discount_type",
+    "discount_value", "discount_amount", "tax_total", "total", "currency", "notes", "terms",
+    "site_id", "property_address", "template_id",
+  ], "quote update") as Partial<Quote>;
   const supabase = await createClient();
   const user = await getUser();
 
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
   const { data: existing, error: existingError } = await tbl(supabase, "quotes")
     .select("id, customer_id, lead_id")
@@ -96,12 +144,12 @@ export async function updateQuote(id: string, payload: Partial<Quote>): Promise<
   if (existingError) throw existingError;
   if (!existing) throw new Error("Quote not found");
 
-  const { status, ...fields } = payload;
+  const { status, ...fields } = clean;
   if (status === "accepted") {
     throw new Error("Quote acceptance requires the recipient's quote-scoped acceptance link");
   }
 
-  const patch = status === undefined ? fields : payload;
+  const patch = status === undefined ? fields : clean;
   const result = Object.keys(patch).length > 0
     ? await tbl(supabase, "quotes").update(patch)
         .eq("id", id).eq("business_id", businessId).select().single()
@@ -119,6 +167,7 @@ export async function deleteQuote(id: string): Promise<void> {
   const user = await getUser();
 
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
   const { error } = await tbl(supabase, "quotes").delete().eq("id", id).eq("business_id", businessId);
   if (error) throw error;
@@ -155,6 +204,7 @@ export async function convertQuoteToInvoice(quoteId: string): Promise<Invoice> {
   const user = await getUser();
 
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
 
   const converted = await convertAcceptedQuoteToInvoice(supabase, {
     businessId, quoteId, actorUserId: user.id, dueDays: 30,
@@ -212,6 +262,7 @@ export async function sendQuoteEmail(id: string, opts?: { recipients?: string[];
   // plus a tokenised /api/pdf/quote link so they can re-download the PDF even
   // when email clients strip the attachment.
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
   let acceptUrl: string | null = null;
   let pdfUrl: string | null = null;
   if (customer?.id) {
@@ -271,6 +322,7 @@ export async function sendQuoteSms(id: string, opts: { to: string; body?: string
   const user = await getUser();
 
   const businessId = await getActiveBizId(supabase, user.id);
+  await assertBusinessAction(supabase, user.id, businessId, "sales_write");
   const quoteData = await getQuote(id);
   const customer = quoteData.customers;
 

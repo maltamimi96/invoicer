@@ -13,7 +13,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { STAGES, type LeadActionHandlers } from "./lead-shared";
+import { STAGES, canManuallySetLeadStage, type LeadActionHandlers } from "./lead-shared";
 import type { Lead } from "@/types/database";
 
 export function LeadActions({
@@ -25,7 +25,8 @@ export function LeadActions({
   busy: boolean;
   handlers: LeadActionHandlers;
 }) {
-  const { onMove, onEdit, onDelete, onConvert, onAddAsContact } = handlers;
+  const { onMove, onEdit, onDelete, onConvert, onAddAsContact, deletionBlockReason } = handlers;
+  const deleteBlockReason = deletionBlockReason?.(lead.id) ?? null;
 
   return (
     <DropdownMenu>
@@ -49,10 +50,9 @@ export function LeadActions({
           Add as contact
         </DropdownMenuItem>
         <DropdownMenuItem
-          onClick={() => onConvert(lead.id, "customer")}
-          disabled={busy || !!lead.customer_id}
+          disabled
         >
-          Convert to customer{lead.customer_id ? " ✓" : ""}
+          Customer status follows payment
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onConvert(lead.id, "quote")} disabled={busy}>
           Convert to quote
@@ -61,7 +61,7 @@ export function LeadActions({
           Convert to work order
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        {STAGES.filter((s) => s.status !== lead.status).map((s) => (
+        {STAGES.filter((s) => s.status !== lead.status && canManuallySetLeadStage(s.status, lead.status)).map((s) => (
           <DropdownMenuItem key={s.status} onClick={() => onMove(lead.id, s.status)}>
             <span className={`mr-2 h-2 w-2 rounded-full ${s.dot}`} /> Move to {s.label}
           </DropdownMenuItem>
@@ -69,10 +69,13 @@ export function LeadActions({
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onClick={() => onDelete(lead.id)}
+          disabled={!!deleteBlockReason}
+          title={deleteBlockReason ?? undefined}
           className="text-destructive focus:text-destructive"
         >
           <Trash2 className="h-3.5 w-3.5 mr-2" /> Delete
         </DropdownMenuItem>
+        {deleteBlockReason && <p className="px-2 py-1 text-xs text-muted-foreground">{deleteBlockReason}</p>}
       </DropdownMenuContent>
     </DropdownMenu>
   );

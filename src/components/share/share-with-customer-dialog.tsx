@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Copy, Link2 as LinkIcon, ExternalLink, MessageSquare, Loader2 } from "@/components/ui/icons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -27,15 +27,34 @@ export function ShareWithCustomerDialog({
   const [loading, setLoading] = useState(false);
   const [hubUrl, setHubUrl] = useState<string>("");
   const [docUrl, setDocUrl] = useState<string>("");
+  const [acceptanceUrl, setAcceptanceUrl] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const requestVersion = useRef(0);
 
   useEffect(() => {
     if (!open || !customerId) return;
+    let active = true;
+    setHubUrl(""); setDocUrl(""); setAcceptanceUrl("");
+    setGenerating(false);
     setLoading(true);
     getShareLinks({ customer_id: customerId, doc_type: docType, doc_id: docId })
-      .then((r) => { setHubUrl(r.hub_url); setDocUrl(r.doc_url ?? ""); })
-      .catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't generate link"))
-      .finally(() => setLoading(false));
+      .then((r) => { if (active) { setHubUrl(r.hub_url); setDocUrl(r.doc_url ?? ""); } })
+      .catch((e) => { if (active) toast.error(e instanceof Error ? e.message : "Couldn't generate link"); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; requestVersion.current += 1; };
   }, [open, customerId, docType, docId]);
+
+  const generateAcceptance = async () => {
+    if (generating) return;
+    const version = requestVersion.current;
+    setGenerating(true); setAcceptanceUrl("");
+    try {
+      const links = await getShareLinks({ customer_id: customerId, doc_type: "quote", doc_id: docId, include_acceptance: true });
+      if (version === requestVersion.current) setAcceptanceUrl(links.doc_url ?? "");
+    } catch (e) {
+      if (version === requestVersion.current) toast.error(e instanceof Error ? e.message : "Couldn't generate acceptance link");
+    } finally { if (version === requestVersion.current) setGenerating(false); }
+  };
 
   const copy = async (text: string, label: string) => {
     try {
@@ -74,6 +93,17 @@ export function ShareWithCustomerDialog({
           </div>
         ) : (
           <div className="space-y-5">
+            {docType === "quote" && (
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground">Mark the quote as sent before generating an acceptance link. The link allows its holder to accept this quote for up to 14 days or the quote expiry, whichever is sooner. Generating one replaces any previous acceptance link. No message is sent.</p>
+                <Button type="button" disabled={generating} onClick={generateAcceptance}>
+                  {generating ? "Generating…" : "Generate acceptance link"}
+                </Button>
+                {acceptanceUrl && <Section label="Secure acceptance link" hint="Allows acceptance of this quote." url={acceptanceUrl}
+                  onCopy={() => copy(acceptanceUrl, "Acceptance link")} phoneE164={phoneE164}
+                  shareMessage={`${greet}please review and accept quote ${docNumber}: ${acceptanceUrl}`} />}
+              </div>
+            )}
             {/* Doc link */}
             {docUrl && (
               <Section
@@ -99,7 +129,7 @@ export function ShareWithCustomerDialog({
         )}
 
         <p className="text-[11px] text-muted-foreground pt-2 border-t">
-          Anyone with the link can view — treat it like a password. Revoke from <span className="font-mono">Customer → Portal links</span>.
+          Anyone with a link can view the customer portal; an acceptance link also authorises acceptance of that quote. Treat links like passwords. Generating a new acceptance link invalidates the previous one.
         </p>
       </DialogContent>
     </Dialog>

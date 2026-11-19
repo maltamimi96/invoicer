@@ -251,6 +251,7 @@ export interface Quote {
   notes: string | null;
   terms: string | null;
   invoice_id: string | null;
+  work_order_id?: string | null;
   site_id: string | null;
   property_address: string | null;
   template_id?: string | null;
@@ -1128,7 +1129,7 @@ export type WorkOrderWithDetails = WorkOrder & {
 // LEADS
 // ----------------------------------------------------------------
 
-export type LeadStatus = "new" | "contacted" | "quoted" | "won" | "lost";
+export type LeadStatus = "new" | "contacted" | "engaged" | "qualified" | "quoted" | "proposal_sent" | "awaiting_payment" | "won" | "lost" | "disqualified";
 /** Built-in lead source presets. The DB column is now free-text, so any
  *  string is valid — these are just the suggestions the UI offers in the
  *  source dropdown alongside whatever past values exist for the business. */
@@ -1156,6 +1157,8 @@ export interface Lead {
   tags: string[];
   status: LeadStatus;
   source: LeadSource;
+  /** Authenticated inbound connection provenance; null for manual/legacy leads. */
+  source_connection_id?: string | null;
   utm_source: string | null;
   utm_medium: string | null;
   utm_campaign: string | null;
@@ -1820,6 +1823,8 @@ export interface WebhookDelivery {
 // ----------------------------------------------------------------
 
 export type ApiScope =
+  | 'inbound_reviews:read'
+  | 'inbound_reviews:write'
   | 'vault:read'
   | 'vault:write'
   | 'payment_details:read'
@@ -1877,6 +1882,8 @@ export type ApiScope =
   | 'admin';  // wildcard — grants every scope (use for trusted Claude Code keys)
 
 export const ALL_API_SCOPES: { value: ApiScope; label: string; group: string }[] = [
+  { value: 'inbound_reviews:read', label: 'Read inbound reviews (owner/admin only)', group: 'Leads' },
+  { value: 'inbound_reviews:write', label: 'Resolve incomplete inbound identity (owner/admin only)', group: 'Leads' },
   { value: 'admin',            label: 'Full admin (everything)', group: 'Admin' },
   { value: 'leads:read',       label: 'Read leads',        group: 'Leads' },
   { value: 'leads:write',      label: 'Create / edit leads', group: 'Leads' },
@@ -2181,6 +2188,15 @@ export interface BookingSlot {
   resource_name: string; // public-safe display_name only
 }
 
+/** Service-only dormant source binding. Not a mobile/staff configuration surface. */
+export interface InboundApiKeySourceBinding {
+  api_key_id: string;
+  business_id: string;
+  source_connection_id: string;
+  enabled: boolean;
+  created_at: string;
+}
+
 // Database interface for Supabase client
 export interface Database {
   public: {
@@ -2229,6 +2245,11 @@ export interface Database {
         Row: BusinessApiKey;
         Insert: Omit<BusinessApiKey, "id" | "created_at">;
         Update: Partial<Omit<BusinessApiKey, "id" | "created_at">>;
+      };
+      lifecycle_api_key_source_bindings: {
+        Row: InboundApiKeySourceBinding;
+        Insert: Omit<InboundApiKeySourceBinding, "created_at" | "enabled"> & { enabled?: boolean };
+        Update: Partial<Pick<InboundApiKeySourceBinding, "enabled">>;
       };
       business_email_config: {
         Row: BusinessEmailConfig;

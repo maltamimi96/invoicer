@@ -49,6 +49,10 @@ function isSharedPath(pathname: string): boolean {
     pathname.startsWith("/api/")
     || pathname.startsWith("/_next/")
     || pathname.startsWith("/.well-known/")
+    || pathname === "/sw.js"
+    || pathname === "/offline.html"
+    || pathname === "/manifest.json"
+    || pathname === "/app-reachability"
     || pathname.startsWith("/portal/")
     || pathname.startsWith("/book/")
     || pathname.startsWith("/f/")

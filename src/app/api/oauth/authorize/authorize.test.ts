@@ -14,7 +14,7 @@
  * three branches are pinned here.
  */
 import { describe, it, expect } from "vitest";
-import { chooseDefaultBusiness } from "./route";
+import { chooseDefaultBusiness } from "@/lib/oauth/authorize-policy";
 
 const A = { id: "aaaa-1111" };
 const B = { id: "bbbb-2222" };

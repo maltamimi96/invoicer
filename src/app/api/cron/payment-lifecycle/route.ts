@@ -12,18 +12,15 @@ import {
 } from "@/lib/lifecycle/effects";
 import { projectPendingPayments } from "@/lib/lifecycle/projector";
 import { evaluateLifecycleRollout, processLifecycleOpsAlerts } from "@/lib/lifecycle/rollout";
+import { paymentLifecycleWorkersEnabled } from "@/lib/lifecycle/payment-lifecycle-worker-policy";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const maxDuration = 60;
 
-export function paymentLifecycleWorkersEnabled(value = process.env.PAYMENT_LIFECYCLE_WORKERS_ENABLED): boolean {
-  return value === "true";
-}
-
 export async function GET(request: NextRequest) {
   const denied = requireCron(request);
   if (denied) return denied;
-  if (!paymentLifecycleWorkersEnabled()) {
+  if (!paymentLifecycleWorkersEnabled(process.env.PAYMENT_LIFECYCLE_WORKERS_ENABLED)) {
     console.error("[cron.payment-lifecycle] PAYMENT_LIFECYCLE_WORKERS_ENABLED is not true — refusing to run");
     return NextResponse.json({ ok: false, error: "Payment lifecycle workers are disabled" }, { status: 503 });
   }
@@ -33,9 +30,11 @@ export async function GET(request: NextRequest) {
   let runToken: string | null = null;
   try {
     runToken = await beginLifecycleEffectRun(db, runId);
-    const rollout = await evaluateLifecycleRollout(db);
     const projection = await projectPendingPayments(db, runId, 25);
     const effects = await processLifecycleEffects(db, runId, 25);
+    // Reconcile accepted evidence before evaluating queue/SLO health. Ordinary
+    // pending work is backlog, not a failed or mismatching lifecycle outcome.
+    const rollout = await evaluateLifecycleRollout(db);
     const alerts = await processLifecycleOpsAlerts(db, runId, 5);
     await finishLifecycleEffectRun(db, runId, runToken, null);
     runToken = null;

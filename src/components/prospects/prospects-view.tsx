@@ -17,6 +17,8 @@ import { createProspect, bulkUpdateProspects, bulkDeleteProspects } from "@/lib/
 import { ProspectsImport } from "@/components/prospects/prospects-import";
 import { ProspectEmailDialog } from "@/components/prospects/prospect-email-dialog";
 import type { Prospect, ProspectStatus } from "@/types/database";
+import { normalizeContactInput } from "@/lib/contacts/input";
+import { CONVERTED_PROSPECT_DELETE_MESSAGE } from "@/lib/prospects/delete";
 
 const STATUSES: ProspectStatus[] = ["new", "contacted", "responded", "qualified", "unqualified", "converted"];
 const TONE: Record<string, string> = {
@@ -50,9 +52,13 @@ export function ProspectsView({ prospects }: { prospects: Prospect[] }) {
   function runBulk(fn: () => Promise<unknown>, msg: string, busy = "Updating…") {
     void run(async () => { await fn(); clearSel(); }, { busy, success: msg, error: "Bulk action failed" });
   }
+  const selectedIncludesConverted = prospects.some((prospect) =>
+    selected.has(prospect.id) && (prospect.status === "converted" || !!prospect.lead_id)
+  );
 
   const [name, setName] = useState(""); const [email, setEmail] = useState(""); const [company, setCompany] = useState("");
   const [phone, setPhone] = useState(""); const [source, setSource] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const s = search.trim().toLowerCase();
@@ -66,10 +72,13 @@ export function ProspectsView({ prospects }: { prospects: Prospect[] }) {
   }, [prospects, search, statusFilter, contactFilter]);
 
   function handleAdd() {
-    if (!name.trim() && !email.trim()) { toast.error("Enter a name or email"); return; }
+    setAddError(null);
+    if (!name.trim() && !email.trim()) { setAddError("Enter a name or email."); return; }
+    try { normalizeContactInput({ email, phone }); }
+    catch (error) { setAddError(error instanceof Error ? error.message : "Check the contact details."); return; }
     void run(async () => {
       await createProspect({ name, email, company, phone, source });
-      setOpen(false); setName(""); setEmail(""); setCompany(""); setPhone(""); setSource("");
+      setOpen(false); setName(""); setEmail(""); setCompany(""); setPhone(""); setSource(""); setAddError(null);
     }, { busy: "Adding prospect…", success: "Prospect added", error: "Couldn't add" });
   }
 
@@ -132,7 +141,7 @@ export function ProspectsView({ prospects }: { prospects: Prospect[] }) {
                 <Input value={bulkTag} onChange={(e) => setBulkTag(e.target.value)} placeholder="Add tag" className="h-8 w-28 text-xs" />
                 <Button size="sm" variant="outline" className="h-8" disabled={!bulkTag.trim() || isPending} onClick={() => { runBulk(() => bulkUpdateProspects([...selected], { add_tag: bulkTag.trim() }), "Tag added"); setBulkTag(""); }}>Tag</Button>
               </div>
-              <button onClick={() => runBulk(() => bulkDeleteProspects([...selected]), "Deleted", "Deleting…")} disabled={isPending} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-destructive"><Trash2 className="w-4 h-4" /> Delete</button>
+              <button onClick={() => runBulk(() => bulkDeleteProspects([...selected]), "Deleted", "Deleting…")} disabled={isPending || selectedIncludesConverted} title={selectedIncludesConverted ? CONVERTED_PROSPECT_DELETE_MESSAGE : undefined} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"><Trash2 className="w-4 h-4" /> Delete</button>
               <button onClick={clearSel} className="text-xs text-muted-foreground hover:text-foreground ml-auto">Clear</button>
             </div>
           )}
@@ -190,9 +199,10 @@ export function ProspectsView({ prospects }: { prospects: Prospect[] }) {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5"><Label htmlFor="p-email">Email</Label><Input id="p-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-              <div className="space-y-1.5"><Label htmlFor="p-phone">Phone</Label><Input id="p-phone" value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
+              <div className="space-y-1.5"><Label htmlFor="p-phone">Phone</Label><Input id="p-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
             </div>
             <div className="space-y-1.5"><Label htmlFor="p-source">Source</Label><Input id="p-source" placeholder="e.g. LinkedIn, referral, list" value={source} onChange={(e) => setSource(e.target.value)} /></div>
+            {addError && <p role="alert" className="text-sm text-destructive">{addError}</p>}
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setOpen(false)} disabled={isPending}>Cancel</Button>

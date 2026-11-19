@@ -2,7 +2,7 @@ import { useEffect, useState, useMemo } from "react";
 import { FlatList, Pressable, Text, View, Linking } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Stack, useRouter } from "expo-router";
-import { ArrowLeft, MapPin, Phone, Mail, Clock, Plus, UserPlus } from "lucide-react-native";
+import { ArrowLeft, MapPin, Phone, Mail, Clock, Plus, UserPlus, ShieldAlert } from "lucide-react-native";
 import { supabase } from "@/lib/supabase";
 import { useActiveBusiness } from "@/lib/active-business";
 import { colors, radius, space } from "@/lib/theme";
@@ -74,7 +74,7 @@ const TABS: Array<{ id: "all" | LeadRow["status"]; label: string }> = [
 
 export default function LeadsList() {
   const router = useRouter();
-  const { active } = useActiveBusiness();
+  const { active, role } = useActiveBusiness();
   const [leads, setLeads]         = useState<LeadRow[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<typeof TABS[number]["id"]>("all");
@@ -107,6 +107,22 @@ export default function LeadsList() {
         </Pressable>
         <Text style={{ fontSize: 20, fontWeight: "700", color: colors.text }}>Leads</Text>
         <View style={{ flex: 1 }} />
+        {(role === "owner" || role === "admin") && (
+          <Pressable
+            onPress={() => router.push("/inbound-reviews" as never)}
+            accessibilityRole="button"
+            accessibilityLabel="Open inbound review queue"
+            hitSlop={8}
+            style={({ pressed }) => ({
+              flexDirection: "row", alignItems: "center", gap: 4,
+              paddingHorizontal: 8, paddingVertical: 6, borderRadius: radius.md,
+              backgroundColor: pressed ? colors.muted : colors.primarySoft,
+            })}
+          >
+            <ShieldAlert size={16} color={colors.primary} />
+            <Text style={{ fontSize: 11, fontWeight: "700", color: colors.primary }}>Reviews</Text>
+          </Pressable>
+        )}
         <Text style={{ fontSize: 12, color: colors.muted }}>{leads?.length ?? 0}</Text>
         <Pressable
           onPress={() => router.push("/leads/new" as never)}

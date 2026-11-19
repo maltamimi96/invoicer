@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { motion } from "framer-motion";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -43,7 +42,7 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
+    <div>
       {sent ? (
         <div className="text-center space-y-4">
           <div
@@ -80,6 +79,6 @@ export default function ForgotPasswordPage() {
           </Link>
         </>
       )}
-    </motion.div>
+    </div>
   );
 }

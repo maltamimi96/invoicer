@@ -11,6 +11,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { PageHeader } from "@/components/layout/page-header";
 import { CleanupButton } from "@/components/cleanup/cleanup-button";
 import { deleteQuote, convertQuoteToInvoice, updateQuote } from "@/lib/actions/quotes";
+import { quoteConversionBlockReason } from "@/lib/quote-conversion-policy";
 import { formatCurrency, formatDate, sumMoney } from "@/lib/utils";
 import {
   StatTile, KireiTabs, KireiPill, EmptyState, AnimatedPress, FadeIn, GradientTile,
@@ -209,8 +210,8 @@ export function QuotesClient({ quotes: initial, currency = "GBP" }: { quotes: Qu
                         <Download className="w-3.5 h-3.5" />Download PDF
                       </DropdownMenuItem>
                       {!quote.invoice_id && (
-                        <DropdownMenuItem onClick={() => handleConvert(quote.id)} disabled={converting === quote.id} className="gap-2">
-                          <ArrowRight className="w-3.5 h-3.5" />Convert to invoice
+                        <DropdownMenuItem onClick={() => handleConvert(quote.id)} disabled={converting === quote.id || Boolean(quoteConversionBlockReason(quote))} className="gap-2">
+                          <ArrowRight className="w-3.5 h-3.5" />{quote.status === "accepted" ? "Convert to invoice" : "Awaiting customer acceptance"}
                         </DropdownMenuItem>
                       )}
                       <DropdownMenuSeparator />
