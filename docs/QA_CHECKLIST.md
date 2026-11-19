@@ -771,3 +771,15 @@ This is a friendly pre-delete source guard, not a replacement for audit foreign 
 This pass begins at an already accepted local-demo quote. It does not replay or certify prospect conversion, quote acceptance, payment, provider delivery or outbound notification. A legacy work-order creator racing the new atomic path is prevented from duplicating a number by the database, but that older path can surface a unique-conflict error until it adopts the shared allocator.
 
 Follow-up: the Schedule header showed 25–31 October while the rendered columns were 24–30 October. The job was on the correct Wednesday 28 column; the header/column date-boundary mismatch is logged rather than changed in this slice.
+
+## 39. Calendar labels and prepared job readiness — source only, 19 November 2026
+
+- [x] Schedule page, week navigation, dispatch columns and new-job default share strict date-only helpers; impossible or malformed query values fall back rather than normalise
+- [x] 28 October 2026 resolves to Monday 26 October–Sunday 1 November, including cross-month/year, Sunday, leap-day and DST-zone cases
+- [x] Calendar evidence: 23 focused cases across Sydney, UTC, Los Angeles and Auckland (92 executions); prior quote-to-job 15-test regression and nonincremental TypeScript passed
+- [x] Prepared readiness adapter rejects conflicting address modes and preserves null/empty/nonempty worker-list semantics; 24 mock/static checks pass with network and `.env*` reads denied
+- [x] Prepared SQL source revalidates owner/admin, session/API-key identity, tenant, non-null customer, saved site and active workers before writes; its receipt is allowlisted
+- [ ] Readiness migration apply, PostgreSQL syntax/atomicity/role/concurrency tests and writer cutover — **HOLD** while Docker is off
+- [ ] Calendar browser retest and job site/staff browser journey — **HOLD**; no server/browser ran in this checkpoint
+
+The readiness migration and adapter are deliberately unreferenced by existing web, schedule, portfolio and MCP writers. Their current delete-then-insert assignment paths remain known unsafe and are not described as fixed. The prepared command is designed to mirror one deterministic selected worker into legacy single-assignee fields for existing RLS/booking compatibility, but that behavior and multi-worker booking still require database/runtime review. No database backup was created: the old temporary dump is gone, and a fresh export is required before any future local apply or computer transfer.

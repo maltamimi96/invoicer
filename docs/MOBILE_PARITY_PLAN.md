@@ -337,3 +337,9 @@ On 26 October 2026 the additive schema was applied once to the named local datab
 The web quote detail now exposes one role-gated, idempotent accepted-quote handoff and a link to the resulting work order. Web actions and MCP share the same database command. It creates an unscheduled, unassigned draft with customer, optional Lead, property address and bounded non-financial quote-item scope; the quote remains the commercial source of truth.
 
 No native screen or shared mobile writer was added. The database command protects any authenticated/service caller, but native navigation, error presentation, scheduling and physical-device behavior remain unverified. Local browser evidence covers only the already accepted Jack Harris demo quote through linked work order and schedule; it is not native parity or a full prospect-to-payment certification. See QA checklist section 38.
+
+## Calendar labels and prepared job readiness — 19 November 2026
+
+The web Schedule date-label correction is source-only and changes no shared database type, permission or native screen. Native calendar/date parsing was not inspected or changed, so iOS/Android date-boundary and device behavior remain unverified rather than inferred from the four-zone web utility tests.
+
+The job-readiness SQL command and TypeScript adapter are prepared but unapplied and unwired. No web or native writer calls them. Existing assignment writers—including web Schedule/portfolio and MCP—remain on their prior non-atomic paths, so this checkpoint does not claim staff-assignment parity or safety. A later reviewed database apply and writer cutover must include an explicit native disposition, database tests and device/runtime evidence.

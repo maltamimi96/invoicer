@@ -78,3 +78,30 @@ safe test environment.
 
 Until preview isolation and database recovery are verified, all agency work
 stays on local feature branches and uses the local Docker database only.
+
+## Development checkpoint and another computer — 19 November 2026
+
+- Local source checkpoint: `50e392c` on `codex/prospect-lead-customer-lifecycle`.
+- Calendar date-only correction: `9d5f2a2`, tested without Docker. Neither commit
+  was pushed or deployed. These commits are code recovery points, not database
+  backups or production-release approvals.
+- Docker was off during this pass. The earlier temporary database dump was no
+  longer at its recorded path; a fresh local export and verified restore are
+  required to preserve the current demo database on another machine.
+- This chat's project is the separate `connected-studio-agency` repository.
+  A chat/Git handoff for that project must not be assumed to transfer this
+  `invoicer` checkout, ignored files, Docker volumes or database contents.
+- Before handoff, prepare matching saved projects on the destination and
+  transfer this local branch through a private, owner-approved mechanism.
+  A fresh clone from origin alone does not contain these unpushed checkpoints.
+  Do not push merely to transfer them: preview isolation is still unverified.
+- Reinstall dependencies on the destination; do not copy `node_modules`,
+  `.next`, platform-specific runtime state, hosted credentials or `.env.local`.
+  Recreate local configuration with the loopback-only launcher and verify the
+  database target before starting tests. Never restore a demo dump into a hosted
+  database or reset the source database as part of transfer.
+- Keep the source checkout and Docker data intact until the destination restore
+  and local-only application checks have passed. No transfer was performed by
+  this development pass.
+
+Chat handoff reference: https://learn.chatgpt.com/docs/remote-connections#hand-off-a-chat-between-hosts
