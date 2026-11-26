@@ -24,7 +24,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     const maybeOp = await getOperator();
     void maybeOp;
     return (
-      <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100">
+      <div className="min-h-screen bg-background text-foreground">
         {children}
       </div>
     );
@@ -34,23 +34,23 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const impersonation = await getActiveImpersonation();
 
   return (
-    <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100">
+    <div className="min-h-screen bg-background text-foreground">
       {impersonation && <ImpersonationBanner session={impersonation} />}
-      <div className="flex">
+      <div className="flex flex-col lg:flex-row">
         <AdminSidebar operator={operator} />
-        <main className="flex-1 min-h-screen">
-          <header className="h-14 border-b border-neutral-200 dark:border-neutral-800 px-6 flex items-center justify-between bg-white dark:bg-neutral-900">
-            <div className="text-sm text-neutral-500">
-              <Link href="/admin" className="hover:text-neutral-900 dark:hover:text-neutral-100">Admin</Link>
+        <main className="min-h-screen min-w-0 flex-1">
+          <header className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-2 sm:px-6">
+            <div className="text-sm text-foreground/80">
+              <Link href="/admin" className="hover:text-foreground">Admin</Link>
             </div>
-            <div className="text-xs text-neutral-500">
+            <div className="text-xs text-foreground/80">
               <span className="px-2 py-0.5 rounded-full bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 font-mono">
                 {operator.role}
               </span>
-              <span className="ml-3">{operator.display_name || operator.email}</span>
+              <span className="ml-3 [overflow-wrap:anywhere]">{operator.display_name || operator.email}</span>
             </div>
           </header>
-          <div className="p-6 max-w-7xl">{children}</div>
+          <div className="max-w-7xl p-4 sm:p-6">{children}</div>
         </main>
       </div>
     </div>

@@ -16,6 +16,7 @@ export interface SearchableSelectItem {
 
 interface SearchableSelectProps {
   items: SearchableSelectItem[];
+  labelId?: string;
   value: string;
   onValueChange: (value: string) => void;
   placeholder?: string;
@@ -32,6 +33,7 @@ interface SearchableSelectProps {
 
 export function SearchableSelect({
   items,
+  labelId,
   value,
   onValueChange,
   placeholder = "Select...",
@@ -54,6 +56,7 @@ export function SearchableSelect({
           variant="outline"
           role="combobox"
           aria-expanded={open}
+          aria-labelledby={labelId}
           disabled={disabled}
           className={cn("w-full justify-between font-normal", !selected && "text-muted-foreground", className)}
         >

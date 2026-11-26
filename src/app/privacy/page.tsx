@@ -10,9 +10,9 @@ const CONTACT = "support@kireihq.com";
 
 export default function PrivacyPage() {
   return (
-    <main className="mx-auto max-w-3xl px-6 py-16 text-[15px] leading-relaxed text-zinc-800">
-      <h1 className="text-3xl font-bold tracking-tight text-zinc-900">Privacy Policy</h1>
-      <p className="mt-2 text-sm text-zinc-500">Last updated: {UPDATED}</p>
+    <main className="mx-auto max-w-3xl px-5 py-10 text-[15px] leading-relaxed text-foreground sm:px-8 sm:py-16">
+      <h1 className="text-3xl font-semibold tracking-tight text-foreground">Privacy Policy</h1>
+      <p className="mt-2 text-sm text-muted-foreground">Last updated: {UPDATED}</p>
 
       <Section title="Who we are">
         Kirei (“we”, “us”) is a field-services business management app — quotes, invoices,
@@ -90,7 +90,7 @@ export default function PrivacyPage() {
       </Section>
 
       <Section title="Contact">
-        Questions or data requests: <a className="text-teal-700 underline" href={`mailto:${CONTACT}`}>{CONTACT}</a>
+        Questions or data requests: <a className="font-medium text-foreground underline underline-offset-4" href={`mailto:${CONTACT}`}>{CONTACT}</a>
       </Section>
     </main>
   );
@@ -99,7 +99,7 @@ export default function PrivacyPage() {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="mt-8">
-      <h2 className="text-lg font-semibold text-zinc-900">{title}</h2>
+      <h2 className="text-lg font-semibold text-foreground">{title}</h2>
       <div className="mt-2">{children}</div>
     </section>
   );

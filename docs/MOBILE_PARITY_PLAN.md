@@ -343,3 +343,11 @@ No native screen or shared mobile writer was added. The database command protect
 The web Schedule date-label correction is source-only and changes no shared database type, permission or native screen. Native calendar/date parsing was not inspected or changed, so iOS/Android date-boundary and device behavior remain unverified rather than inferred from the four-zone web utility tests.
 
 The job-readiness SQL command and TypeScript adapter are prepared but unapplied and unwired. No web or native writer calls them. Existing assignment writers—including web Schedule/portfolio and MCP—remain on their prior non-atomic paths, so this checkpoint does not claim staff-assignment parity or safety. A later reviewed database apply and writer cutover must include an explicit native disposition, database tests and device/runtime evidence.
+
+## Dashboard visual redesign — 26 November 2026
+
+Refactoring UI applied to the owner/admin dashboard composition: schedule and existing task widget first, consolidated business metrics, readable recent-invoice list and client amount bars. Responsive browser fixture checks at observed CSS widths 433px and 355px found no horizontal overflow; large KPI values now stack below `sm`. Light and Midnight screenshots use synthetic data and inert action aliases. This is web layout evidence, not physical-phone, native-app, authenticated runtime or database certification. Worker dashboard, shared types and backend are unchanged.
+
+## Web page and form redesign — 26 November 2026
+
+Shared web page headers, navigation surfaces, list rows, form controls and document editors follow the dashboard's hierarchy. Dedicated layouts cover lead capture and onboarding builders, public and embedded forms, account access, booking, work order creation and the customer portal. Quote and invoice line items use labeled stacked controls when the editor is narrow. This visual pass introduces no shared data or permission types. The responsive web evidence uses representative synthetic fixtures. Physical-device and native parity are pending verification.

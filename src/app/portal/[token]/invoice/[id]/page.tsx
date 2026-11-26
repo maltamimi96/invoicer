@@ -82,10 +82,10 @@ export default async function PortalInvoicePage({ params, searchParams }: {
   });
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-background to-muted/30">
-      <header className="border-b bg-background/80 backdrop-blur sticky top-0 z-10">
-        <div className="max-w-3xl mx-auto px-6 py-5 flex items-center justify-between gap-4">
-          <Link href={`/portal/${token}`} className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+    <div className="min-h-screen bg-background">
+      <header className="sticky top-0 z-10 border-b border-border bg-card">
+        <div className="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
+          <Link href={`/portal/${token}`} className="inline-flex min-h-11 items-center gap-2 rounded-lg text-sm text-foreground/80 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
             <ArrowLeft className="w-4 h-4" /> Back
           </Link>
           <div className="flex items-center gap-3">
@@ -101,13 +101,13 @@ export default async function PortalInvoicePage({ params, searchParams }: {
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-6 py-8 space-y-6">
+      <main className="max-w-3xl mx-auto px-4 py-6 sm:px-6 sm:py-9 space-y-6">
         {/* Title */}
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
             <div className="flex items-center gap-2">
               <FileText className="w-6 h-6 text-primary" />
-              <h1 className="text-2xl font-bold">Invoice #{invoice.number}</h1>
+              <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">Invoice #{invoice.number}</h1>
             </div>
             <p className="text-sm text-muted-foreground mt-1">
               From {business?.name} · Issued {formatDate(invoice.issue_date)} · Due {formatDate(invoice.due_date)}

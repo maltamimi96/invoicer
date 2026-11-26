@@ -214,8 +214,9 @@ export function QuoteEditor({ customers, products, materials, business, quote, d
         <MyobHeaderBlock
           left={
             <>
-              <MyobField label="Client" noUnderline>
+              <MyobField label="Client" labelId="quote-client-label" noUnderline>
                 {quote ? <p className="text-sm">{selectedCustomer?.name ?? "No client"} <span className="text-muted-foreground">— fixed for this quote</span></p> : <ClientSelect
+                  labelId="quote-client-label"
                   className="h-11"
                   customers={localCustomers}
                   value={watch("customer_id") ?? ""}
@@ -233,11 +234,11 @@ export function QuoteEditor({ customers, products, materials, business, quote, d
           }
           right={
             <>
-              <MyobField label="Issue date">
-                <MyobDateField value={watch("issue_date")} onChange={(v) => setValue("issue_date", v)} />
+              <MyobField label="Issue date" htmlFor="quote-issue-date">
+                <MyobDateField id="quote-issue-date" value={watch("issue_date")} onChange={(v) => setValue("issue_date", v)} />
               </MyobField>
-              <MyobField label="Expiry date">
-                <MyobDateField value={watch("expiry_date")} onChange={(v) => setValue("expiry_date", v)} />
+              <MyobField label="Expiry date" htmlFor="quote-expiry-date">
+                <MyobDateField id="quote-expiry-date" value={watch("expiry_date")} onChange={(v) => setValue("expiry_date", v)} />
               </MyobField>
             </>
           }
@@ -249,21 +250,21 @@ export function QuoteEditor({ customers, products, materials, business, quote, d
 
           <div className="h-px bg-border" />
 
-          <div className="ml-auto w-full max-w-xs space-y-2">
+          <div className="ml-auto w-full max-w-sm space-y-2 rounded-xl bg-muted/45 p-4 sm:p-5">
             <div className="flex h-8 items-center justify-between text-sm">
               <span className="text-muted-foreground">Subtotal</span>
               <span className="tabular-nums">{formatCurrency(subtotal, currency)}</span>
             </div>
             <div className="flex items-center gap-2">
               <Select value={discountType ?? "none"} onValueChange={(v) => setValue("discount_type", v === "none" ? undefined : v as "percent" | "fixed")}>
-                <SelectTrigger className="h-8 flex-1 text-xs"><SelectValue placeholder="Discount" /></SelectTrigger>
+                <SelectTrigger aria-label="Discount type" className="min-w-0 flex-1"><SelectValue placeholder="Discount" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">No discount</SelectItem>
                   <SelectItem value="percent">% discount</SelectItem>
                   <SelectItem value="fixed">Fixed discount</SelectItem>
                 </SelectContent>
               </Select>
-              {discountType && <Input type="number" min="0" step="0.01" className="h-8 w-24 text-xs" {...register("discount_value")} />}
+              {discountType && <Input type="number" min="0" step="0.01" aria-label="Discount amount" className="w-24" {...register("discount_value")} />}
             </div>
             {discountAmount > 0 && (
               <div className="flex h-8 items-center justify-between text-sm text-muted-foreground">
@@ -288,12 +289,13 @@ export function QuoteEditor({ customers, products, materials, business, quote, d
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             <MyobField
               label="Notes / Scope of Works"
+              htmlFor="quote-notes"
               labelAction={<AiAssistButton value={watch("notes") ?? ""} onResult={(text) => setValue("notes", text)} />}
             >
-              <MyobTextarea rows={4} placeholder="Describe the scope of works..." {...register("notes")} />
+              <MyobTextarea id="quote-notes" rows={4} placeholder="Describe the scope of works..." {...register("notes")} />
             </MyobField>
-            <MyobField label="Terms">
-              <MyobTextarea rows={4} {...register("terms")} />
+            <MyobField label="Terms" htmlFor="quote-terms">
+              <MyobTextarea id="quote-terms" rows={4} {...register("terms")} />
             </MyobField>
           </div>
 

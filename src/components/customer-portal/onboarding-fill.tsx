@@ -123,33 +123,33 @@ export function OnboardingFill({ token, requestId, fields, initialAnswers, alrea
   }
 
   return (
-    <div className="space-y-5">
+    <form className="space-y-5" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       {/* Progress */}
       <div>
-        <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+        <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Form progress" aria-valuetext={`${answeredCount} of ${answerable.length} answered`} aria-valuenow={answerable.length ? Math.round((answeredCount / answerable.length) * 100) : 0}>
           <div className="h-full bg-primary transition-all"
             style={{ width: `${answerable.length ? Math.round((answeredCount / answerable.length) * 100) : 0}%` }} />
         </div>
-        <div className="flex justify-between mt-1 text-xs text-muted-foreground">
+        <div className="mt-2 flex flex-wrap justify-between gap-2 text-sm text-foreground/80">
           <span>{answeredCount}/{answerable.length} answered</span>
           <span className={savedTick ? "text-emerald-600" : ""}>{savedTick ? "✓ Saved" : "Progress saves automatically"}</span>
         </div>
       </div>
 
-      <Card className="p-6 space-y-5">
+      <Card className="space-y-5 p-4 sm:p-6">
         {visible.map((f) => (
           <FillField key={f.id} field={f} value={answers[f.id]} problem={problems[f.id]}
             endpoint={endpoint} onChange={(v) => setAnswer(f.id, v)} />
         ))}
       </Card>
 
-      {error && <p className="text-sm text-rose-600 dark:text-rose-400">{error}</p>}
+      {error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
 
-      <Button onClick={submit} disabled={submitting} size="lg" className="w-full">
+      <Button type="submit" disabled={submitting} size="lg" className="w-full">
         {submitting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Check className="w-4 h-4 mr-2" />}
         Submit
       </Button>
-    </div>
+    </form>
   );
 }
 
@@ -243,7 +243,7 @@ function FieldControl({ field: f, value, endpoint, onChange }: {
           {DAYS.map((d) => {
             const row = hours[d] ?? {};
             return (
-              <div key={d} className="flex items-center gap-2 text-sm">
+              <div key={d} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="w-10 text-muted-foreground">{DAY_LABEL[d]}</span>
                 <label className="flex items-center gap-1 text-xs text-muted-foreground">
                   <input type="checkbox" checked={!!row.closed} onChange={(e) => patch(d, { closed: e.target.checked })} /> closed

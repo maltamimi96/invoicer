@@ -336,20 +336,20 @@ export function BookingWidget({ slug }: { slug: string }) {
 
             {/* STEP 3 — details */}
             {step === "details" && slot && (
-              <motion.div key="details" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.25 }}>
+              <motion.form key="details" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.25 }} onSubmit={(event) => { event.preventDefault(); void submit(); }} aria-describedby={error ? "booking-error" : undefined}>
                 <div style={{ background: `${accent}10`, border: `1px solid ${accent}33`, borderRadius: 14, padding: 14, fontSize: 14, marginBottom: 6 }}>
                   <strong>{type?.name}</strong><br />
                   <span style={{ color: "#475569" }}>{tzFmt!.format(new Date(slot.start))} · {timeFmt!.format(new Date(slot.start))}{config.show_resource_names ? ` · with ${slot.resource_name}` : ""}</span>
                 </div>
                 <label style={S.label} htmlFor="bk-name">Name *</label>
-                <input id="bk-name" style={S.input} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoComplete="name" />
+                <input id="bk-name" required style={S.input} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoComplete="name" />
                 <label style={S.label} htmlFor="bk-phone">Phone {config.required_fields.phone ? "*" : ""}</label>
-                <input id="bk-phone" style={S.input} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} autoComplete="tel" inputMode="tel" />
+                <input id="bk-phone" required={config.required_fields.phone} style={S.input} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} autoComplete="tel" inputMode="tel" />
                 <label style={S.label} htmlFor="bk-email">Email {config.required_fields.email ? "*" : ""}</label>
-                <input id="bk-email" type="email" style={S.input} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} autoComplete="email" inputMode="email" />
+                <input id="bk-email" type="email" required={config.required_fields.email} style={S.input} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} autoComplete="email" inputMode="email" />
                 {config.required_fields.address && (<>
                   <label style={S.label} htmlFor="bk-addr">Address *</label>
-                  <input id="bk-addr" style={S.input} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} autoComplete="street-address" />
+                  <input id="bk-addr" required style={S.input} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} autoComplete="street-address" />
                 </>)}
                 <label style={S.label} htmlFor="bk-notes">Notes</label>
                 <textarea id="bk-notes" style={{ ...S.input, minHeight: 72 }} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
@@ -357,13 +357,13 @@ export function BookingWidget({ slug }: { slug: string }) {
                 {config.captcha?.site_key && (
                   <div style={{ marginTop: 14 }} className={config.captcha.provider === "hcaptcha" ? "h-captcha" : "cf-turnstile"} data-sitekey={config.captcha.site_key} data-callback="__kireiCaptcha" />
                 )}
-                {error && <div style={S.err} role="alert">{error}</div>}
-                <motion.button whileTap={submitting ? undefined : { scale: 0.98 }} style={{ ...S.btn, marginTop: 18, opacity: submitting ? 0.75 : 1, cursor: submitting ? "default" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }} disabled={submitting} onClick={submit}>
+                {error && <div id="booking-error" style={S.err} role="alert">{error}</div>}
+                <motion.button type="submit" whileTap={submitting ? undefined : { scale: 0.98 }} style={{ ...S.btn, marginTop: 18, opacity: submitting ? 0.75 : 1, cursor: submitting ? "default" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }} disabled={submitting}>
                   {submitting && <motion.span animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }} style={{ width: 15, height: 15, borderRadius: "50%", border: "2px solid rgba(255,255,255,0.45)", borderTopColor: "#fff" }} />}
                   {submitting ? "Booking…" : "Confirm booking"}
                 </motion.button>
-                <button style={S.link} onClick={() => { setStep("time"); setSlot(null); setHoldToken(null); }}>← Choose a different time</button>
-              </motion.div>
+                <button type="button" style={S.link} onClick={() => { setStep("time"); setSlot(null); setHoldToken(null); }}>← Choose a different time</button>
+              </motion.form>
             )}
 
             {/* STEP 4 — done */}

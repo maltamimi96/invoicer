@@ -232,8 +232,9 @@ export function InvoiceEditor({ customers, products, materials, business, invoic
         <MyobHeaderBlock
           left={
             <>
-              <MyobField label="Client" noUnderline>
+              <MyobField label="Client" labelId="invoice-client-label" noUnderline>
                 <ClientSelect
+                  labelId="invoice-client-label"
                   className="h-11"
                   customers={localCustomers}
                   value={watch("customer_id") ?? ""}
@@ -251,11 +252,11 @@ export function InvoiceEditor({ customers, products, materials, business, invoic
           }
           right={
             <>
-              <MyobField label="Issue date">
-                <MyobDateField value={watch("issue_date")} onChange={(v) => setValue("issue_date", v)} />
+              <MyobField label="Issue date" htmlFor="invoice-issue-date">
+                <MyobDateField id="invoice-issue-date" value={watch("issue_date")} onChange={(v) => setValue("issue_date", v)} />
               </MyobField>
-              <MyobField label="Due date">
-                <MyobDateField value={watch("due_date")} onChange={(v) => setValue("due_date", v)} />
+              <MyobField label="Due date" htmlFor="invoice-due-date">
+                <MyobDateField id="invoice-due-date" value={watch("due_date")} onChange={(v) => setValue("due_date", v)} />
               </MyobField>
             </>
           }
@@ -267,14 +268,14 @@ export function InvoiceEditor({ customers, products, materials, business, invoic
 
           <div className="h-px bg-border" />
 
-          <div className="ml-auto w-full max-w-xs space-y-2">
+          <div className="ml-auto w-full max-w-sm space-y-2 rounded-xl bg-muted/45 p-4 sm:p-5">
             <div className="flex h-8 items-center justify-between text-sm">
               <span className="text-muted-foreground">Subtotal</span>
               <span className="tabular-nums">{formatCurrency(subtotal, currency)}</span>
             </div>
             <div className="flex items-center gap-2">
               <Select value={discountType ?? "none"} onValueChange={(v) => setValue("discount_type", v === "none" ? undefined : v as "percent" | "fixed")}>
-                <SelectTrigger className="h-8 flex-1 text-xs">
+                <SelectTrigger aria-label="Discount type" className="min-w-0 flex-1">
                   <SelectValue placeholder="Discount" />
                 </SelectTrigger>
                 <SelectContent>
@@ -284,7 +285,7 @@ export function InvoiceEditor({ customers, products, materials, business, invoic
                 </SelectContent>
               </Select>
               {discountType && (
-                <Input type="number" min="0" step="0.01" className="h-8 w-24 text-xs" {...register("discount_value")} />
+                <Input type="number" min="0" step="0.01" aria-label="Discount amount" className="w-24" {...register("discount_value")} />
               )}
             </div>
             {discountAmount > 0 && (
@@ -321,12 +322,13 @@ export function InvoiceEditor({ customers, products, materials, business, invoic
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           <MyobField
             label="Notes to client"
+              htmlFor="invoice-notes"
             labelAction={<AiAssistButton value={watch("notes") ?? ""} onResult={(text) => setValue("notes", text)} />}
           >
-            <MyobTextarea placeholder="Thank you for your business..." rows={3} {...register("notes")} />
+            <MyobTextarea id="invoice-notes" placeholder="Thank you for your business..." rows={3} {...register("notes")} />
           </MyobField>
-          <MyobField label="Payment terms">
-            <MyobTextarea placeholder="Payment due within 30 days..." rows={3} {...register("terms")} />
+          <MyobField label="Payment terms" htmlFor="invoice-terms">
+            <MyobTextarea id="invoice-terms" placeholder="Payment due within 30 days..." rows={3} {...register("terms")} />
           </MyobField>
         </div>
       </form>

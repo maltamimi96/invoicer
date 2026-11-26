@@ -21,21 +21,22 @@ export function AdminSidebar({ operator }: { operator: Operator }) {
   );
 
   return (
-    <aside className="w-56 shrink-0 border-r border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 min-h-screen">
-      <div className="h-14 px-5 flex items-center border-b border-neutral-200 dark:border-neutral-800">
+    <aside className="flex min-w-0 shrink-0 flex-col border-b border-border bg-card lg:min-h-screen lg:w-56 lg:border-r lg:border-b-0">
+      <div className="flex min-h-12 items-center border-b border-border px-4 lg:h-14">
         <span className="font-semibold text-sm tracking-tight">Kirei Admin</span>
       </div>
-      <nav className="py-3 px-2 space-y-0.5">
+      <nav aria-label="Admin navigation" className="flex flex-wrap gap-1 p-2 lg:flex-col">
         {items.map((n) => {
           const active = n.href === "/admin" ? pathname === "/admin" : pathname.startsWith(n.href);
           return (
             <Link
               key={n.href}
               href={n.href}
-              className={`block px-3 py-2 rounded-md text-sm transition-colors ${
+              aria-current={active ? "page" : undefined}
+              className={`inline-flex min-h-11 items-center rounded-lg px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
                 active
-                  ? "bg-neutral-100 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 font-medium"
-                  : "text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-800/50 hover:text-neutral-900 dark:hover:text-neutral-100"
+                  ? "bg-foreground font-medium text-background"
+                  : "text-foreground/80 hover:bg-muted hover:text-foreground"
               }`}
             >
               {n.label}
@@ -43,10 +44,10 @@ export function AdminSidebar({ operator }: { operator: Operator }) {
           );
         })}
       </nav>
-      <div className="absolute bottom-0 w-56 border-t border-neutral-200 dark:border-neutral-800 px-3 py-3">
+      <div className="border-t border-border px-3 py-2 lg:mt-auto">
         <Link
           href="/dashboard"
-          className="block text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 px-2"
+          className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm text-foreground/80 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         >
           ← Back to app
         </Link>

@@ -93,10 +93,13 @@ export default function LoginPage() {
             type="email"
             placeholder="you@example.com"
             readOnly={!!inviteEmail}
+            autoComplete="email"
+            aria-invalid={!!errors.email}
+            aria-describedby={errors.email ? "email-error" : undefined}
             className={`${inviteEmail ? "bg-muted text-muted-foreground cursor-not-allowed" : ""}`}
             {...register("email")}
           />
-          {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
+          {errors.email && <p id="email-error" role="alert" className="text-xs font-medium text-destructive">{errors.email.message}</p>}
         </div>
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
@@ -110,18 +113,22 @@ export default function LoginPage() {
               id="password"
               type={showPassword ? "text" : "password"}
               placeholder="••••••••"
-              className="pr-10"
+              autoComplete="current-password"
+              aria-invalid={!!errors.password}
+              aria-describedby={errors.password ? "password-error" : undefined}
+              className="pr-12"
               {...register("password")}
             />
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+              className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={showPassword ? "Hide password" : "Show password"}
             >
               {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
           </div>
-          {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}
+          {errors.password && <p id="password-error" role="alert" className="text-xs font-medium text-destructive">{errors.password.message}</p>}
         </div>
         {/* The app's Button, like every other form in the product — including
             the sibling forgot-password and reset-password pages. This was an

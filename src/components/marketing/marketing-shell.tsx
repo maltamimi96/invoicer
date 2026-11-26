@@ -35,12 +35,16 @@ export function MarketingShell({ children }: { children: React.ReactNode }) {
             </Link>
           ))}
           <Link href="/pricing"
-            className="rounded-2xl px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
+            className="hidden rounded-2xl px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground md:block">
             Pricing
           </Link>
           <Link href="/auth/login"
             className="rounded-2xl px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
             Sign in
+          </Link>
+          <Link href="/auth/register"
+            className="rounded-xl bg-primary px-3.5 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 sm:px-4">
+            Start free
           </Link>
         </nav>
       </header>

@@ -35,16 +35,16 @@ export function DetailHero({
 }: Props) {
   return (
     <FadeIn>
-      <div className="flex items-center gap-4 flex-wrap">
+      <div className="flex min-w-0 flex-wrap items-center gap-3 border-b border-border pb-5">
         {backHref && (
-          <Link href={backHref}>
-            <AnimatedPress className="inline-flex items-center justify-center w-9 h-9 rounded-md border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
+          <Link href={backHref} aria-label="Back to list" className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+            <AnimatedPress className="inline-flex items-center justify-center h-11 w-11 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
               <ArrowLeft className="w-4 h-4" />
             </AnimatedPress>
           </Link>
         )}
         {icon && (
-          <GradientTile gradient={gradient} size={52} radius={14}>
+          <GradientTile gradient={gradient} size={36} radius={9}>
             {icon}
           </GradientTile>
         )}
@@ -53,10 +53,10 @@ export function DetailHero({
             {eyebrow && <span className="font-mono text-xs text-muted-foreground">{eyebrow}</span>}
             {status && <KireiPill tone={status}>{statusLabel}</KireiPill>}
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight break-words mt-0.5">{title}</h1>
-          {subtitle && <p className="text-sm text-muted-foreground mt-1">{subtitle}</p>}
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight [overflow-wrap:anywhere] mt-0.5">{title}</h1>
+          {subtitle && <p className="mt-1 text-sm leading-relaxed text-foreground/80">{subtitle}</p>}
         </div>
-        {actions && <div className="flex items-center gap-2 flex-wrap">{actions}</div>}
+        {actions && <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">{actions}</div>}
       </div>
     </FadeIn>
   );

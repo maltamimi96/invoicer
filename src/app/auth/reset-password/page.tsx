@@ -71,19 +71,19 @@ export default function ResetPasswordPage() {
           <div className="space-y-1.5">
             <Label htmlFor="password">New password</Label>
             <div className="relative">
-              <Input id="password" type={showPassword ? "text" : "password"} className="pr-10" {...register("password")} />
+              <Input id="password" type={showPassword ? "text" : "password"} autoComplete="new-password" aria-invalid={!!errors.password} aria-describedby={errors.password ? "new-password-error" : undefined} className="pr-12" {...register("password")} />
               <button type="button" onClick={() => setShowPassword((v) => !v)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label="Toggle password visibility">
+                className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={showPassword ? "Hide passwords" : "Show passwords"}>
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
-            {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}
+            {errors.password && <p id="new-password-error" role="alert" className="text-xs font-medium text-destructive">{errors.password.message}</p>}
           </div>
 
           <div className="space-y-1.5">
             <Label htmlFor="confirmPassword">Confirm new password</Label>
-            <Input id="confirmPassword" type={showPassword ? "text" : "password"} {...register("confirmPassword")} />
-            {errors.confirmPassword && <p className="text-xs text-destructive">{errors.confirmPassword.message}</p>}
+            <Input id="confirmPassword" type={showPassword ? "text" : "password"} autoComplete="new-password" aria-invalid={!!errors.confirmPassword} aria-describedby={errors.confirmPassword ? "confirm-password-error" : undefined} {...register("confirmPassword")} />
+            {errors.confirmPassword && <p id="confirm-password-error" role="alert" className="text-xs font-medium text-destructive">{errors.confirmPassword.message}</p>}
           </div>
 
           <Button type="submit" disabled={isSubmitting} className="w-full">

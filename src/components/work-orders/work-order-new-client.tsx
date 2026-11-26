@@ -247,15 +247,17 @@ export function WorkOrderNewClient({
       )}
 
       <Card className="rounded-xl">
-        <CardContent className="p-6 space-y-5">
+        <CardContent className="space-y-5 p-4 sm:p-6">
           <div className="space-y-1.5">
-            <Label>Title *</Label>
-            <Input placeholder="e.g. Roof repair — 102 Smith St" value={title} onChange={(e) => setTitle(e.target.value)} />
+            <h2 className="text-base font-semibold">Job details</h2>
+            <Label htmlFor="work-title">Title *</Label>
+            <Input id="work-title" aria-required="true" placeholder="e.g. Roof repair — 102 Smith St" value={title} onChange={(e) => setTitle(e.target.value)} />
           </div>
 
           <div className="space-y-1.5">
-            <Label>Reported issue</Label>
+            <Label htmlFor="work-reported-issue">Reported issue</Label>
             <Textarea
+              id="work-reported-issue"
               rows={2}
               placeholder="What did the customer report? (e.g. 'Leak in master bedroom ceiling after last storm')"
               value={reportedIssue}
@@ -264,8 +266,9 @@ export function WorkOrderNewClient({
           </div>
 
           <div className="space-y-1.5">
-            <Label>Instructions for worker</Label>
+            <Label htmlFor="work-instructions">Instructions for worker</Label>
             <Textarea
+              id="work-instructions"
               rows={3}
               placeholder="Describe what needs to be done. The worker will see this on-site."
               value={description}
@@ -273,11 +276,12 @@ export function WorkOrderNewClient({
             />
           </div>
 
-          {/* Account → Site → Roles */}
+          <h2 className="border-t border-border pt-5 text-base font-semibold">Client and site</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label>Account</Label>
+              <Label id="work-account">Account</Label>
               <ClientSelect
+                labelId="work-account"
                 customers={customers}
                 value={customerId}
                 onValueChange={setCustomerId}
@@ -305,8 +309,9 @@ export function WorkOrderNewClient({
             {accountSelected && contacts.length > 0 && (
               <>
                 <div className="space-y-1.5">
-                  <Label>Booker (who requested the job)</Label>
+                  <Label id="work-booker">Booker (who requested the job)</Label>
                   <SearchableSelect
+                    labelId="work-booker"
                     items={contacts.map((c) => ({
                       value: c.id,
                       label: c.name,
@@ -322,8 +327,9 @@ export function WorkOrderNewClient({
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label>On-site contact</Label>
+                  <Label id="work-onsite">On-site contact</Label>
                   <SearchableSelect
+                    labelId="work-onsite"
                     items={contacts.map((c) => ({
                       value: c.id,
                       label: c.name,
@@ -342,8 +348,9 @@ export function WorkOrderNewClient({
 
             {accountSelected && billingProfiles.length > 0 && (
               <div className="space-y-1.5 sm:col-span-2">
-                <Label>Bill to</Label>
+                <Label id="work-billing">Bill to</Label>
                 <SearchableSelect
+                  labelId="work-billing"
                   items={billingProfiles.map((b) => ({
                     value: b.id,
                     label: b.name + (b.is_default ? " (default)" : ""),
@@ -358,30 +365,36 @@ export function WorkOrderNewClient({
               </div>
             )}
 
+          </div>
+
+          <h2 className="border-t border-border pt-5 text-base font-semibold">Schedule and workers</h2>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label>Scheduled Date</Label>
-              <DatePicker value={scheduledDate} onChange={setScheduledDate} clearable />
+              <Label id="work-date">Scheduled Date</Label>
+              <DatePicker labelId="work-date" value={scheduledDate} onChange={setScheduledDate} clearable />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1.5">
-                <Label>Start Time</Label>
-                <TimePicker value={startTime} onChange={setStartTime} clearable />
+                <Label id="work-start">Start Time</Label>
+                <TimePicker labelId="work-start" value={startTime} onChange={setStartTime} clearable />
               </div>
               <div className="space-y-1.5">
-                <Label>End Time</Label>
-                <TimePicker value={endTime} onChange={setEndTime} clearable />
+                <Label id="work-end">End Time</Label>
+                <TimePicker labelId="work-end" value={endTime} onChange={setEndTime} clearable />
               </div>
             </div>
           </div>
 
           {/* Multi-worker selector */}
           <div className="space-y-2">
-            <Label>Assign Workers</Label>
+            <Label id="work-assign">Assign workers</Label>
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setWorkerOpen(!workerOpen)}
-                className="w-full flex items-center justify-between px-3 py-2 text-sm border rounded-md bg-background hover:bg-muted/50 transition-colors"
+                aria-expanded={workerOpen}
+                aria-labelledby="work-assign"
+                className="flex min-h-11 w-full items-center justify-between rounded-lg border border-input bg-background px-3 py-2 text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <span className="text-muted-foreground">
                   {selectedProfiles.length === 0
@@ -391,7 +404,7 @@ export function WorkOrderNewClient({
                 <ChevronDown className="h-4 w-4 text-muted-foreground" />
               </button>
               {workerOpen && (
-                <div className="absolute z-50 top-full mt-1 w-full border rounded-md bg-popover shadow-md overflow-hidden">
+                <div className="absolute z-50 top-full mt-1 max-h-64 w-full overflow-y-auto rounded-lg border bg-popover shadow-md">
                   {profiles.map((p) => {
                     const selected = selectedWorkers.includes(p.id);
                     return (
@@ -399,6 +412,7 @@ export function WorkOrderNewClient({
                         key={p.id}
                         type="button"
                         onClick={() => toggleWorker(p.id)}
+                        aria-pressed={selected}
                         className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-muted transition-colors text-left"
                       >
                         <div className={`h-7 w-7 rounded-full ${avatarColor(p.id)} flex items-center justify-center text-white text-xs font-bold shrink-0`}>
@@ -426,7 +440,7 @@ export function WorkOrderNewClient({
                       {initials(p.name)}
                     </div>
                     <span className="text-xs font-medium">{p.name}</span>
-                    <button type="button" onClick={() => toggleWorker(p.id)} className="ml-0.5 text-muted-foreground hover:text-foreground">×</button>
+                    <button type="button" aria-label={`Remove ${p.name}`} onClick={() => toggleWorker(p.id)} className="ml-0.5 text-muted-foreground hover:text-foreground">×</button>
                   </div>
                 ))}
               </div>
@@ -435,8 +449,8 @@ export function WorkOrderNewClient({
         </CardContent>
       </Card>
 
-      <div className="flex justify-end gap-3">
-        <Link href="/work-orders"><Button variant="outline">Cancel</Button></Link>
+      <div className="flex flex-wrap justify-end gap-3 border-t border-border pt-5">
+        <Button asChild variant="outline"><Link href="/work-orders">Cancel</Link></Button>
         <Button onClick={handleSubmit} disabled={isPending || !title.trim()}>
           {isPending ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Creating...</> : `Create ${v.singular}`}
         </Button>

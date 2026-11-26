@@ -783,3 +783,24 @@ Follow-up: the Schedule header showed 25–31 October while the rendered columns
 - [ ] Calendar browser retest and job site/staff browser journey — **HOLD**; no server/browser ran in this checkpoint
 
 The readiness migration and adapter are deliberately unreferenced by existing web, schedule, portfolio and MCP writers. Their current delete-then-insert assignment paths remain known unsafe and are not described as fixed. The prepared command is designed to mirror one deterministic selected worker into legacy single-assignee fields for existing RLS/booking compatibility, but that behavior and multi-worker booking still require database/runtime review. No database backup was created: the old temporary dump is gone, and a fresh export is required before any future local apply or computer transfer.
+
+## 40. Dashboard redesign — isolated UI preview, 26 November 2026
+
+- [x] Actual DashboardClient composition renders existing Tasks, Briefing, New Leads and Outlook widgets with six action modules replaced by inert synthetic fixtures outside the repository.
+- [x] Scoped Next/TypeScript ESLint, nonincremental TypeScript and scoped whitespace check passed; no backend or worker-dashboard changes.
+- [x] Browser: 3M range updates displayed months; unavailable 12M is disabled; overdue action filters the recent list and focuses its section; keyboard Enter on Paid shows the matching invoice.
+- [x] Light desktop/mobile, Midnight mobile/narrow and empty-state screenshots inspected. Observed narrow CSS widths 433px/355px have no horizontal overflow; financial metrics stack below `sm` to prevent split amounts. Empty-state screenshot is desktop-width, not narrow-mobile evidence.
+- [x] All five quick destinations remain; invoice status and issue date remain visible; monthly revenue and recent-client totals accurately state their limited scope.
+- [ ] Authenticated app-shell, persisted widget actions, production data, physical-phone and native parity — not exercised in this visual slice.
+
+Preview is loopback-only on port 3011 with synthetic data, installed build tooling and no database connection. Docker, live app/database, migrations and payments remain untouched. This does not complete the prepared work-order readiness cutover in section 39.
+
+## 41. Web redesign and forms — local candidate, 26 November 2026
+
+- [x] Review shared page and control changes, office document and work-order forms, builders, public forms, auth and public/customer layouts in the combined source diff.
+- [x] Render actual form components in a loopback fixture with synthetic records, inert actions and an isolated auth stub. Confirm sign-in errors and password toggle, keyboard field selection and preview, and onboarding confirmation message edits enabling Save.
+- [x] Check narrow enquiry and work-order layout, with labeled account and site controls and create enabled on entry of a title. Check Midnight invoice item controls and totals with 2 × A$100 and 20% fixture tax. Scroll Total into view above the mobile action bar.
+- [x] Creative review of six sample captures. Scope covers visible design and layout. PDF generation is outside the fixture.
+- [ ] Verify all signed-in routes, persisted saves, public submissions, booking, portal and admin interactions, full theme/zoom coverage and physical devices against an isolated app stack.
+
+The sample preview runs on loopback port 3012. Runtime writes, email sends, payments and production deployment remain outside this UI verification.

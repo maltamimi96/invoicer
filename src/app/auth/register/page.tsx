@@ -149,21 +149,24 @@ export default function RegisterPage() {
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <div className="space-y-1.5">
           <Label htmlFor="name">Full name</Label>
-          <Input id="name" placeholder="John Smith" {...register("name")} />
-          {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
+          <Input id="name" autoComplete="name" placeholder="John Smith" aria-invalid={!!errors.name} aria-describedby={errors.name ? "name-error" : undefined} {...register("name")} />
+          {errors.name && <p id="name-error" role="alert" className="text-xs font-medium text-destructive">{errors.name.message}</p>}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="email">Email</Label>
           <Input
             id="email"
             type="email"
+            autoComplete="email"
             placeholder="you@example.com"
             readOnly={!!inviteEmail}
+            aria-invalid={!!errors.email}
+            aria-describedby={errors.email ? "register-email-error" : inviteEmail ? "invite-email-help" : undefined}
             className={`${inviteEmail ? "bg-muted text-muted-foreground cursor-not-allowed" : ""}`}
             {...register("email")}
           />
-          {inviteEmail && <p className="text-xs text-muted-foreground">Use this email — it&apos;s the one your team owner added</p>}
-          {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
+          {inviteEmail && <p id="invite-email-help" className="text-xs text-muted-foreground">Use this email — it&apos;s the one your team owner added</p>}
+          {errors.email && <p id="register-email-error" role="alert" className="text-xs font-medium text-destructive">{errors.email.message}</p>}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="password">Password</Label>
@@ -172,18 +175,22 @@ export default function RegisterPage() {
               id="password"
               type={showPassword ? "text" : "password"}
               placeholder="Min. 8 characters"
-              className="pr-10"
+              autoComplete="new-password"
+              aria-invalid={!!errors.password}
+              aria-describedby={errors.password ? "register-password-error" : undefined}
+              className="pr-12"
               {...register("password")}
             />
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+              className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={showPassword ? "Hide password" : "Show password"}
             >
               {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
           </div>
-          {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}
+          {errors.password && <p id="register-password-error" role="alert" className="text-xs font-medium text-destructive">{errors.password.message}</p>}
         </div>
         {/* Same as login: this was an unstyled AnimatedPress div carrying
             bg-primary with no radius, height or padding. */}

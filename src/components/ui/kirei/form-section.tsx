@@ -21,22 +21,22 @@ interface Props {
 
 export function FormSection({ icon, gradient = "primary", title, hint, actions, children, className }: Props) {
   return (
-    <div className={`rounded-xl border border-border bg-card p-5 ${className ?? ""}`}>
-      <div className="flex items-start justify-between gap-3 mb-4">
-        <div className="flex items-center gap-3">
+    <div className={`min-w-0 rounded-xl border border-border bg-card ${className ?? ""}`}>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
           {icon && (
-            <GradientTile gradient={gradient} size={36} radius={10}>
+            <GradientTile gradient={gradient} size={32} radius={8}>
               {icon}
             </GradientTile>
           )}
           <div>
-            <h3 className="text-sm font-semibold">{title}</h3>
-            {hint && <p className="text-xs text-muted-foreground mt-0.5">{hint}</p>}
+            <h3 className="text-base font-semibold tracking-tight [overflow-wrap:anywhere]">{title}</h3>
+            {hint && <p className="mt-1 text-sm leading-relaxed text-foreground/80">{hint}</p>}
           </div>
         </div>
         {actions}
       </div>
-      <div className="space-y-4">{children}</div>
+      <div className="min-w-0 space-y-5 px-4 py-5 sm:px-6">{children}</div>
     </div>
   );
 }

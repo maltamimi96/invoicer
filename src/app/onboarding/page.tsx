@@ -142,17 +142,17 @@ function OnboardingWizard() {
   };
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-6">
-      <div className="w-full max-w-lg">
+    <div className="flex min-h-screen items-start justify-center bg-gradient-to-b from-background to-muted/30 px-4 py-8 sm:px-6 sm:py-12">
+      <div className="w-full max-w-xl rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-8">
         {/* Progress steps */}
-        <div className="flex items-center justify-center gap-3 mb-10">
+        <div className="mb-10 flex items-center justify-center gap-2 sm:gap-3" aria-label={`Setup progress: step ${step} of ${steps.length}`}>
           {steps.map((s, i) => (
             <div key={s.id} className="flex items-center gap-3">
-              <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium transition-all duration-300 ${step >= s.id ? "bg-blue-500 text-white" : "bg-muted text-muted-foreground"}`}>
+              <div aria-current={step === s.id ? "step" : undefined} className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium transition-all duration-300 ${step >= s.id ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
                 <s.icon className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">{s.title}</span>
               </div>
-              {i < steps.length - 1 && <div className={`h-px w-8 transition-colors duration-300 ${step > s.id ? "bg-blue-500" : "bg-border"}`} />}
+              {i < steps.length - 1 && <div aria-hidden className={`h-px w-5 transition-colors duration-300 sm:w-8 ${step > s.id ? "bg-primary" : "bg-border"}`} />}
             </div>
           ))}
         </div>
@@ -178,8 +178,8 @@ function OnboardingWizard() {
                   Hidden when they arrived through /trades or /agencies: the
                   hub already answered it, and asking again is the confusing
                   signup the split exists to remove. */}
-              <div className={cameFromHub ? "hidden" : "mb-6"}>
-                <Label>What kind of business are you?</Label>
+              <fieldset className={cameFromHub ? "hidden" : "mb-8"}>
+                <legend className="text-sm font-medium">What kind of business are you?</legend>
                 <div className="mt-2 grid gap-2">
                   {[...INDUSTRY_PRESETS.map((p) => ({ id: p.id, label: p.label, description: p.description })),
                     { id: "other", label: "Something else", description: "Start with everything on — tailor it later from the Plugins page." },
@@ -189,7 +189,7 @@ function OnboardingWizard() {
                       type="button"
                       onClick={() => setIndustry(opt.id)}
                       className={`text-left rounded-xl border p-3 transition-colors ${
-                        industry === opt.id ? "border-blue-500 ring-1 ring-blue-500/40 bg-blue-500/5" : "border-border hover:border-blue-300"
+                        industry === opt.id ? "border-primary bg-primary/5 ring-1 ring-primary/30" : "border-border hover:border-primary/40"
                       }`}
                     >
                       <p className="text-sm font-medium">{opt.label}</p>
@@ -198,11 +198,11 @@ function OnboardingWizard() {
                   ))}
                 </div>
                 <p className="text-xs text-muted-foreground mt-1.5">This just picks your starting toolset — you can turn any module on or off later.</p>
-              </div>
+              </fieldset>
 
               {/* Logo upload */}
               <div className="mb-6">
-                <Label>Logo (optional)</Label>
+                <Label htmlFor="logo-upload">Logo (optional)</Label>
                 <div className="mt-2 flex items-center gap-4">
                   <div className="w-20 h-20 rounded-xl border-2 border-dashed border-border flex items-center justify-center overflow-hidden bg-muted/40">
                     {logoPreview ? (
@@ -230,41 +230,41 @@ function OnboardingWizard() {
 
               <form onSubmit={form1.handleSubmit(handleStep1)} className="space-y-4">
                 <div className="space-y-1.5">
-                  <Label>Business / Trading name *</Label>
-                  <Input placeholder="Acme Ltd" {...form1.register("name")} />
-                  {form1.formState.errors.name && <p className="text-xs text-destructive">{form1.formState.errors.name.message}</p>}
+                  <Label htmlFor="business-name">Business / Trading name <span className="text-destructive" aria-hidden>*</span></Label>
+                  <Input id="business-name" autoComplete="organization" placeholder="Acme Ltd" aria-invalid={!!form1.formState.errors.name} aria-describedby={form1.formState.errors.name ? "business-name-error" : undefined} {...form1.register("name")} />
+                  {form1.formState.errors.name && <p id="business-name-error" role="alert" className="text-xs font-medium text-destructive">{form1.formState.errors.name.message}</p>}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
-                    <Label>Email</Label>
-                    <Input type="email" placeholder="info@acme.com" {...form1.register("email")} />
+                    <Label htmlFor="business-email">Email</Label>
+                    <Input id="business-email" type="email" autoComplete="email" placeholder="info@acme.com" {...form1.register("email")} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Phone</Label>
-                    <Input placeholder="+44 7700 000000" {...form1.register("phone")} />
+                    <Label htmlFor="business-phone">Phone</Label>
+                    <Input id="business-phone" type="tel" autoComplete="tel" placeholder="+44 7700 000000" {...form1.register("phone")} />
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Address</Label>
-                  <Input placeholder="123 High Street" {...form1.register("address")} />
+                  <Label htmlFor="business-address">Address</Label>
+                  <Input id="business-address" autoComplete="street-address" placeholder="123 High Street" {...form1.register("address")} />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="col-span-1 space-y-1.5">
-                    <Label>City</Label>
-                    <Input placeholder="London" {...form1.register("city")} />
+                    <Label htmlFor="business-city">City</Label>
+                    <Input id="business-city" autoComplete="address-level2" placeholder="London" {...form1.register("city")} />
                   </div>
                   <div className="col-span-1 space-y-1.5">
-                    <Label>Postcode</Label>
-                    <Input placeholder="SW1A 1AA" {...form1.register("postcode")} />
+                    <Label htmlFor="business-postcode">Postcode</Label>
+                    <Input id="business-postcode" autoComplete="postal-code" placeholder="SW1A 1AA" {...form1.register("postcode")} />
                   </div>
                   <div className="col-span-1 space-y-1.5">
-                    <Label>Country</Label>
-                    <Input placeholder="United Kingdom" {...form1.register("country")} defaultValue="United Kingdom" />
+                    <Label htmlFor="business-country">Country</Label>
+                    <Input id="business-country" autoComplete="country-name" placeholder="United Kingdom" {...form1.register("country")} defaultValue="United Kingdom" />
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <Label>VAT / Tax number</Label>
-                  <Input placeholder="GB123456789" {...form1.register("tax_number")} />
+                  <Label htmlFor="business-tax-number">VAT / Tax number</Label>
+                  <Input id="business-tax-number" placeholder="GB123456789" {...form1.register("tax_number")} />
                 </div>
                 <Button type="submit" className="w-full mt-2">Continue</Button>
               </form>
@@ -279,30 +279,30 @@ function OnboardingWizard() {
               </div>
               <form onSubmit={form2.handleSubmit(handleStep2)} className="space-y-4">
                 <div className="space-y-1.5">
-                  <Label>Bank name</Label>
-                  <Input placeholder="Barclays" {...form2.register("bank_name")} />
+                  <Label htmlFor="bank-name">Bank name</Label>
+                  <Input id="bank-name" autoComplete="off" placeholder="Barclays" {...form2.register("bank_name")} />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Account name</Label>
-                  <Input placeholder="Acme Ltd" {...form2.register("bank_account_name")} />
+                  <Label htmlFor="bank-account-name">Account name</Label>
+                  <Input id="bank-account-name" autoComplete="off" placeholder="Acme Ltd" {...form2.register("bank_account_name")} />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
-                    <Label>Account number</Label>
-                    <Input placeholder="12345678" {...form2.register("bank_account_number")} />
+                    <Label htmlFor="bank-account-number">Account number</Label>
+                    <Input id="bank-account-number" inputMode="numeric" autoComplete="off" placeholder="12345678" {...form2.register("bank_account_number")} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Sort code</Label>
-                    <Input placeholder="00-00-00" {...form2.register("bank_sort_code")} />
+                    <Label htmlFor="bank-sort-code">Sort code</Label>
+                    <Input id="bank-sort-code" inputMode="numeric" autoComplete="off" placeholder="00-00-00" {...form2.register("bank_sort_code")} />
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <Label>IBAN (optional)</Label>
-                  <Input placeholder="GB29NWBK60161331926819" {...form2.register("bank_iban")} />
+                  <Label htmlFor="bank-iban">IBAN <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                  <Input id="bank-iban" autoComplete="off" placeholder="GB29NWBK60161331926819" {...form2.register("bank_iban")} />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Default payment terms</Label>
-                  <Input {...form2.register("payment_terms")} />
+                  <Label htmlFor="payment-terms">Default payment terms</Label>
+                  <Input id="payment-terms" {...form2.register("payment_terms")} />
                 </div>
                 <div className="flex gap-3 mt-2">
                   <Button type="button" variant="outline" className="flex-1" onClick={() => setStep(1)}>Back</Button>

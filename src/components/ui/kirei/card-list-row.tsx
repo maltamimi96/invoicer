@@ -26,19 +26,19 @@ export function CardListRow({ href, gradient = "primary", icon, title, meta, tra
       className="flex items-center gap-3 p-3 rounded-md bg-card border border-border/70 hover:border-primary/30 transition-colors"
     >
       {icon && (
-        <GradientTile gradient={gradient} size={40} radius={10}>
+        <GradientTile gradient={gradient} size={32} radius={8}>
           {icon}
         </GradientTile>
       )}
       <div className="flex-1 min-w-0">
-        <div className="text-sm font-medium text-foreground break-words">{title}</div>
-        {meta && <div className="text-xs text-muted-foreground mt-0.5 break-words">{meta}</div>}
+        <div className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">{title}</div>
+        {meta && <div className="text-xs leading-relaxed text-foreground/80 mt-0.5 [overflow-wrap:anywhere]">{meta}</div>}
       </div>
-      {trailing && <div className="text-sm font-semibold text-foreground tabular-nums shrink-0">{trailing}</div>}
+      {trailing && <div className="text-sm font-semibold text-foreground max-w-[40%] text-right tabular-nums [overflow-wrap:anywhere]">{trailing}</div>}
       {href && <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />}
     </AnimatedPress>
   );
 
-  if (href) return <Link href={href} className="block">{inner}</Link>;
+  if (href) return <Link href={href} className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{inner}</Link>;
   return inner;
 }

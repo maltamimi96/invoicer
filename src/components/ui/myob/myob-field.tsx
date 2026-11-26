@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 export interface MyobFieldProps {
   label?: React.ReactNode;
   htmlFor?: string;
+  labelId?: string;
   required?: boolean;
   error?: React.ReactNode;
   hint?: React.ReactNode;
@@ -30,6 +31,7 @@ export interface MyobFieldProps {
 export function MyobField({
   label,
   htmlFor,
+  labelId,
   required,
   error,
   hint,
@@ -41,13 +43,14 @@ export function MyobField({
   const [focused, setFocused] = React.useState(false);
 
   return (
-    <div className={cn("space-y-1.5", className)}>
+    <div className={cn("min-w-0 space-y-2", className)}>
       {(label || labelAction) && (
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           {label && (
             <label
+              id={labelId}
               htmlFor={htmlFor}
-              className="text-xs font-medium tracking-[0.01em] text-muted-foreground"
+              className="text-sm font-medium text-foreground"
             >
               {label}
               {required && <span className="text-destructive"> *</span>}
@@ -76,7 +79,7 @@ export function MyobField({
         )}
       </div>
       {error ? (
-        <p className="text-xs font-medium text-destructive">{error}</p>
+        <p role="alert" className="text-sm font-medium text-destructive">{error}</p>
       ) : hint ? (
         <p className="text-xs text-muted-foreground">{hint}</p>
       ) : null}

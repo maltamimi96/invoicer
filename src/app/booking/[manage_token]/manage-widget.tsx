@@ -97,7 +97,7 @@ export function ManageWidget({ token }: { token: string }) {
   const chip = (active: boolean): React.CSSProperties => ({ border: `1px solid ${active ? accent : "#e2e8f0"}`, background: active ? accent : "#fff", color: active ? "#fff" : "#0f172a", borderRadius: 12, padding: "9px 14px", fontSize: 14, cursor: picking ? "default" : "pointer", display: "flex", alignItems: "center", gap: 6 });
 
   if (error && !data) {
-    return <div style={page}><div style={{ ...card, padding: 36, textAlign: "center" }}>{error}</div></div>;
+    return <div style={page}><div role="alert" style={{ ...card, padding: 36, textAlign: "center" }}>{error}</div></div>;
   }
   if (!data) {
     return <div style={page}><motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1, ease: "linear" }} style={{ width: 38, height: 38, borderRadius: "50%", border: "3px solid rgba(255,255,255,0.35)", borderTopColor: "#fff" }} /></div>;
@@ -137,7 +137,7 @@ export function ManageWidget({ token }: { token: string }) {
           <div style={{ fontSize: 17, fontWeight: 700, color: "#0f172a" }}>{tzFmt!.format(new Date(a.starts_at))}</div>
           <div style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>Booked under {a.customer_name}</div>
 
-          {notice && <div style={{ background: "#ecfdf5", color: "#047857", padding: 12, borderRadius: 12, marginTop: 16, fontSize: 14 }}>{notice}</div>}
+          {notice && <div role="status" style={{ background: "#ecfdf5", color: "#047857", padding: 12, borderRadius: 12, marginTop: 16, fontSize: 14 }}>{notice}</div>}
           {error && <div style={{ background: "#fef2f2", color: "#b91c1c", padding: 12, borderRadius: 12, marginTop: 16, fontSize: 14 }} role="alert">{error}</div>}
 
           <AnimatePresence mode="wait">

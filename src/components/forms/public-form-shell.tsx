@@ -22,9 +22,9 @@ export async function PublicFormShell({ slug, embed, invite }: { slug: string; e
   const showBranding = theme.show_branding !== false;
 
   const body = (
-    <div className={embed ? "px-4 py-6" : "max-w-2xl mx-auto px-6 py-10"}>
+    <main className={embed ? "px-4 py-5 sm:px-6 sm:py-7" : "mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-12"}>
       {!embed && (business?.logo_url || business?.name) && (
-        <div className="flex items-center gap-3 mb-6">
+        <div className="mb-7 flex items-center gap-3 border-b border-border pb-5">
           {business?.logo_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img loading="lazy" decoding="async" src={business.logo_url} alt={business.name} className="w-11 h-11 rounded-lg object-contain bg-white border border-border p-1" />
@@ -32,9 +32,11 @@ export async function PublicFormShell({ slug, embed, invite }: { slug: string; e
           <span className="font-semibold">{business?.name}</span>
         </div>
       )}
-      <h1 className="text-2xl font-bold">{form.name}</h1>
-      {form.description && <p className="text-sm text-muted-foreground mt-1 mb-5">{form.description}</p>}
-      <div className={form.description ? "" : "mt-5"}>
+      <div className="mb-6">
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{form.name}</h1>
+        {form.description && <p className="mt-2 max-w-prose text-sm leading-relaxed text-muted-foreground sm:text-base">{form.description}</p>}
+      </div>
+      <div>
         <PublicFormFill
           slug={slug}
           invite={invite}
@@ -49,7 +51,7 @@ export async function PublicFormShell({ slug, embed, invite }: { slug: string; e
           Powered by <a href="https://kireihq.com" target="_blank" rel="noopener noreferrer" className="hover:underline">Kirei</a>
         </p>
       )}
-    </div>
+    </main>
   );
 
   if (embed) return <div className="min-h-screen bg-background">{body}</div>;

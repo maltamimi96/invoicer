@@ -10,7 +10,7 @@ import { useFocusMode } from "@/components/layout/focus-mode";
 /**
  * MYOB-style document canvas: a sticky top action bar (title + actions + a
  * focus toggle that hides the app nav) over a single centered white "sheet".
- * A mobile sticky bottom bar mirrors the primary actions.
+ * A mobile bottom bar mirrors the primary actions.
  *
  * Layout targets (from the plan): sheet max-width 1160px; action bar 56px;
  * sheet padding 32px desktop / 16px mobile; 28px rhythm between blocks.
@@ -40,20 +40,20 @@ export function MyobDocumentShell({
   return (
     <div className="mx-auto w-full max-w-[1160px]">
       {/* Sticky action bar */}
-      <div className="sticky top-0 z-10 -mx-6 mb-6 flex h-14 items-center gap-3 border-b border-border bg-background/95 px-6 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+      <div className="mb-6 flex min-w-0 flex-wrap items-center gap-3 border-b border-border bg-background py-3 md:sticky md:top-0 md:z-10">
         <div className="flex min-w-0 items-center gap-2">
           {backHref && (
             <Link
               href={backHref}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
               aria-label="Back"
             >
               <ChevronLeft className="h-4 w-4" />
             </Link>
           )}
-          <h1 className="truncate text-xl font-semibold tracking-tight">{title}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{title}</h1>
         </div>
-        <div className="ml-auto hidden items-center gap-2 md:flex">
+        <div className="hidden flex-wrap items-center gap-2 md:ml-auto md:flex">
           {focusToggle && (
             <Button
               type="button"
@@ -72,13 +72,13 @@ export function MyobDocumentShell({
       </div>
 
       {/* Document sheet */}
-      <div className="rounded-xl border border-border bg-card shadow-sm p-4 sm:p-8 space-y-7 mb-24 md:mb-8">
+      <div className="mb-24 min-w-0 space-y-7 rounded-xl border border-border bg-card p-4 sm:p-7 md:mb-8">
         {children}
       </div>
 
       {/* Mobile sticky bottom bar */}
       {mobileActions && (
-        <div className="fixed inset-x-0 bottom-0 z-20 flex h-14 items-center gap-2 border-t border-border bg-background/95 px-4 backdrop-blur md:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-20 flex min-h-16 flex-wrap items-center gap-2 border-t border-border bg-background px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden">
           {mobileActions}
         </div>
       )}
@@ -92,7 +92,7 @@ export function MyobDocumentShell({
  */
 export function MyobHeaderBlock({ left, right }: { left: React.ReactNode; right: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(320px,1fr)_320px]">
+    <div className="grid grid-cols-1 gap-5 border-b border-border pb-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
       <div className="space-y-4">{left}</div>
       <div className="space-y-4">{right}</div>
     </div>

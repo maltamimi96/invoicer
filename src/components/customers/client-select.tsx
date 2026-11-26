@@ -8,6 +8,7 @@ import type { Customer } from "@/types/database";
 
 interface ClientSelectProps {
   customers: Customer[];
+  labelId?: string;
   value: string;
   onValueChange: (value: string) => void;
   placeholder?: string;
@@ -18,6 +19,7 @@ interface ClientSelectProps {
 
 export function ClientSelect({
   customers,
+  labelId,
   value,
   onValueChange,
   placeholder = "Select account...",
@@ -43,6 +45,7 @@ export function ClientSelect({
     <>
       <SearchableSelect
         items={items}
+        labelId={labelId}
         value={value}
         onValueChange={onValueChange}
         className={className}

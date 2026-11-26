@@ -30,12 +30,20 @@ function calcItem(item: Omit<LineItem, "subtotal" | "tax_amount" | "total">): Li
   return { ...item, subtotal, tax_amount, total: subtotal + tax_amount };
 }
 
-// Full literal class strings (incl. the md: prefix) so Tailwind's source
-// scanner generates them — never build these dynamically.
-const ITEMS_HEAD = "md:grid-cols-[minmax(200px,1fr)_88px_120px_76px_92px_112px_36px]";
-const SERVICES_HEAD = "md:grid-cols-[minmax(320px,1fr)_140px_92px_36px]";
-const ITEMS_ROW = "grid-cols-1 md:grid-cols-[minmax(200px,1fr)_88px_120px_76px_92px_112px_36px]";
-const SERVICES_ROW = "grid-cols-1 md:grid-cols-[minmax(320px,1fr)_140px_92px_36px]";
+// Switch to aligned columns when the editor itself has room, including inside dialogs.
+const ITEMS_HEAD = "@min-[760px]:grid-cols-[minmax(200px,1fr)_88px_120px_76px_92px_112px_36px]";
+const SERVICES_HEAD = "@min-[760px]:grid-cols-[minmax(320px,1fr)_140px_92px_36px]";
+const ITEMS_ROW = "grid-cols-1 @min-[760px]:grid-cols-[minmax(200px,1fr)_88px_120px_76px_92px_112px_36px]";
+const SERVICES_ROW = "grid-cols-1 @min-[760px]:grid-cols-[minmax(320px,1fr)_140px_92px_36px]";
+
+function CompactLineField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 focus-within:ring-2 focus-within:ring-ring @min-[760px]:border-0 @min-[760px]:bg-transparent @min-[760px]:px-1.5">
+      <span className="shrink-0 text-sm text-foreground/80 @min-[760px]:sr-only">{label}</span>
+      {children}
+    </label>
+  );
+}
 
 export function LineItemsEditor({ items, products, materials = [], onChange, currency = "GBP" }: LineItemsEditorProps) {
   const [layout, setLayout] = useState<LayoutMode>("items");
@@ -61,16 +69,17 @@ export function LineItemsEditor({ items, products, materials = [], onChange, cur
   const removeItem = (index: number) => onChange(items.filter((_, i) => i !== index));
 
   return (
-    <div className="space-y-3">
+    <div className="@container space-y-3">
       {/* Field-layout switcher (MYOB) */}
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Line items</p>
+        <h2 className="text-base font-semibold">Line items</h2>
         <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-xs">
           {(["items", "services"] as const).map((mode) => (
             <button
               key={mode}
               type="button"
               onClick={() => setLayout(mode)}
+              aria-pressed={layout === mode}
               className={cn(
                 "rounded-[6px] px-3 py-1 font-medium capitalize transition-colors",
                 layout === mode ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
@@ -83,7 +92,7 @@ export function LineItemsEditor({ items, products, materials = [], onChange, cur
       </div>
 
       {/* Header row (desktop) */}
-      <div className={cn("hidden md:grid items-center gap-2 px-2 pb-1", layout === "items" ? ITEMS_HEAD : SERVICES_HEAD)}>
+      <div className={cn("hidden @min-[760px]:grid items-center gap-2 px-2 pb-1", layout === "items" ? ITEMS_HEAD : SERVICES_HEAD)}>
         {(layout === "items"
           ? ["Item", "Qty", "Unit price", "Disc %", "Tax %", "Amount", ""]
           : ["Description", "Amount", "Tax %", ""]
@@ -114,7 +123,7 @@ export function LineItemsEditor({ items, products, materials = [], onChange, cur
             >
               <div
                 className={cn(
-                  "group grid items-center gap-2 rounded-md border border-transparent px-2 py-1.5 hover:bg-muted/40 md:min-h-[52px]",
+                  "group grid items-center gap-2 rounded-lg border border-border bg-background px-3 py-3 @min-[760px]:min-h-[52px] @min-[760px]:border-transparent @min-[760px]:bg-transparent @min-[760px]:p-2",
                   layout === "items" ? ITEMS_ROW : SERVICES_ROW,
                 )}
               >
@@ -122,17 +131,19 @@ export function LineItemsEditor({ items, products, materials = [], onChange, cur
                 <div className="flex items-start gap-1.5">
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <MyobInput
+                      aria-label={layout === "services" ? "Service description" : "Item name"}
                       value={item.name}
                       onChange={(e) => patchItem(index, { name: e.target.value })}
                       placeholder={layout === "services" ? "Describe the service…" : "Item name"}
-                      className="h-8 border-0 bg-transparent px-1 font-medium focus-visible:ring-0"
+                      className="h-8 border-0 bg-transparent px-1 font-medium focus-visible:ring-2"
                     />
                     {layout === "items" && (
                       <MyobInput
+                        aria-label="Item description"
                         value={item.description ?? ""}
                         onChange={(e) => patchItem(index, { description: e.target.value })}
                         placeholder="Description (optional)"
-                        className="h-7 border-0 bg-transparent px-1 text-[13px] text-muted-foreground focus-visible:ring-0"
+                        className="h-7 border-0 bg-transparent px-1 text-[13px] text-muted-foreground focus-visible:ring-2"
                       />
                     )}
                   </div>
@@ -147,14 +158,23 @@ export function LineItemsEditor({ items, products, materials = [], onChange, cur
 
                 {layout === "items" ? (
                   <>
-                    <MyobNumberInput bare value={item.quantity} onValueChange={(v) => patchItem(index, { quantity: v })} className="text-right tabular-nums" />
-                    <MyobNumberInput bare decimals={2} value={item.unit_price} onValueChange={(v) => patchItem(index, { unit_price: v })} className="text-right tabular-nums" />
-                    <MyobNumberInput bare value={item.discount_percent} onValueChange={(v) => patchItem(index, { discount_percent: v })} className="text-right tabular-nums" />
-                    <MyobNumberInput bare value={item.tax_rate} onValueChange={(v) => patchItem(index, { tax_rate: v })} className="text-right tabular-nums" />
-                    <span className="text-right text-sm font-medium tabular-nums">{formatCurrency(item.subtotal, currency)}</span>
+                    <CompactLineField label="Quantity">
+                      <MyobNumberInput bare value={item.quantity} onValueChange={(v) => patchItem(index, { quantity: v })} className="text-right tabular-nums" />
+                    </CompactLineField>
+                    <CompactLineField label="Unit price">
+                      <MyobNumberInput bare decimals={2} value={item.unit_price} onValueChange={(v) => patchItem(index, { unit_price: v })} className="text-right tabular-nums" />
+                    </CompactLineField>
+                    <CompactLineField label="Discount %">
+                      <MyobNumberInput bare value={item.discount_percent} onValueChange={(v) => patchItem(index, { discount_percent: v })} className="text-right tabular-nums" />
+                    </CompactLineField>
+                    <CompactLineField label="Tax %">
+                      <MyobNumberInput bare value={item.tax_rate} onValueChange={(v) => patchItem(index, { tax_rate: v })} className="text-right tabular-nums" />
+                    </CompactLineField>
+                    <span className="flex min-w-0 justify-between gap-2 border-t border-border pt-2 text-right text-sm font-semibold tabular-nums @min-[760px]:justify-end @min-[760px]:border-0 @min-[760px]:pt-0"><span className="font-medium @min-[760px]:hidden">Amount</span><span className="[overflow-wrap:anywhere]">{formatCurrency(item.subtotal, currency)}</span></span>
                   </>
                 ) : (
                   <>
+                    <CompactLineField label="Amount">
                     <MyobNumberInput
                       bare
                       decimals={2}
@@ -162,7 +182,10 @@ export function LineItemsEditor({ items, products, materials = [], onChange, cur
                       onValueChange={(v) => patchItem(index, { unit_price: v, quantity: 1, discount_percent: 0 })}
                       className="text-right tabular-nums"
                     />
-                    <MyobNumberInput bare value={item.tax_rate} onValueChange={(v) => patchItem(index, { tax_rate: v })} className="text-right tabular-nums" />
+                    </CompactLineField>
+                    <CompactLineField label="Tax %">
+                      <MyobNumberInput bare value={item.tax_rate} onValueChange={(v) => patchItem(index, { tax_rate: v })} className="text-right tabular-nums" />
+                    </CompactLineField>
                   </>
                 )}
 
@@ -170,7 +193,7 @@ export function LineItemsEditor({ items, products, materials = [], onChange, cur
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8 justify-self-end text-muted-foreground transition-opacity hover:text-destructive md:opacity-0 md:group-hover:opacity-100"
+                  className="h-9 w-9 justify-self-end text-muted-foreground hover:text-destructive"
                   onClick={() => removeItem(index)}
                   aria-label="Remove line"
                 >

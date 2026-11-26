@@ -77,10 +77,10 @@ export default async function CustomerPortalPage({ params }: { params: Promise<{
     .reduce((s: number, i: { total: number; amount_paid: number }) => s + (i.total - (i.amount_paid || 0)), 0);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-background to-muted/30">
+    <div className="min-h-screen bg-background">
       {/* Header */}
-      <header className="border-b bg-background/80 backdrop-blur sticky top-0 z-10">
-        <div className="max-w-5xl mx-auto px-6 py-5 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-10 border-b border-border bg-card">
+        <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-4 min-w-0">
             {business?.logo_url ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -95,7 +95,7 @@ export default async function CustomerPortalPage({ params }: { params: Promise<{
             )}
             <div className="min-w-0">
               <p className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold">Customer portal</p>
-              <h1 className="text-xl sm:text-2xl font-bold truncate">{business?.name ?? "Your provider"}</h1>
+              <h1 className="text-xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-2xl">{business?.name ?? "Your provider"}</h1>
               {business?.license_number && (
                 <p className="text-xs text-muted-foreground">Licence {business.license_number}</p>
               )}
@@ -108,7 +108,7 @@ export default async function CustomerPortalPage({ params }: { params: Promise<{
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-6 py-8 space-y-8">
+      <main className="max-w-5xl mx-auto px-4 py-6 sm:px-6 sm:py-9 space-y-8">
         {/* Greeting */}
         <section>
           <h2 className="text-2xl font-bold">Hi {customer.name?.split(" ")[0] ?? customer.name} 👋</h2>
@@ -118,7 +118,7 @@ export default async function CustomerPortalPage({ params }: { params: Promise<{
         </section>
 
         {/* Summary cards */}
-        <section className="grid sm:grid-cols-3 gap-4">
+        <section className="grid gap-3 sm:grid-cols-3">
           <SummaryCard icon={FileText} label="Invoices" count={invs.length} accent="emerald" />
           <SummaryCard icon={FileCheck} label="Quotes" count={qts.length} accent="violet" />
           <SummaryCard icon={Wrench} label="Jobs" count={wos.length} accent="blue" />
@@ -147,7 +147,7 @@ export default async function CustomerPortalPage({ params }: { params: Promise<{
             <div className="space-y-2">
               {invs.map((inv: { id: string; number: string; status: string; issue_date: string; due_date: string; total: number; amount_paid: number }) => (
                 <Link key={inv.id} href={`/portal/${token}/invoice/${inv.id}`}>
-                  <Card className="p-4 flex items-center justify-between gap-4 hover:shadow-md transition-shadow">
+                  <Card className="flex min-w-0 flex-wrap items-center justify-between gap-3 p-4 hover:border-primary/40">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-medium">#{inv.number}</span>
@@ -182,7 +182,7 @@ export default async function CustomerPortalPage({ params }: { params: Promise<{
             <div className="space-y-2">
               {qts.map((q: { id: string; number: string; status: string; issue_date: string; expiry_date: string; total: number }) => (
                 <Link key={q.id} href={`/portal/${token}/quote/${q.id}`}>
-                  <Card className="p-4 flex items-center justify-between gap-4 hover:shadow-md transition-shadow">
+                  <Card className="flex min-w-0 flex-wrap items-center justify-between gap-3 p-4 hover:border-primary/40">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-medium">#{q.number}</span>
@@ -272,7 +272,7 @@ export default async function CustomerPortalPage({ params }: { params: Promise<{
             <div className="space-y-2">
               {rps.map((r: { id: string; title: string; status: string; report_date: string | null; property_address: string | null }) => (
                 <Link key={r.id} href={`/portal/${token}/report/${r.id}`}>
-                  <Card className="p-4 flex items-center justify-between gap-4 hover:shadow-md transition-shadow">
+                  <Card className="flex min-w-0 flex-wrap items-center justify-between gap-3 p-4 hover:border-primary/40">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-medium truncate">{r.title}</span>

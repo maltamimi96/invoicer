@@ -58,7 +58,7 @@ export const MyobNumberInput = React.forwardRef<HTMLInputElement, MyobNumberInpu
         value={display}
         className={cn(
           bare
-            ? "w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+            ? "w-full min-w-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
             : myobControlClass,
           className,
         )}

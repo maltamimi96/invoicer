@@ -140,14 +140,22 @@ export function FormsBuilderClient({ form, submissions, baseUrl }: Props) {
         <ArrowLeft className="w-4 h-4" /> Forms
       </Link>
 
-      <div className="flex items-end justify-between gap-3 flex-wrap mb-4">
-        <div className="min-w-0 flex-1 max-w-lg space-y-1">
-          <Input value={name} onChange={(e) => setName(e.target.value)} className="text-lg font-semibold h-10" placeholder="Form name" />
-          <Input value={description} onChange={(e) => setDescription(e.target.value)} className="h-8 text-sm" placeholder="Description (optional)" />
+      <div className="mb-5 space-y-4 rounded-xl border border-border bg-card p-4 sm:p-6">
+        <h1 className="text-2xl font-semibold tracking-tight">Lead capture form</h1>
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="public-builder-name">Form name</Label>
+            <Input id="public-builder-name" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="public-builder-description">Description</Label>
+            <Input id="public-builder-description" value={description} onChange={(e) => setDescription(e.target.value)} />
+          </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Label htmlFor="public-builder-status">Status</Label>
           <Select value={status} onValueChange={(v) => setStatus(v as typeof status)}>
-            <SelectTrigger className="w-[130px] h-9"><SelectValue /></SelectTrigger>
+            <SelectTrigger id="public-builder-status" className="w-36"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="draft">Draft</SelectItem>
               <SelectItem value="published">Published</SelectItem>
@@ -202,9 +210,9 @@ export function FormsBuilderClient({ form, submissions, baseUrl }: Props) {
               </CardContent></Card>
             </div>
           ) : (
-            <div className="grid gap-4 lg:grid-cols-[220px_1fr_300px]">
+            <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,13rem)_minmax(0,1fr)_minmax(0,16rem)]">
               {/* Palette */}
-              <Card className="h-fit lg:sticky lg:top-4"><CardContent className="p-3 space-y-3 max-h-[75vh] overflow-y-auto">
+              <Card className="h-fit xl:sticky xl:top-4"><CardContent className="p-3 space-y-3 max-h-56 overflow-y-auto xl:max-h-[75vh]">
                 <div>
                   <p className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground px-1 mb-1">Ready-made</p>
                   <Select value="" onValueChange={addPreset}>
@@ -235,25 +243,25 @@ export function FormsBuilderClient({ form, submissions, baseUrl }: Props) {
               </CardContent></Card>
 
               {/* Canvas */}
-              <div>
+              <div className="min-w-0">
+                <h2 className="mb-3 text-base font-semibold">Form fields</h2>
                 {fields.length === 0 ? (
-                  <Card><CardContent className="py-16 text-center text-muted-foreground text-sm">Add fields from the palette — drag to reorder, click to edit.</CardContent></Card>
+                  <Card><CardContent className="py-16 text-center text-muted-foreground text-sm">Add a field to start building the form.</CardContent></Card>
                 ) : (
                   <Reorder.Group axis="y" values={fields} onReorder={setFields} className="space-y-2">
                     {fields.map((f) => (
                       <Reorder.Item key={f.id} value={f}>
-                        <div onClick={() => setSelectedId(f.id)}
-                          className={`flex items-center gap-2 rounded-lg border bg-card px-3 py-2.5 cursor-pointer transition-colors ${selectedId === f.id ? "border-primary ring-1 ring-primary/30" : "border-border hover:border-primary/40"}`}>
+                        <div className={`flex items-center gap-2 rounded-lg border bg-card px-3 py-2.5 transition-colors ${selectedId === f.id ? "border-primary ring-1 ring-primary/30" : "border-border hover:border-primary/40"}`}>
                           <GripVertical className="w-4 h-4 text-muted-foreground/50 cursor-grab shrink-0" />
-                          <div className="flex-1 min-w-0">
+                          <button type="button" aria-pressed={selectedId === f.id} onClick={() => setSelectedId(f.id)} className="min-w-0 flex-1 rounded text-left focus-visible:outline-2 focus-visible:outline-ring">
                             <p className="text-sm font-medium break-words">
                               {f.type === "divider" ? <span className="text-muted-foreground">— divider —</span> : f.label || <span className="text-muted-foreground italic">Untitled</span>}
                               {f.required && <span className="text-rose-500 ml-0.5">*</span>}
                             </p>
                             {f.show_if?.field_id && <p className="text-[11px] text-muted-foreground">conditional</p>}
-                          </div>
+                          </button>
                           <Badge variant="outline" className="text-[10px] shrink-0">{DEF_BY_TYPE[f.type]?.label ?? f.type}</Badge>
-                          <button onClick={(e) => { e.stopPropagation(); removeField(f.id); }} className="text-muted-foreground hover:text-destructive shrink-0"><Trash2 className="w-3.5 h-3.5" /></button>
+                          <button type="button" aria-label={`Remove ${f.label || "field"}`} onClick={() => removeField(f.id)} className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring"><Trash2 className="w-3.5 h-3.5" /></button>
                         </div>
                       </Reorder.Item>
                     ))}
@@ -262,7 +270,7 @@ export function FormsBuilderClient({ form, submissions, baseUrl }: Props) {
               </div>
 
               {/* Field settings */}
-              <Card className="h-fit lg:sticky lg:top-4"><CardContent className="p-4 space-y-3">
+              <Card className="h-fit xl:sticky xl:top-4"><CardContent className="p-4 space-y-3">
                 {!selected ? <p className="text-sm text-muted-foreground py-6 text-center">Select a field to edit</p> : (
                   <>
                     <Badge variant="outline" className="text-[10px]">{DEF_BY_TYPE[selected.type]?.label ?? selected.type}</Badge>

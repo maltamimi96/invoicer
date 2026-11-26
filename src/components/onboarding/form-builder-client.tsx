@@ -115,8 +115,10 @@ export function FormBuilderClient({ form, secureAvailable, startInPreview = fals
   const selected = fields.find((f) => f.id === selectedId) ?? null;
   const dirty = useMemo(() =>
     name !== form.name || description !== (form.description ?? "") || status !== form.status ||
+    thankYou !== (form.settings?.thank_you_message ?? "") ||
+    allowEdit !== Boolean(form.settings?.allow_edit_after_submit) ||
     JSON.stringify(fields) !== JSON.stringify(form.schema ?? []),
-  [name, description, status, fields, form]);
+  [name, description, status, thankYou, allowEdit, fields, form]);
 
   const addField = (def: FieldDef) => {
     if (def.type === "secure" && !secureAvailable) {
@@ -177,30 +179,39 @@ export function FormBuilderClient({ form, secureAvailable, startInPreview = fals
         <ArrowLeft className="w-4 h-4" /> Onboarding forms
       </Link>
 
-      {/* Header bar */}
-      <div className="flex items-end justify-between gap-3 flex-wrap mb-5">
-        <div className="min-w-0 flex-1 max-w-lg space-y-1">
-          <Input value={name} onChange={(e) => setName(e.target.value)}
-            className="text-lg font-semibold h-10" placeholder="Form name" />
-          <Input value={description} onChange={(e) => setDescription(e.target.value)}
-            className="h-8 text-sm" placeholder="Description shown to the customer (optional)" />
-          <Input value={thankYou} onChange={(e) => setThankYou(e.target.value)}
-            className="h-8 text-sm" placeholder="Thank-you message shown after they submit (optional)" />
-          <label className="flex items-center gap-2 pt-1 text-xs text-muted-foreground">
+      <div className="mb-6 space-y-5">
+        <h1 className="text-2xl font-semibold tracking-tight">Onboarding form</h1>
+        <div className="grid min-w-0 gap-4 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 sm:p-6">
+          <div className="space-y-2">
+            <Label htmlFor="builder-name">Form name</Label>
+            <Input id="builder-name" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="builder-status">Status</Label>
+            <Select value={status} onValueChange={(v) => setStatus(v as typeof status)}>
+              <SelectTrigger id="builder-status"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="draft">Draft</SelectItem>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="archived">Archived</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="builder-description">Customer-facing description</Label>
+            <Input id="builder-description" value={description} onChange={(e) => setDescription(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="builder-thanks">Message after submission</Label>
+            <Input id="builder-thanks" value={thankYou} onChange={(e) => setThankYou(e.target.value)} />
+          </div>
+          <label className="flex min-h-11 items-center gap-3 text-sm sm:col-span-2">
             <input type="checkbox" checked={allowEdit} onChange={(e) => setAllowEdit(e.target.checked)}
-              className="size-3.5 accent-[var(--primary)]" />
-            Let them come back and edit after submitting
+              className="size-4 shrink-0 accent-primary" />
+            Let customers edit after submitting
           </label>
         </div>
-        <div className="flex items-center gap-2">
-          <Select value={status} onValueChange={(v) => setStatus(v as typeof status)}>
-            <SelectTrigger className="w-[120px] h-9"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="draft">Draft</SelectItem>
-              <SelectItem value="active">Active</SelectItem>
-              <SelectItem value="archived">Archived</SelectItem>
-            </SelectContent>
-          </Select>
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <Button variant="outline" onClick={() => setPreview((v) => !v)}>
             {preview ? <Pencil className="w-4 h-4 mr-1.5" /> : <Eye className="w-4 h-4 mr-1.5" />}
             {preview ? "Edit" : "Preview"}
@@ -215,10 +226,10 @@ export function FormBuilderClient({ form, secureAvailable, startInPreview = fals
       {preview ? (
         <FormPreview name={name} description={description} fields={fields} />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[220px_1fr_300px]">
+        <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,13rem)_minmax(0,1fr)_minmax(0,16rem)]">
           {/* Palette */}
-          <Card className="h-fit lg:sticky lg:top-4">
-            <CardContent className="p-3 space-y-3 max-h-[75vh] overflow-y-auto">
+          <Card className="h-fit xl:sticky xl:top-4">
+            <CardContent className="p-3 space-y-3 max-h-56 overflow-y-auto xl:max-h-[75vh]">
               {/* Quick-add presets — ready-made fields with validation baked in */}
               <div>
                 <p className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground px-1 mb-1">Ready-made</p>
@@ -272,23 +283,23 @@ export function FormBuilderClient({ form, secureAvailable, startInPreview = fals
           </Card>
 
           {/* Canvas */}
-          <div>
+          <div className="min-w-0">
+            <h2 className="mb-3 text-base font-semibold">Form fields</h2>
             {fields.length === 0 ? (
               <Card><CardContent className="py-16 text-center text-muted-foreground text-sm">
-                Add fields from the palette on the left — drag to reorder, click to edit.
+                Add a field to start building the form.
               </CardContent></Card>
             ) : (
               <Reorder.Group axis="y" values={fields} onReorder={setFields} className="space-y-2">
                 {fields.map((f) => (
                   <Reorder.Item key={f.id} value={f}>
                     <div
-                      onClick={() => setSelectedId(f.id)}
-                      className={`flex items-center gap-2 rounded-lg border bg-card px-3 py-2.5 cursor-pointer transition-colors ${
+                      className={`flex items-center gap-2 rounded-lg border bg-card px-3 py-2.5 transition-colors ${
                         selectedId === f.id ? "border-primary ring-1 ring-primary/30" : "border-border hover:border-primary/40"
                       }`}
                     >
                       <GripVertical className="w-4 h-4 text-muted-foreground/50 cursor-grab shrink-0" />
-                      <div className="flex-1 min-w-0">
+                      <button type="button" aria-pressed={selectedId === f.id} onClick={() => setSelectedId(f.id)} className="min-w-0 flex-1 rounded text-left focus-visible:outline-2 focus-visible:outline-ring">
                         <p className="text-sm font-medium break-words">
                           {f.type === "divider" ? <span className="text-muted-foreground">— divider —</span> : f.label || <span className="text-muted-foreground italic">Untitled</span>}
                           {f.required && <span className="text-rose-500 ml-0.5">*</span>}
@@ -296,10 +307,11 @@ export function FormBuilderClient({ form, secureAvailable, startInPreview = fals
                         {f.show_if?.field_id && (
                           <p className="text-[11px] text-muted-foreground">shown conditionally</p>
                         )}
-                      </div>
+                      </button>
                       <Badge variant="outline" className="text-[10px] shrink-0">{DEF_BY_TYPE[f.type]?.label ?? f.type}</Badge>
                       <button onClick={(e) => { e.stopPropagation(); removeField(f.id); }}
-                        className="text-muted-foreground hover:text-destructive shrink-0">
+                        type="button" aria-label={`Remove ${f.label || "field"}`}
+                        className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring">
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -310,7 +322,7 @@ export function FormBuilderClient({ form, secureAvailable, startInPreview = fals
           </div>
 
           {/* Field settings */}
-          <Card className="h-fit lg:sticky lg:top-4">
+          <Card className="h-fit xl:sticky xl:top-4">
             <CardContent className="p-4 space-y-3">
               {!selected ? (
                 <p className="text-sm text-muted-foreground py-6 text-center">Select a field to edit its settings</p>

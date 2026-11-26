@@ -23,10 +23,10 @@ export default async function UnsubscribePage({ params }: { params: Promise<{ to
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 bg-gradient-to-b from-white to-slate-50">
-      <div className="max-w-sm text-center">
-        <h1 className="text-xl font-bold text-slate-900">{done ? "You've been unsubscribed" : "Link not found"}</h1>
-        <p className="text-sm text-slate-500 mt-2">
+    <div className="flex min-h-screen items-center justify-center bg-background p-4 sm:p-8">
+      <div className="w-full max-w-md rounded-xl border border-border bg-card p-6 text-center sm:p-8">
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">{done ? "You've been unsubscribed" : "Link not found"}</h1>
+        <p className="mt-2 text-sm leading-relaxed text-foreground/80">
           {done ? "You won't receive any more emails from us. Sorry to see you go." : "This unsubscribe link is invalid or expired."}
         </p>
       </div>

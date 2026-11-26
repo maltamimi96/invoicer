@@ -4,18 +4,10 @@ import * as React from "react";
 import { TimeField, DateInput, DateSegment, Group } from "react-aria-components";
 import { parseTime, type Time } from "@internationalized/date";
 import { Clock, X } from "@/components/ui/icons";
+import { Button } from "./button";
+import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { cn } from "@/lib/utils";
-
-const groupCls =
-  "flex h-9 w-full items-center gap-1 rounded-md border border-input bg-card px-3 text-sm shadow-sm transition-colors " +
-  "hover:border-primary/40 data-[focus-within]:border-primary/60 data-[focus-within]:ring-2 data-[focus-within]:ring-ring " +
-  "data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50";
-
-const segmentCls =
-  "rounded px-0.5 tabular-nums outline-none caret-transparent " +
-  "data-[type=literal]:px-0 data-[type=literal]:text-muted-foreground " +
-  "data-[placeholder]:text-muted-foreground " +
-  "data-[focused]:bg-primary data-[focused]:text-primary-foreground";
+import { dateTimeGroup, dateTimeSegment, dateTimeButton } from "./date-time-field-styles";
 
 /** "HH:mm" (or "HH:mm:ss") → Time; null when empty/invalid. */
 function toTime(value: string): Time | null {
@@ -34,43 +26,105 @@ export interface TimePickerProps {
   value: string;
   onChange: (value: string) => void;
   id?: string;
+  labelId?: string;
   disabled?: boolean;
   className?: string;
   clearable?: boolean;
 }
 
-/**
- * Time field built on React Aria's TimeField — type into the hour / minute /
- * AM-PM segments, or nudge them with ↑/↓. Locale-aware display, 24h "HH:mm"
- * value contract (drop-in for `<input type="time">`).
- */
-export function TimePicker({ value, onChange, id, disabled, className, clearable }: TimePickerProps) {
+const hours = Array.from({ length: 12 }, (_, index) => index + 1);
+const minutes = Array.from({ length: 60 }, (_, index) => index);
+
+const pickerSelect =
+  "h-11 w-full rounded-lg border border-foreground/20 bg-background px-2 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+export function TimePicker({ value, onChange, id, labelId, disabled, className, clearable }: TimePickerProps) {
+  const [open, setOpen] = React.useState(false);
+  const [hour, setHour] = React.useState(9);
+  const [minute, setMinute] = React.useState(0);
+  const [period, setPeriod] = React.useState("AM");
+  const selectedTime = toTime(value);
+
+  function handleOpenChange(nextOpen: boolean) {
+    if (nextOpen) {
+      const hour24 = selectedTime?.hour ?? 9;
+      setHour(hour24 % 12 || 12);
+      setMinute(selectedTime?.minute ?? 0);
+      setPeriod(hour24 >= 12 ? "PM" : "AM");
+    }
+    setOpen(nextOpen);
+  }
+
+  function applyTime() {
+    const hour24 = hour % 12 + (period === "PM" ? 12 : 0);
+    onChange(`${String(hour24).padStart(2, "0")}:${String(minute).padStart(2, "0")}`);
+    setOpen(false);
+  }
+
   return (
-    <TimeField
-      aria-label="Time"
-      value={toTime(value)}
-      onChange={(t) => onChange(fromTime(t))}
-      isDisabled={disabled}
-      className={cn("w-full", className)}
-      hourCycle={12}
-    >
-      <Group className={groupCls} id={id}>
-        <Clock className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <DateInput className="flex flex-1 items-center">
-          {(segment) => <DateSegment segment={segment} className={segmentCls} />}
-        </DateInput>
-        {clearable && value && (
-          <span
-            role="button"
-            tabIndex={-1}
-            aria-label="Clear time"
-            onClick={(e) => { e.stopPropagation(); onChange(""); }}
-            className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            <X className="h-3.5 w-3.5" />
-          </span>
-        )}
-      </Group>
-    </TimeField>
+    <Popover open={open && !disabled} onOpenChange={handleOpenChange}>
+      <TimeField
+        aria-label={labelId ? undefined : "Time"}
+        aria-labelledby={labelId}
+        value={selectedTime}
+        onChange={(t) => onChange(fromTime(t))}
+        isDisabled={disabled}
+        className={cn("w-full", className)}
+        hourCycle={12}
+      >
+        <Group className={dateTimeGroup} id={id}>
+          <DateInput className="flex min-w-0 flex-1 items-center">
+            {(segment) => <DateSegment segment={segment} className={dateTimeSegment} />}
+          </DateInput>
+          {clearable && value && (
+            <button
+              type="button"
+              aria-label="Clear time"
+              disabled={disabled}
+              onKeyDown={(event) => event.stopPropagation()}
+              onClick={() => onChange("")}
+              className={cn(dateTimeButton, "size-8")}
+            >
+              <X aria-hidden="true" className="size-4" />
+            </button>
+          )}
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-label="Choose time"
+              disabled={disabled}
+              onKeyDown={(event) => event.stopPropagation()}
+              className={cn(dateTimeButton, "size-8")}
+            >
+              <Clock aria-hidden="true" className="size-4" />
+            </button>
+          </PopoverTrigger>
+        </Group>
+      </TimeField>
+      <PopoverContent aria-label="Choose time" align="end" className="w-64 max-w-[calc(100vw-1rem)] rounded-xl">
+        <div className="grid grid-cols-3 gap-2">
+          <label className="space-y-1 text-sm font-medium">
+            <span>Hour</span>
+            <select className={pickerSelect} value={hour} onChange={(event) => setHour(Number(event.target.value))}>
+              {hours.map((item) => <option key={item} value={item}>{item}</option>)}
+            </select>
+          </label>
+          <label className="space-y-1 text-sm font-medium">
+            <span>Minute</span>
+            <select className={pickerSelect} value={minute} onChange={(event) => setMinute(Number(event.target.value))}>
+              {minutes.map((item) => <option key={item} value={item}>{String(item).padStart(2, "0")}</option>)}
+            </select>
+          </label>
+          <label className="space-y-1 text-sm font-medium">
+            <span>AM/PM</span>
+            <select className={pickerSelect} value={period} onChange={(event) => setPeriod(event.target.value)}>
+              <option>AM</option>
+              <option>PM</option>
+            </select>
+          </label>
+        </div>
+        <Button type="button" onClick={applyTime} className="mt-4 w-full">Set time</Button>
+      </PopoverContent>
+    </Popover>
   );
 }

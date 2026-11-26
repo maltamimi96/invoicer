@@ -43,10 +43,10 @@ export default async function PortalOnboardingPage({ params }: { params: Promise
   const submitted = request.status === "completed" && !form.settings?.allow_edit_after_submit;
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-background to-muted/30">
-      <header className="border-b bg-background/80 backdrop-blur sticky top-0 z-10">
-        <div className="max-w-2xl mx-auto px-6 py-5 flex items-center justify-between gap-4">
-          <Link href={`/portal/${token}`} className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+    <div className="min-h-screen bg-background">
+      <header className="sticky top-0 z-10 border-b border-border bg-card">
+        <div className="max-w-2xl mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
+          <Link href={`/portal/${token}`} className="inline-flex min-h-11 items-center gap-2 rounded-lg text-sm text-foreground/80 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
             <ArrowLeft className="w-4 h-4" /> Back
           </Link>
           <div className="flex items-center gap-3">
@@ -62,12 +62,12 @@ export default async function PortalOnboardingPage({ params }: { params: Promise
         </div>
       </header>
 
-      <main className="max-w-2xl mx-auto px-6 py-8">
-        <div className="flex items-center gap-2 mb-1">
-          <ClipboardList className="w-5 h-5 text-teal-600" />
-          <h1 className="text-2xl font-bold">{form.name}</h1>
+      <main className="max-w-2xl mx-auto px-4 py-6 sm:px-6 sm:py-9">
+        <div className="mb-2 flex items-start gap-2">
+          <ClipboardList className="mt-1 size-5 shrink-0 text-primary" />
+          <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{form.name}</h1>
         </div>
-        {form.description && <p className="text-sm text-muted-foreground mb-6">{form.description}</p>}
+        {form.description && <p className="mb-6 max-w-prose text-sm leading-relaxed text-foreground/80">{form.description}</p>}
 
         <OnboardingFill
           token={token}

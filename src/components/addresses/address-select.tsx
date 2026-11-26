@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { MapPin, Plus, Loader2 } from "@/components/ui/icons";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Input } from "@/components/ui/input";
@@ -42,6 +42,7 @@ export function AddressSelect({
   sites: sitesProp,
   label = "Address",
 }: AddressSelectProps) {
+  const labelId = useId();
   const [sites, setSites]       = useState<Site[]>(sitesProp ?? []);
   const [loading, setLoading]   = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -129,7 +130,7 @@ export function AddressSelect({
 
   return (
     <div className="space-y-1.5">
-      <Label className="flex items-center gap-1.5">
+      <Label id={labelId} className="flex items-center gap-1.5">
         <MapPin className="h-3.5 w-3.5" /> {label}
         {loading && (
           <span className="ml-1 inline-flex items-center gap-1 text-[11px] text-muted-foreground">
@@ -140,6 +141,7 @@ export function AddressSelect({
       </Label>
       <SearchableSelect
         items={items}
+        labelId={labelId}
         value={selectedKey}
         onValueChange={handleSelect}
         placeholder={
@@ -164,6 +166,7 @@ export function AddressSelect({
 
       {isCustom && (
         <Input
+          aria-label="One-off address"
           placeholder="Type the one-off address"
           value={value.property_address}
           onChange={(e) => onChange({ site_id: null, property_address: e.target.value })}
