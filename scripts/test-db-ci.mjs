@@ -99,15 +99,17 @@ try {
     RESEND_API_KEY: "", STRIPE_SECRET_KEY: "", ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "", CRON_SECRET: "",
   };
   const report = path.join(tempRoot, "database-results.json");
-  command(vitestBin, [
-    "run",
+  const suites = [
     "src/lib/actions/api-keys.db.test.ts",
     "src/lib/booking/__tests__/booking-db.test.ts",
     "src/lib/leads/prospect-to-onboarding-journey.db.test.ts",
-    "--reporter=verbose", "--reporter=json", "--outputFile.json=" + report,
+    "src/lib/mobile-field-pilot.db.test.ts",
+  ];
+  command(vitestBin, [
+    "run", ...suites, "--reporter=verbose", "--reporter=json", "--outputFile.json=" + report,
   ], { env });
   const results = JSON.parse(readFileSync(report, "utf8"));
-  if (results.testResults.length !== 3 || results.testResults.some((suite) =>
+  if (results.testResults.length !== suites.length || results.testResults.some((suite) =>
     !suite.assertionResults.length || suite.assertionResults.some((item) => item.status !== "passed"))) {
     throw new Error("Required database tests did not all execute and pass.");
   }

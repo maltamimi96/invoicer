@@ -1,0 +1,12 @@
+{
+  "owner": "web-lead",
+  "outcome": "Prove the online office-to-crew handoff with a disposable roofing job before testing on physical phones.",
+  "scope": "Synthetic owner and worker, assigned job, worker notes and photo, submitted job visible to the owner, confirmation of missing update receipts. Device pilot, offline sync, time tracking and payments are separate.",
+  "risks": "Phone builds may inherit production settings. Assignment changes can cause writes to update no rows. A database test does not exercise the native camera, navigation or rendering.",
+  "recovery": "Discard the synthetic database after each CI run and retain failures. Keep pilot builds out of distribution until their backend and test accounts are verified.",
+  "acceptance": {
+    "The owner assigns an isolated job and the assigned worker reads it, uploads and attaches one photo, writes notes, and submits. The owner reads the same notes and photo and records review.": ["database"],
+    "An unassigned job is absent from the worker's job reads. Notes and status writes that affect no rows surface an error.": ["database", "unit"],
+    "The runner blocks local database execution and the feature contract is valid.": ["guard", "specs"]
+  }
+}

@@ -53,6 +53,16 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      - name: Typecheck the native app
+        run: npm --prefix mobile run typecheck
+
+      - name: Bundle iOS and Android without signing
+        working-directory: mobile
+        run: ./node_modules/.bin/expo export --platform ios --platform android --output-dir "${{ runner.temp }}/kirei-native-export"
+        env:
+          EXPO_OFFLINE: "1"
+          EXPO_NO_TELEMETRY: "1"
+
       - name: Test
         run: npm test
 
@@ -113,6 +123,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Install native dependencies for the job handoff test
+        run: npm ci --prefix mobile --legacy-peer-deps --ignore-scripts
       - name: Isolated loopback migrations and DB tests
         run: npm run test:db:ci
         env:

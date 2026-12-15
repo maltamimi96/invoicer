@@ -1,0 +1,28 @@
+# Kirei mobile field pilot
+
+Start with one online roof repair using synthetic data. The goal is to prove that the office can assign a job, the worker can record the work, and the office receives the same job with enough information to review it.
+
+## Candidate and checks
+
+- Use the local `codex/mobile-field-pilot` branch based on the engineering pilot. Preserve the separate redesign and unfinished readiness work.
+- The hosted Linux test uses a disposable Supabase stack, real owner and worker sessions, the native job and photo helpers, and a generated demo image. Its owner-side database actions stand in for the office UI.
+- A passing test proves the data handoff. A real device still needs to prove the screen, camera, map link, status feedback and app restart.
+
+## Open gates
+
+- Verify preview isolation before any branch push. GitHub-hosted database and complete candidate verification are pending.
+- For real crew use, enforce assignment and permitted status transitions at the database boundary, restrict photo rows to the assigned job, validate tenant linkage, and use private storage and authorized reads. The current receipt fix only confirms a write occurred. The synthetic handoff check does not establish these permission guarantees.
+- A physical phone requires a persistent isolated backend, a dedicated internal build profile with a verified backend identity, and signing access. Neither is proven by a native bundle export.
+
+## Phone walkthrough
+
+1. Verify an approved test backend with synthetic data, isolated auth and storage, and no live messaging, payment or partner integrations. Verify the phone and office builds use that same backend before signing in. Existing preview settings are not evidence of isolation.
+2. Install a test build for the pilot phone. Sign in as the synthetic office user and assign a scheduled roof repair with an address and instructions to the demo worker.
+3. On the phone, sign in as the demo worker. Confirm the job appears in Today with the right time, address and instructions. Confirm a second, unassigned demo job is absent. Open directions to the demo address.
+4. Start the job, take a test photo, save a note, and submit for review. Reopen the app and confirm the submitted status persists.
+5. As the office user, open the same job and confirm the note and photo are present once. Review it and check the resulting status on the worker phone.
+6. Record platform, OS, build and commit, test backend identity and result per step. Use only screenshots of sample data.
+
+Before a pilot with actual customer photos, review job photo access and restrict storage and worker writes to the intended crew and office actions. The current test uses a synthetic image only.
+
+Check-in/out, required before-and-after photos, offline capture and retry are follow-on work. The offline acceptance check will include closing the app with a queued photo and confirming exactly one attachment after reconnection.

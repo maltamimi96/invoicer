@@ -36,8 +36,7 @@ export async function setWorkOrderStatus(id: string, status: WorkOrderStatus): P
   if (status === "completed" || status === "submitted") {
     patch.completed_at = new Date().toISOString();
   }
-  const { error } = await supabase.from("work_orders").update(patch).eq("id", id);
-  if (error) throw error;
+  await updateWorkerJob(id, patch);
 }
 
 /**
@@ -104,8 +103,18 @@ export async function addWorkOrderPhoto(id: string, photo: WorkOrderPhoto): Prom
 }
 
 export async function setWorkerNotes(id: string, worker_notes: string): Promise<void> {
-  const { error } = await supabase.from("work_orders").update({ worker_notes }).eq("id", id);
+  await updateWorkerJob(id, { worker_notes });
+}
+
+async function updateWorkerJob(id: string, patch: Record<string, unknown>): Promise<void> {
+  const { data, error } = await supabase.from("work_orders")
+    .update(patch)
+    .eq("id", id)
+    .select("id")
+    .maybeSingle();
   if (error) throw error;
+  // A job may have been reassigned after the worker opened it.
+  if (!data) throw new Error("This job could not be updated. Refresh and check your assignment.");
 }
 
 /**
