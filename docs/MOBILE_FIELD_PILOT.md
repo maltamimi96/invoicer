@@ -5,7 +5,7 @@ Start with one online roof repair using synthetic data. The goal is to prove tha
 ## Candidate and checks
 
 - Use the local `codex/mobile-field-pilot` branch based on the engineering pilot. Preserve the separate redesign and unfinished readiness work.
-- The hosted Linux test uses a disposable Supabase stack, real owner and worker sessions, the native job and photo helpers, and a generated demo image. Its owner-side database actions stand in for the office UI.
+- The hosted Linux test uses a disposable Supabase stack, real owner and worker sessions, the native job helpers, and a worker-authenticated storage upload of a generated demo image. Its owner-side database actions stand in for the office UI.
 - A passing test proves the data handoff. A real device still needs to prove the screen, camera, map link, status feedback and app restart.
 
 ## Open gates

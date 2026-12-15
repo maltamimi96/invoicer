@@ -11,12 +11,10 @@ vi.mock("../../mobile/src/lib/supabase", () => ({
   },
 }));
 
-vi.mock("expo-file-system/legacy", () => ({
-  EncodingType: { Base64: "base64" },
-  // A synthetic single-pixel PNG. Only device file reading is replaced.
-  readAsStringAsync: async () =>
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRyoAAAAASUVORK5CYII=",
-}));
+const pilotPhoto = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRyoAAAAASUVORK5CYII=",
+  "base64",
+);
 
 const clientOptions = { auth: { persistSession: false, autoRefreshToken: false } };
 
@@ -79,11 +77,6 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     const jobId = job!.id;
     session.client = worker;
     const jobs = await import("../../mobile/src/lib/jobs");
-    // Keep Expo's ambient React Native types out of the web typecheck.
-    const { uploadJobPhoto } = await vi.importActual<{
-      uploadJobPhoto(uri: string): Promise<{ url: string; path: string }>;
-    }>("../../mobile/src/lib/storage");
-
     expect(await jobs.fetchWorkOrder(jobId)).toBeNull();
     await expect(jobs.setWorkerNotes(jobId, "Unassigned")).rejects.toThrow();
     await expect(jobs.setWorkOrderStatus(jobId, "submitted")).rejects.toThrow();
@@ -97,9 +90,17 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     ]);
 
     await jobs.setWorkOrderStatus(jobId, "in_progress");
-    const photo = await uploadJobPhoto("file:///pilot-roof.png");
-    expect(photo.path.startsWith(`${workerUser.id}/`)).toBe(true);
-    await jobs.addWorkOrderPhoto(jobId, { url: photo.url, taken_at: new Date().toISOString() });
+    // The device camera and file reader belong in the phone walkthrough.
+    // CI uploads synthetic bytes through the same signed-in worker storage API.
+    const bucket = worker.storage.from("work-order-photos");
+    const photoPath = `${workerUser.id}/pilot-roof.png`;
+    const { error: uploadError } = await bucket.upload(photoPath, pilotPhoto, {
+      contentType: "image/png",
+      upsert: false,
+    });
+    if (uploadError) throw uploadError;
+    const { data: { publicUrl } } = bucket.getPublicUrl(photoPath);
+    await jobs.addWorkOrderPhoto(jobId, { url: publicUrl, taken_at: new Date().toISOString() });
     await jobs.setWorkerNotes(jobId, "Replaced loose flashing and cleared debris.");
     await jobs.setWorkOrderStatus(jobId, "submitted");
 
@@ -111,7 +112,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     });
     const { data: photos } = await owner.from("job_photos").select("url,taken_by")
       .eq("work_order_id", jobId).throwOnError();
-    expect(photos).toEqual([{ url: photo.url, taken_by: workerUser.id }]);
+    expect(photos).toEqual([{ url: publicUrl, taken_by: workerUser.id }]);
 
     await owner.from("work_orders").update({ status: "reviewed" })
       .eq("id", jobId).select("id").single().throwOnError();
