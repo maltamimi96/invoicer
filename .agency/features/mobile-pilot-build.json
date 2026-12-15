@@ -1,0 +1,12 @@
+{
+  "owner": "web-lead",
+  "outcome": "Prepare an internal Kirei Pilot build that can sit alongside the live app and fails configuration if its test origins are missing, mismatched, or known production origins.",
+  "scope": "Mobile build variant, Expo configuration and mobile API URL handling. Use only synthetic values for local and CI config checks. Hosting, signing and distributing the installable app require separately verified pilot resources.",
+  "risks": "A pilot build may inherit live project settings or overwrite the commercial app. A correct URL alone does not establish that the test web backend uses the test database.",
+  "recovery": "Discard a misconfigured pilot binary. Keep the live app and its settings untouched and rotate only pilot credentials if needed.",
+  "acceptance": {
+    "The internal pilot profile has separate native IDs and scheme, with updates disabled. The existing app configuration is returned unchanged outside the pilot profile.": ["unit"],
+    "Pilot configuration rejects missing or mismatched origins, insecure or malformed URLs, known live endpoints, and missing Supabase public client keys. Pilot web requests cannot use the live default.": ["unit", "typecheck"],
+    "The feature branch suppresses automatic Vercel deployment and the review records device-install blockers.": ["guard", "specs"]
+  }
+}

@@ -1,3 +1,4 @@
+import { APP_URL } from "@/lib/app-url";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, ScrollView, Text, View, Image, Share } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -83,7 +84,7 @@ export default function ReportDetail() {
           created_by: user?.id, expires_at: new Date(Date.now() + 90 * 86_400_000).toISOString(),
         });
       }
-      const base = process.env.EXPO_PUBLIC_APP_URL ?? "https://kireihq.com";
+      const base = APP_URL;
       const url = `${base}/portal/${token}/report/${report.id}`;
       await Share.share({
         message: `Hi${report.customers?.name ? " " + report.customers.name.split(" ")[0] : ""}, your inspection report is ready: ${url}`,
@@ -94,7 +95,7 @@ export default function ReportDetail() {
 
   const downloadPdf = () => {
     if (!report || !active) return;
-    const base = process.env.EXPO_PUBLIC_APP_URL ?? "https://kireihq.com";
+    const base = APP_URL;
     Linking.openURL(`${base}/api/pdf/report/${report.id}`);
   };
 

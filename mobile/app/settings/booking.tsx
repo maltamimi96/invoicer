@@ -1,3 +1,4 @@
+import { APP_URL } from "@/lib/app-url";
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator, Alert, Pressable, ScrollView, Share, Switch, Text, TextInput, View,
@@ -9,7 +10,6 @@ import { supabase } from "@/lib/supabase";
 import { useActiveBusiness } from "@/lib/active-business";
 import { colors, radius, space } from "@/lib/theme";
 
-const APP_URL = process.env.EXPO_PUBLIC_APP_URL || "https://kireihq.com";
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
 

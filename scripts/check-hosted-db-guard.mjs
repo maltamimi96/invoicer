@@ -26,5 +26,8 @@ console.log("Database entry points and branch workflow passed.");
 // The pilot branch runs Actions only. A missing or overlapping opt-in rule
 // could create a Vercel preview with credentials intended for the live app.
 const vercel = JSON.parse(read("vercel.json"));
-assert.deepEqual(vercel.git?.deploymentEnabled, { "codex/mobile-field-pilot": false });
+assert.deepEqual(vercel.git?.deploymentEnabled, {
+  "codex/mobile-field-pilot": false,
+  "codex/mobile-pilot-build": false,
+});
 console.log("Mobile pilot branch opts out of automatic Vercel deployments.");

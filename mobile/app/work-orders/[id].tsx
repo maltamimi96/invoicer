@@ -1,3 +1,4 @@
+import { APP_URL } from "@/lib/app-url";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator, Alert, FlatList, Linking, Modal, Pressable,
@@ -118,7 +119,7 @@ export default function WorkOrderPortfolio() {
 
   const shareLink = async () => {
     if (!wo?.share_token) return;
-    const base = process.env.EXPO_PUBLIC_APP_URL ?? "https://kireihq.com";
+    const base = APP_URL;
     const url = `${base}/wo/${wo.share_token}`;
     await Share.share({
       message: `Job ${wo.number}${wo.title ? ` — ${wo.title}` : ""}: ${url}`,

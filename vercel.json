@@ -1,7 +1,8 @@
 {
   "git": {
     "deploymentEnabled": {
-      "codex/mobile-field-pilot": false
+      "codex/mobile-field-pilot": false,
+      "codex/mobile-pilot-build": false
     }
   },
   "regions": [

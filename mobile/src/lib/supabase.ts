@@ -1,8 +1,9 @@
 import "react-native-url-polyfill/auto";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createClient } from "@supabase/supabase-js";
+import { resolveMobileOrigin } from "./pilot-origin";
 
-const SUPABASE_URL  = process.env.EXPO_PUBLIC_SUPABASE_URL;
+const SUPABASE_URL = resolveMobileOrigin(process.env.EXPO_PUBLIC_SUPABASE_URL, "supabase");
 const SUPABASE_ANON = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 
 if (!SUPABASE_URL || !SUPABASE_ANON) {

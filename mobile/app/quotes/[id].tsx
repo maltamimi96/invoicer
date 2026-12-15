@@ -1,3 +1,4 @@
+import { APP_URL } from "@/lib/app-url";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View, Linking, Share } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -183,7 +184,7 @@ export default function QuoteDetail() {
           created_by: user?.id, expires_at: new Date(Date.now() + 90 * 86_400_000).toISOString(),
         });
       }
-      const base = process.env.EXPO_PUBLIC_APP_URL ?? "https://kireihq.com";
+      const base = APP_URL;
       const url = `${base}/portal/${token}/quote/${quote.id}`;
       await Share.share({
         message: `Hi${quote.customers?.name ? " " + quote.customers.name.split(" ")[0] : ""}, your quote ${quote.number} is ready: ${url}`,

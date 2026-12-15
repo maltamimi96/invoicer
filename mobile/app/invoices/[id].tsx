@@ -1,3 +1,4 @@
+import { APP_URL } from "@/lib/app-url";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, Text, TextInput, View, Linking, Share } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -270,7 +271,7 @@ export default function InvoiceDetail() {
           created_by: user?.id, expires_at: new Date(Date.now() + 90 * 86_400_000).toISOString(),
         });
       }
-      const base = process.env.EXPO_PUBLIC_APP_URL ?? "https://kireihq.com";
+      const base = APP_URL;
       const url = `${base}/portal/${token}/invoice/${invoice.id}`;
       const balance = Math.max(0, num(invoice.total) - num(invoice.amount_paid));
       await Share.share({

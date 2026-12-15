@@ -1,3 +1,4 @@
+import { APP_URL } from "@/lib/app-url";
 import { useState } from "react";
 import {
   Alert, KeyboardAvoidingView, Platform, Pressable,
@@ -22,7 +23,7 @@ export default function ForgotPassword() {
     const e = email.trim().toLowerCase();
     if (!e) { Alert.alert("Enter your email", "We need it to send the reset link."); return; }
     setBusy(true);
-    const base = process.env.EXPO_PUBLIC_APP_URL ?? "https://kireihq.com";
+    const base = APP_URL;
     const { error } = await supabase.auth.resetPasswordForEmail(e, {
       redirectTo: `${base}/reset-password`,
     });

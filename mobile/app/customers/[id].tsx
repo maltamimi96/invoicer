@@ -1,3 +1,4 @@
+import { APP_URL } from "@/lib/app-url";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, Text, View, RefreshControl } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -112,7 +113,7 @@ export default function CustomerDetail() {
           created_by: user?.id, expires_at: new Date(Date.now() + 90 * 86_400_000).toISOString(),
         });
       }
-      const base = process.env.EXPO_PUBLIC_APP_URL ?? "https://kireihq.com";
+      const base = APP_URL;
       const url = `${base}/portal/${token}`;
       await Share.share({
         message: `Hi${customer.name ? " " + customer.name.split(" ")[0] : ""}, here's your customer hub: ${url}`,

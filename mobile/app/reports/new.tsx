@@ -1,3 +1,4 @@
+import { APP_URL } from "@/lib/app-url";
 import { useState } from "react";
 import {
   ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, TextInput, View,
@@ -86,7 +87,7 @@ export default function NewReport() {
     setBusy(true);
     setPhase("generating");
     try {
-      const base = process.env.EXPO_PUBLIC_APP_URL ?? "https://kireihq.com";
+      const base = APP_URL;
       const res = await fetch(`${base}/api/ai`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

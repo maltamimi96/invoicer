@@ -1,3 +1,4 @@
+import { APP_URL } from "@/lib/app-url";
 import { useRef, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, Text, TextInput, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
@@ -65,7 +66,7 @@ export function SmartFillButton({
       if (picked.canceled || !picked.assets?.[0]?.base64) return;
 
       setBusy(true);
-      const base = process.env.EXPO_PUBLIC_APP_URL ?? "https://kireihq.com";
+      const base = APP_URL;
       const r1 = await fetch(`${base}/api/ai`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -97,7 +98,7 @@ export function SmartFillButton({
         id, name, company, email,
       }) => ({ id, name, company, email }));
 
-      const base = process.env.EXPO_PUBLIC_APP_URL ?? "https://kireihq.com";
+      const base = APP_URL;
       const res = await fetch(`${base}/api/ai`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

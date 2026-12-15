@@ -1,3 +1,4 @@
+import { APP_URL } from "@/lib/app-url";
 import { Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Stack, useRouter } from "expo-router";
@@ -10,7 +11,7 @@ import { colors, radius, space } from "@/lib/theme";
  *  here with deep links to the web app. */
 export default function AdvancedSettings() {
   const router = useRouter();
-  const base = process.env.EXPO_PUBLIC_APP_URL ?? "https://kireihq.com";
+  const base = APP_URL;
 
   const items: Array<{
     title:    string;

@@ -22,6 +22,19 @@
         "buildType": "apk"
       }
     },
+    "pilot": {
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_KIREI_PILOT": "1"
+      },
+      "ios": {
+        "simulator": false,
+        "resourceClass": "m-medium"
+      },
+      "android": {
+        "buildType": "apk"
+      }
+    },
     "production": {
       "channel": "production",
       "autoIncrement": true,

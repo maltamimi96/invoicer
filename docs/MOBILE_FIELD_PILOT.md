@@ -14,6 +14,26 @@ Start with one online roof repair using synthetic data. The goal is to prove tha
 - For real crew use, enforce assignment and permitted status transitions at the database boundary, restrict photo rows to the assigned job, validate tenant linkage, and use private storage and authorized reads. The current receipt fix only confirms a write occurred. The synthetic handoff check does not establish these permission guarantees.
 - A physical phone requires a persistent isolated backend, a dedicated internal build profile with a verified backend identity, and signing access. Neither is proven by a native bundle export.
 
+## Internal build preparation
+
+The separate `pilot` EAS profile resolves to **Kirei Pilot** with its own
+iOS/Android app ID and URL scheme. It has no app-store submit profile or
+Expo update channel. Existing builds retain their normal config.
+
+Both entries in `mobile/pilot-origins.json` are intentionally unset until
+the test web API and the test Supabase project are independently confirmed.
+Pin only canonical HTTPS origins. Confirm the test web API uses the same
+isolated database and has real provider integrations disabled. Supply
+`EXPO_PUBLIC_APP_URL`, `EXPO_PUBLIC_SUPABASE_URL` and the test project's
+public client key through the approved internal build environment. Inspect
+the resolved config and keep the internal distribution link private. A URL
+match does not prove control of the project or a key's provenance.
+
+After the environment is approved, use the `pilot` profile for a signed
+Android APK or an iOS ad hoc build with the pilot phone registered. No
+signing, build request, store upload or device registration is part of
+this source checkpoint.
+
 ## Phone walkthrough
 
 1. Verify an approved test backend with synthetic data, isolated auth and storage, and no live messaging, payment or partner integrations. Verify the phone and office builds use that same backend before signing in. Existing preview settings are not evidence of isolation.

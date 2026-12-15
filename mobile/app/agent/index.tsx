@@ -1,3 +1,4 @@
+import { APP_URL } from "@/lib/app-url";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable,
@@ -100,7 +101,7 @@ export default function AgentChat() {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         form.append("audio", { uri, name: "voice.m4a", type: "audio/m4a" } as any);
 
-        const base = process.env.EXPO_PUBLIC_APP_URL ?? "https://kireihq.com";
+        const base = APP_URL;
         const res = await fetch(`${base}/api/ai/transcribe`, {
           method: "POST",
           headers: { "Authorization": `Bearer ${accessToken}` },
@@ -152,7 +153,7 @@ export default function AgentChat() {
       let context = undefined;
       try { context = await fetchAgentSnapshot(active.id, active.name, active.currency ?? "AUD"); } catch { /* skip */ }
 
-      const base = process.env.EXPO_PUBLIC_APP_URL ?? "https://kireihq.com";
+      const base = APP_URL;
       const res = await fetch(`${base}/api/mobile/agent`, {
         method: "POST",
         headers: {
