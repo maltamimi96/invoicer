@@ -123,6 +123,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Install Expo TypeScript config for native job helpers
+        run: npm ci --prefix mobile --legacy-peer-deps --ignore-scripts
       - name: Isolated loopback migrations and DB tests
         run: npm run test:db:ci
         env:
