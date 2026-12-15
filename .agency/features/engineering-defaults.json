@@ -1,0 +1,12 @@
+{
+  "owner": "web-lead",
+  "outcome": "Verify the Kirei web candidate against isolated services and repeatable desktop and phone checks.",
+  "scope": "Developer tooling only. No product behaviour, mobile schema, permission or production changes.",
+  "risks": "A reused database or hosted environment can give misleading results or affect customer data. Screenshots must use synthetic input.",
+  "recovery": "Stop the disposable services, retain the failing receipt and revert the tooling branch if needed.",
+  "acceptance": {
+    "The web candidate passes types, lint on changed code, tests, production compilation and the existing size budget": ["changed-lint", "typecheck", "unit", "build", "bundle"],
+    "A visitor can navigate the local public interface and use authentication controls at two sizes, with visible errors and a visual comparison": ["browser"],
+    "Local migrations and database-backed tests run on a disposable Supabase stack without production credentials": ["database"]
+  }
+}

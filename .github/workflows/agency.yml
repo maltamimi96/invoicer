@@ -1,0 +1,27 @@
+name: Engineering policy and maintenance
+on:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 20 * * 0'
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate acceptance mappings and project memory
+        run: python3 .agency/engine.py audit
+      - name: Check the scope of this pull request
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .agency/engine.py coverage "$BASE_SHA"
+      - name: Report maintenance candidates without changing source
+        if: github.event_name != 'pull_request'
+        run: python3 .agency/engine.py maintenance

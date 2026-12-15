@@ -1,0 +1,16 @@
+{
+  "project": "kirei",
+  "required": ["specs", "changed-lint", "typecheck", "unit", "browser", "database", "build", "bundle"],
+  "database": ["database"],
+  "isolated": true,
+  "checks": {
+    "specs": ["python3", ".agency/engine.py", "audit"],
+    "changed-lint": ["npm", "run", "lint:changed"],
+    "typecheck": ["node_modules/.bin/tsc", "--noEmit", "--incremental", "false"],
+    "unit": ["npm", "test"],
+    "browser": ["npm", "run", "test:e2e"],
+    "database": ["npm", "run", "test:db:ci"],
+    "build": ["npm", "run", "build"],
+    "bundle": ["npm", "run", "bundle:check"]
+  }
+}

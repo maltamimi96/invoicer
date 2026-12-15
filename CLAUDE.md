@@ -553,3 +553,7 @@ Connected Hub mobile app (`mobile/`) is being levelled up to full feature parity
 3. Mirror new shared types/permissions from `src/types/database.ts` and `src/lib/permissions.ts` into `mobile/lib`.
 
 QA checklist (`docs/QA_CHECKLIST.md`) gets matching mobile checkboxes as features roll out per phase.
+
+<!-- connected-studio:engineering -->
+Apply the Connected Studio engineering workflow in AGENTS.md for every development task.
+<!-- /connected-studio:engineering -->

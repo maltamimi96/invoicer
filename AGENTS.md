@@ -511,3 +511,14 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+<!-- connected-studio:engineering -->
+## Connected Studio development default
+
+Read .agency/memory, the applicable feature specification, project safety rules and the agency parallel development standard before building. In an agency checkout use internal/parallel-development-standard.md. On a registered machine the Git common directory contains connected-studio-hub with the agency root. Preserve all project-specific access and release rules.
+
+1. Web Lead owns integration. Define scope, contracts, risks, rollback and observable outcomes first. Run python3 .agency/engine.py spec <slug> for a new feature. Replace placeholders, map each behaviour to an actual check in .agency/project.json and run audit. Reproduce defects with a failing test first when practical.
+2. Assign independent work in parallel when useful. Use separate branches with python3 .agency/engine.py worktree <slug> from a clean committed base. Give each worker its own dependencies, allowed files, synthetic data and test resources. Coordinate migrations and shared files. Keep coupled work sequential.
+3. Integrate and run python3 .agency/engine.py verify <slug> --agent <implementer> on the combined version. Check real browser journeys at phone and desktop sizes for UI changes, local persistence and permissions for database changes, and matching device journeys for mobile. Never use live services or secrets in test fixtures. Treat missing required checks as blocked. Only run trusted commands.
+4. Have a separate reviewer inspect the diff and evidence. That reviewer records review <run-id> --reviewer <name> --decision approved or changes with --note and the evidence. Run gate <run-id> before handoff. A stale run needs new checks. GitHub approvals are separate. Keep decisions and known issues current, and include model, evidence and remaining gaps in the job. Deployment still needs explicit owner approval.
+<!-- /connected-studio:engineering -->

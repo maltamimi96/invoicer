@@ -10,16 +10,22 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: build
+  compile:
+    name: compile and test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -29,16 +35,28 @@ jobs:
       - name: Install deps
         run: npm ci
 
+      - name: Load Expo configuration for mobile permission tests
+        run: npm ci --prefix mobile --legacy-peer-deps --ignore-scripts
+
+      - name: Validate feature contracts
+        run: python3 .agency/engine.py audit
+
+      - name: Check changed feature coverage
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .agency/engine.py coverage "$BASE_SHA"
+
       - name: Typecheck
         run: npx tsc --noEmit
 
       - name: Test
         run: npm test
 
-      # Advisory — surfaces lint issues without blocking the merge.
-      - name: Lint
-        run: npm run lint
-        continue-on-error: true
+      - name: Lint changed source
+        run: npm run lint:changed
+        env:
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
 
       - name: Build
         run: npm run build
@@ -50,3 +68,65 @@ jobs:
       # Anti-bloat guard — fails if client JS grows past budget (blocking).
       - name: Bundle budget
         run: node scripts/check-bundle-size.mjs
+
+  browser:
+    name: browser-and-visual
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Critical desktop and mobile journeys
+        run: npm run test:e2e
+        env:
+          CI: "1"
+          AGENCY_PORT: "3100"
+          AGENCY_ARTIFACTS: "artifacts"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-evidence
+          path: artifacts/
+          if-no-files-found: error
+
+  database:
+    name: isolated-database
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Isolated loopback migrations and DB tests
+        run: npm run test:db:ci
+        env:
+          AGENCY_DB_PORT: "55400"
+
+  build:
+    name: build
+    if: always()
+    needs: [compile, browser, database]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all checks on the same commit
+        env:
+          COMPILE: ${{ needs.compile.result }}
+          BROWSER: ${{ needs.browser.result }}
+          DATABASE: ${{ needs.database.result }}
+        run: |
+          test "$COMPILE" = success
+          test "$BROWSER" = success
+          test "$DATABASE" = success
