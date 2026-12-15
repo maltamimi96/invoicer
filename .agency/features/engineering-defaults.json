@@ -7,6 +7,7 @@
   "acceptance": {
     "The web candidate passes types, lint on changed code, tests, production compilation and the existing size budget": ["changed-lint", "typecheck", "unit", "build", "bundle"],
     "A visitor can navigate the local public interface and use authentication controls at two sizes, with visible errors and a visual comparison": ["browser"],
-    "Local migrations and database-backed tests run on a disposable Supabase stack without production credentials": ["database"]
+    "Local database entry points refuse to start and branch CI keeps the database gate": ["guard"],
+    "GitHub-hosted migrations and database-backed tests run on a disposable Supabase stack without production credentials": ["database"]
   }
 }

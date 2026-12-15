@@ -62,7 +62,16 @@ def profile():
         slug(key)
         require(isinstance(cmd, list) and cmd and all(isinstance(x,str) and x for x in cmd), 'Invalid check ' + key)
     require(set(p.get('required', [])) <= p['checks'].keys(), 'Missing required checks')
+    for field in ('database','githubOnly'):
+        names = p.get(field, [])
+        require(isinstance(names, list) and all(i in p['checks'] for i in names),
+                'Invalid check name in '+field)
     return p
+
+
+def on_hosted_linux():
+    return (sys.platform == 'linux' and os.getenv('GITHUB_ACTIONS') == 'true'
+            and os.getenv('RUNNER_ENVIRONMENT') == 'github-hosted')
 
 
 def plan(feature):
@@ -216,10 +225,17 @@ def verify(feature, agent, model=None, cost=None):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM,stop)
     try:
-        with resources(run, bool(set(ids) & set(p.get('database',[])))) as port:
-            env = {k:os.environ[k] for k in ('HOME','USER','PATH','TMPDIR','LANG','LC_ALL','CI','RUNNER_OS') if k in os.environ}
+        hosted = set(p.get('database', [])) | set(p.get('githubOnly', []))
+        pending = set(ids) & hosted if not on_hosted_linux() else set()
+        with resources(run, bool((set(ids)-pending) & set(p.get('database',[])))) as port:
+            env = {k:os.environ[k] for k in ('HOME','USER','PATH','TMPDIR','LANG','LC_ALL','CI','RUNNER_OS','GITHUB_ACTIONS','RUNNER_ENVIRONMENT') if k in os.environ}
             env.update(AGENCY_RUN_ID=run,AGENCY_PORT=port,AGENCY_ARTIFACTS=str(artifacts),NEXT_TELEMETRY_DISABLED='1',PYTHONDONTWRITEBYTECODE='1')
             for check in record['checks']:
+                if check['id'] in pending:
+                    check['status']='blocked'
+                    print(check['id'], 'requires GitHub-hosted Linux CI', flush=True)
+                    publish()
+                    continue
                 check['status']='running'
                 publish()
                 start = time.monotonic()
@@ -232,7 +248,8 @@ def verify(feature, agent, model=None, cost=None):
                 publish()
                 if fingerprint()!=candidate:
                     raise ValueError('Candidate changed during verification. Start a new run.')
-            record['status']='passed' if all(c['status']=='passed' for c in record['checks']) else 'failed'
+            states = {c['status'] for c in record['checks']}
+            record['status'] = 'failed' if 'failed' in states else ('blocked' if pending else 'passed')
     except KeyboardInterrupt:
         record['status']='interrupted'
     except Exception:

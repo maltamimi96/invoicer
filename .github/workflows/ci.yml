@@ -1,6 +1,6 @@
 name: CI
 
-# Quality gate for every change. Runs on PRs into main (and on main itself).
+# Quality gate for every change. Runs on feature branches, PRs into main and on main itself.
 # Branch protection requires the "build" job to pass before a PR can merge,
 # so broken typechecks / tests / builds can't reach production.
 
@@ -8,7 +8,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, 'codex/**']
 
 permissions:
   contents: read
@@ -37,6 +37,9 @@ jobs:
 
       - name: Load Expo configuration for mobile permission tests
         run: npm ci --prefix mobile --legacy-peer-deps --ignore-scripts
+
+      - name: Verify database safeguards
+        run: node scripts/check-hosted-db-guard.mjs
 
       - name: Validate feature contracts
         run: python3 .agency/engine.py audit

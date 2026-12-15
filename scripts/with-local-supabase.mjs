@@ -1,3 +1,4 @@
+import "./require-hosted-db.mjs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 
@@ -24,7 +25,7 @@ function localSupabaseEnv() {
 
   if (status.status !== 0) {
     throw new Error(
-      "The local Supabase stack is not available. Run `npm run db:local` first.",
+      "The local Supabase stack is not available. Use the disposable database job in GitHub Actions.",
     );
   }
 

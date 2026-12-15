@@ -1,2 +1,2 @@
 # Known issues
-Browser coverage starts with public navigation and authentication controls. It cannot establish authenticated persistence or native mobile parity. Extend specifications for those changes. Database verification requires a local Docker engine. Read CI logs before claiming a job passed. Unavailable checks remain blockers.
+Browser coverage starts with public navigation and authentication controls. It cannot establish authenticated persistence or native mobile parity. Extend specifications for those changes. Preview and production share Supabase configuration. Keep the branch local until preview isolation is verified. Database verification requires the disposable GitHub Actions job. Read CI logs before claiming a job passed. Unavailable checks remain blockers.

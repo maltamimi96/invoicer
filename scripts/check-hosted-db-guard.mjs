@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+const read = name => readFileSync(name, "utf8");
+const { scripts } = JSON.parse(read("package.json"));
+for (const name of ["db:local", "db:local:reset", "db:local:stop"]) {
+  assert.equal(scripts[name], undefined, name + " should stay disabled");
+}
+for (const name of ["test-db-ci.mjs", "with-local-supabase.mjs"]) {
+  assert.ok(read("scripts/" + name).startsWith('import "./require-hosted-db.mjs";'));
+}
+// Probe only the guard. Never start an actual service, including during regression tests.
+for (const env of [{}, {CI:"true"}, {GITHUB_ACTIONS:"true", RUNNER_ENVIRONMENT:"self-hosted"},
+                   {RUNNER_ENVIRONMENT:"github-hosted"}]) {
+  const result = spawnSync(process.execPath, ["scripts/require-hosted-db.mjs"], { env, encoding:"utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /GitHub-hosted Linux/);
+}
+const workflow = read(".github/workflows/ci.yml");
+assert.ok(workflow.includes("branches: [main, 'codex/**']"));
+assert.ok(workflow.includes("needs: [compile, browser, database]"));
+assert.ok(workflow.includes("run: npm run test:db:ci"));
+console.log("Database entry points and branch workflow passed.");

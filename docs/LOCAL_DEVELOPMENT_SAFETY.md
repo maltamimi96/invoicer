@@ -4,47 +4,11 @@ Kirei is actively used in production. Local development must not read from or
 write to the live Supabase database, and an unreviewed branch must not replace
 the live Vercel deployment.
 
-## Safe local workflow
+## Feature branch workflow
 
-```bash
-git switch main
-git pull --ff-only
-git switch -c codex/<short-change-name>
+Keep the Mac free of Docker. Use one `codex/<feature>` branch per change. Run `python3 .agency/engine.py audit` and `node scripts/check-hosted-db-guard.mjs` locally. Neither command starts a service. Do not launch the app with production configuration.
 
-npm run db:local
-npm run db:local:reset
-npm run test:db
-npm run dev:local
-# In a second terminal, optionally check the local server marker:
-npm run dev:check:local
-```
-
-`test:db` and `dev:local` read credentials from the running local Supabase CLI
-without printing them or writing them to an env file. They refuse any API URL
-whose hostname is not `127.0.0.1`, `localhost`, or `::1`.
-
-`dev:check:local` never starts or restarts Next. It waits for the exact
-`/app-reachability` marker, refuses non-loopback targets, and sends no cookies
-or credentials. It is a readiness probe only: it does not request, authenticate
-or compile protected UI routes, and it does not replace the fail-closed
-reachability guard.
-
-### Cold-route responsiveness note (24 October 2026)
-
-One local session was launched explicitly with `--webpack`; its first
-`/prospects/[id]` request took about 2.7 minutes to compile while already-warm
-reachability requests returned in roughly 30–50 ms. That establishes a cold
-compile stall in that session, not a proven application-code or machine-memory
-root cause. Next 16.3.5 normally uses Turbopack for `npm run dev:local`; keep
-Webpack as an explicit fallback rather than silently making it the default.
-Do not switch bundlers or restart a shared test server mid-journey. The local
-wrapper now calls out an explicit `--webpack` fallback at startup, while the
-readiness command distinguishes server health from authenticated route compile
-time. No code-level root cause or cold-route performance improvement has been
-established by this change.
-
-The local database is disposable. `db:local:reset` deletes and rebuilds only
-the local Docker database from `supabase/migrations/` and `supabase/seed.sql`.
+Once preview safety is verified, push only the authorised feature branch. The Actions workflow runs the build, tests and browser journeys. Its isolated database job uses a disposable loopback stack on GitHub-hosted Linux. A missing check blocks handoff. Require passing checks on the combined revision and separate review before requesting approval.
 
 ## Commands that are never part of local development
 
@@ -77,9 +41,11 @@ safe test environment.
   irreversible schema change with the code that first depends on it.
 
 Until preview isolation and database recovery are verified, all agency work
-stays on local feature branches and uses the local Docker database only.
+stays on local feature branches without a database. Do not start Docker to unblock a check.
 
-## Development checkpoint and another computer — 19 November 2026
+## Historical checkpoint — 19 November 2026
+
+The following notes are archival. The feature branch workflow above supersedes the old local setup.
 
 - Local source checkpoint: `50e392c` on `codex/prospect-lead-customer-lifecycle`.
 - Calendar date-only correction: `9d5f2a2`, tested without Docker. Neither commit

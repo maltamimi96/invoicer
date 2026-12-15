@@ -17,9 +17,6 @@
     "test:e2e": "playwright test",
     "test:e2e:update": "playwright test --update-snapshots",
     "test:ci": "npm run lint:changed && npx tsc --noEmit && npm test",
-    "db:local": "supabase start",
-    "db:local:reset": "supabase db reset --local",
-    "db:local:stop": "supabase stop",
     "bundle:check": "node scripts/check-bundle-size.mjs",
     "prebuild": "node scripts/build-content-prompts.mjs"
   },

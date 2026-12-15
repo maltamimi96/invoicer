@@ -18,13 +18,9 @@ Web app (root):
 
 ```bash
 npm run dev      # Next dev server on :3000 (Turbopack)
-npm run dev:local # Next dev server forced onto local Supabase
 npm run build    # Production build — runs tsc across the repo
 npm run lint     # next lint
 npx tsc --noEmit # Standalone typecheck — what production build runs
-npm run db:local       # start the local Supabase Docker stack
-npm run db:local:reset # rebuild only the local database from migrations + seed
-npm run test:db        # DB-backed tests, forced to loopback Supabase
 ```
 
 Mobile app (`mobile/`):
@@ -38,19 +34,12 @@ npx expo start --lan               # phone must share wifi
 
 Mobile reads `.env` (copy from `.env.example`). Use the same `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` as the web app's `.env.local`.
 
-Local database work:
-
-```bash
-npm run db:local
-npm run db:local:reset
-npm run test:db
-supabase migration list --local
-```
+Database checks run only in GitHub Actions on disposable GitHub-hosted Linux workers. Never launch Docker or local Supabase on the Mac. Never use a live service for testing. Run `node scripts/check-hosted-db-guard.mjs` for a lightweight local check.
 
 The CLI may still be linked to production through machine-local metadata. Never
 use `--linked`, `supabase db push`, or a hosted database URL during development.
 Production migration execution is an approval-gated release operation, only
-after local verification and a confirmed backup/restore point.
+after isolated CI verification and a confirmed backup/restore point.
 
 Vercel:
 
@@ -98,7 +87,7 @@ Conventions:
   const uid = (v) => v && UUID_RE.test(v.trim()) ? v.trim() : null;
   ```
 - After mutations: `revalidatePath()` the affected page(s)
-- New columns: write the migration in `supabase/migrations/`, verify it with `npm run db:local:reset`, and update `src/types/database.ts`. Production application is a separate approved release step.
+- New columns: write the migration in `supabase/migrations/`, verify it in the isolated database CI job, and update `src/types/database.ts`. Production application is a separate approved release step.
 - **Expose it over MCP**: any new capability also gets a tool in `src/lib/mcp/register-tools.ts` (see the MCP section). This is a hard rule, not optional.
 
 ### Mobile app talks to the same Postgres
@@ -324,26 +313,19 @@ The big perf overhaul landed in May 2026 — context for anyone tempted to rever
 
 **🔴 STANDING RULE — never push features straight to production. Local → preview → prod, always.**
 
-1. **Branch** off `main` (`feat/...`, `fix/...`, `chore/...`). Never commit to `main` directly.
-2. **Verify locally before pushing** — all of these must pass:
-   ```bash
-   npx tsc --noEmit     # typecheck (what prod runs)
-   npm test             # vitest (DB-backed tests auto-skip without Supabase env)
-   npm run lint         # advisory
-   npm run build        # full production build
-   ```
+1. Use one `codex/<feature>` branch from the approved base for each independent change. Keep existing work intact.
+2. Check the local guard and spec with `node scripts/check-hosted-db-guard.mjs` and `python3 .agency/engine.py audit`. Push only after the safety check below. The full suite runs on GitHub-hosted Linux on the branch and proposed merge.
+
 3. **Keep the branch local until preview isolation is confirmed.** A pushed branch may create a Vercel preview, and Preview is not yet proven to use a non-production database.
 4. **After preview isolation exists, push the branch and open a PR.** CI (`.github/workflows/ci.yml`) runs typecheck + test + build and must pass.
 5. **Merge only with explicit deployment approval.** Merging to `main` may auto-deploy production.
 
 - **CI is the gate.** `main` requires the `build` check + a PR (no direct pushes). Don't bypass it; if CI fails, fix the cause.
-- For DB changes: ship the migration in the same PR, but verify it locally first. Applying it to the hosted database is a separate production action requiring a confirmed backup/restore point and explicit approval.
+- For DB changes: ship the migration in the same PR, but verify it in the isolated database CI job first. Applying it to the hosted database is a separate production action requiring a confirmed backup/restore point and explicit approval.
 
 ### Database environment safety
 
-Local development now has a disposable Supabase Docker stack defined by
-`supabase/config.toml`. Use `npm run dev:local` and `npm run test:db`; both
-resolve the running local credentials internally and refuse non-loopback hosts.
+The isolated database job creates a loopback-only Supabase stack on a disposable GitHub-hosted runner. Do not use a workstation stack. Local results remain blocked until the required jobs pass on the reviewed revision.
 See `docs/LOCAL_DEVELOPMENT_SAFETY.md`.
 
 Vercel previews are **not** confirmed isolated and may still point at production.

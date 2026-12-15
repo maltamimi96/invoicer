@@ -1,9 +1,11 @@
 {
   "project": "kirei",
-  "required": ["specs", "changed-lint", "typecheck", "unit", "browser", "database", "build", "bundle"],
+  "required": ["specs", "guard", "changed-lint", "typecheck", "unit", "browser", "database", "build", "bundle"],
   "database": ["database"],
+  "githubOnly": ["changed-lint", "typecheck", "unit", "browser", "build", "bundle"],
   "isolated": true,
   "checks": {
+    "guard": ["node", "scripts/check-hosted-db-guard.mjs"],
     "specs": ["python3", ".agency/engine.py", "audit"],
     "changed-lint": ["npm", "run", "lint:changed"],
     "typecheck": ["node_modules/.bin/tsc", "--noEmit", "--incremental", "false"],
