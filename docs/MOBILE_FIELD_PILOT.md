@@ -10,7 +10,7 @@ Start with one online roof repair using synthetic data. The goal is to prove tha
 
 ## Open gates
 
-- Verify preview isolation before any branch push. GitHub-hosted database and complete candidate verification are pending.
+- `vercel.json` disables automatic Vercel deployments for `codex/mobile-field-pilot` only. The hosted database guard checks that exact rule. This does not isolate any other branch or a manual deployment. Verify all linked project roots and the branch's unpublished history before pushing. GitHub-hosted database and complete candidate verification are pending.
 - For real crew use, enforce assignment and permitted status transitions at the database boundary, restrict photo rows to the assigned job, validate tenant linkage, and use private storage and authorized reads. The current receipt fix only confirms a write occurred. The synthetic handoff check does not establish these permission guarantees.
 - A physical phone requires a persistent isolated backend, a dedicated internal build profile with a verified backend identity, and signing access. Neither is proven by a native bundle export.
 

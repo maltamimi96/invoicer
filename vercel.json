@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "codex/mobile-field-pilot": false
+    }
+  },
   "regions": [
     "hnd1"
   ],

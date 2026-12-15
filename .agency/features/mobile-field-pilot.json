@@ -7,6 +7,6 @@
   "acceptance": {
     "The owner assigns an isolated job and the assigned worker reads it, uploads and attaches one photo, writes notes, and submits. The owner reads the same notes and photo and records review.": ["database"],
     "An unassigned job is absent from the worker's job reads. Notes and status writes that affect no rows surface an error.": ["database", "unit"],
-    "The runner blocks local database execution and the feature contract is valid.": ["guard", "specs"]
+    "The runner blocks local database execution, the pilot branch opts out of Git-triggered Vercel previews, and the feature contract is valid.": ["guard", "specs"]
   }
 }
