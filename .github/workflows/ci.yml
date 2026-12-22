@@ -71,7 +71,7 @@ jobs:
           EXPO_NO_DOTENV: "1"
           EXPO_NO_CLIENT_ENV_VARS: "1"
         run: |
-          node --test field-preview/reader.test.mjs
+          node --experimental-strip-types --test field-preview/session.test.mjs
           stage=$(node field-preview/store.mjs)
           cp -a node_modules "$stage/"
           (

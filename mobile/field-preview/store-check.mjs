@@ -32,11 +32,24 @@ for (const os of ["ios", "android"]) {
   );
   assert(bundle.length > 100000);
   const source = bundle.toString("latin1");
-  const approved = "https://www.kireihq.com/api/mcp";
+  const approved = process.argv.includes("--testflight")
+    ? "https://huwlasrvbtbyxvmmfpwm.supabase.co"
+    : "https://field-test.invalid";
+  assert(expo.ios.infoPlist.NSFaceIDUsageDescription.includes("Face ID"));
+  assert(source.includes("kirei.field.v2.refresh"));
+  assert(
+    !source.includes("/api/mcp") &&
+      !source.includes("sb_secret_") &&
+      !source.includes("service_role"),
+  );
+  assert.equal(
+    source.includes("sb_publishable_"),
+    process.argv.includes("--testflight"),
+  );
   assert(source.includes(approved));
   assert(!/inv_[0-9a-f]{32}/.test(source));
   assert(
-    !/WO-\d{3,}|supabase\.co|kireihq\.com|\/Users\/|EXPO_PUBLIC_SUPABASE|invoicer\.crownroofers/.test(
+    !/WO-\d{3,}|huwlasrvbtbyxvmmfpwm|kireihq\.com|\/Users\/|EXPO_PUBLIC_SUPABASE|invoicer\.crownroofers/.test(
       source.replaceAll(approved, ""),
     ),
   );

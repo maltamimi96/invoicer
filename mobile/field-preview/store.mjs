@@ -16,6 +16,17 @@ if (
   expo.extra.eas.projectId !== "3b4cb8dc-1952-4a78-89e4-e8d987868f86"
 )
   throw Error("Verify store identities");
+// Allow only the public client configuration. The unsigned CI package has no live backend.
+const release = process.argv.includes("--testflight");
+const url = release ? process.env.FIELD_AUTH_URL : "https://field-test.invalid";
+const publicKey = release ? process.env.FIELD_PUBLIC_KEY : "ci-placeholder";
+if (
+  release &&
+  (url !== "https://huwlasrvbtbyxvmmfpwm.supabase.co" ||
+    !/^sb_publishable_[A-Za-z0-9_-]+$/.test(publicKey ?? ""))
+)
+  throw Error("Missing verified Kirei public client settings");
+const prompt = "Use Face ID to unlock your Kirei account on this phone.";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kirei-stores-"));
 const write = (p, v) =>
   fs.writeFileSync(
@@ -30,9 +41,9 @@ for (const p of [
   "src/field-preview/Chat.tsx",
   "src/field-preview/Navigation.tsx",
   "src/field-preview/version.json",
-  "field-preview/Import.tsx",
-  "field-preview/snapshot.mjs",
-  "field-preview/reader.mjs",
+  "field-preview/Account.tsx",
+  "field-preview/access.ts",
+  "field-preview/session.ts",
   "babel.config.js",
   "tsconfig.json",
   "package-lock.json",
@@ -63,12 +74,11 @@ write(
 );
 write(
   "index.js",
-  `import React from 'react'
+  `import 'react-native-url-polyfill/auto'
+import React from 'react'
 import {registerRootComponent} from 'expo'
-import Import from './field-preview/Import'
-import {project} from './field-preview/snapshot.mjs'
-import {readJobs} from './field-preview/reader.mjs'
-registerRootComponent(()=>React.createElement(Import,{readJobs,parse:raw=>project(JSON.parse(raw))}))`,
+import Account from './field-preview/Account'
+registerRootComponent(()=>React.createElement(Account,${JSON.stringify({ url, publicKey })}))`,
 );
 write("app.json", {
   expo: {
@@ -82,10 +92,14 @@ write("app.json", {
     userInterfaceStyle: "light",
     newArchEnabled: true,
     updates: { enabled: false, checkAutomatically: "NEVER" },
+    plugins: [["expo-secure-store", { faceIDPermission: prompt }]],
     ios: {
       bundleIdentifier: expo.ios.bundleIdentifier,
       supportsTablet: true,
-      infoPlist: { ITSAppUsesNonExemptEncryption: false },
+      infoPlist: {
+        ITSAppUsesNonExemptEncryption: false,
+        NSFaceIDUsageDescription: prompt,
+      },
     },
     android: {
       package: expo.android.package,

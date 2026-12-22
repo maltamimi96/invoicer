@@ -30,5 +30,6 @@ assert.deepEqual(vercel.git?.deploymentEnabled, {
   "codex/mobile-field-pilot": false,
   "codex/mobile-pilot-build": false,
   "codex/field-testflight": false,
+  "codex/field-account-login": false,
 });
 console.log("Mobile pilot branch opts out of automatic Vercel deployments.");

@@ -26,7 +26,13 @@ import {
 } from "lucide-react-native";
 import Chat, { type Message, type Draft } from "./Chat";
 type Snapshot = { jobs: Job[]; asOf: string };
-type Job = { number: string; status: string; scheduled_date: string | null };
+type Job = {
+  id?: string;
+  number: string;
+  status: string;
+  scheduled_date: string | null;
+};
+const jobKey = (j: Job) => j.id ?? j.number;
 type Thread = { messages: Message[]; draft: Draft };
 const empty: Thread = { messages: [], draft: { text: "", replyId: null } };
 const navy = "#162339",
@@ -46,7 +52,8 @@ const filters = ["All", "Active", "Draft", "Completed"];
 type Controls = {
   refresh?: () => void;
   busy?: boolean;
-  failed?: boolean;
+  account?: { name: string; role: string };
+  switchBusiness?: () => void;
   close?: () => void;
 };
 export default function App({
@@ -64,11 +71,12 @@ function Workspace({
   asOf,
   refresh,
   busy,
-  failed,
+  account,
+  switchBusiness,
   close,
 }: Snapshot & Controls) {
   const [selection, open] = useState<string | null>(null);
-  const job = jobs.find((item) => item.number === selection) ?? null;
+  const job = jobs.find((item) => jobKey(item) === selection) ?? null;
   const [details, show] = useState(false);
   const [tab, switchTab] = useState<Tab>("Chats");
   const offsets = React.useRef<Record<Tab, number>>({
@@ -99,12 +107,12 @@ function Workspace({
   }, [selection, job]);
   const [recent, prioritize] = useState<string[]>([]);
   const [threads, set] = useState<Record<string, Thread>>({});
-  const thread = (job && threads[job.number]) || empty;
+  const thread = (job && threads[jobKey(job)]) || empty;
   function patch(change: (t: Thread) => Partial<Thread>) {
     if (job)
       set((old) => {
-        const prev = old[job.number] || empty;
-        return { ...old, [job.number]: { ...prev, ...change(prev) } };
+        const prev = old[jobKey(job)] || empty;
+        return { ...old, [jobKey(job)]: { ...prev, ...change(prev) } };
       });
   }
   function back() {
@@ -142,8 +150,8 @@ function Workspace({
   if (tab === "Chats")
     filtered.sort(
       (a, b) =>
-        (recent.indexOf(a.number) + 1 || Infinity) -
-        (recent.indexOf(b.number) + 1 || Infinity),
+        (recent.indexOf(jobKey(a)) + 1 || Infinity) -
+        (recent.indexOf(jobKey(b)) + 1 || Infinity),
     );
   const Icon =
     tab === "Chats"
@@ -198,6 +206,25 @@ function Workspace({
           <ScrollView
             contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 106 }}
           >
+            {account && (
+              <View style={{ gap: 5 }}>
+                <Text style={s.title}>{account.name}</Text>
+                <Text style={[s.sub, { textTransform: "capitalize" }]}>
+                  {account.role}
+                  {account.role === "worker" ? " · Assigned jobs only" : ""}
+                </Text>
+              </View>
+            )}
+            {switchBusiness && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={switchBusiness}
+                style={s.card}
+              >
+                <Text style={s.title}>Switch business</Text>
+              </Pressable>
+            )}
             <Text style={s.title}>Work order shortcuts</Text>
             {["Active", "Draft", "Completed"].map((f) => (
               <Pressable
@@ -236,11 +263,6 @@ function Workspace({
                 </Text>
               </Pressable>
             )}
-            {failed && (
-              <Text accessibilityRole="alert" style={{ color: red }}>
-                Refresh failed. Showing the previous records.
-              </Text>
-            )}
             {close && (
               <Pressable
                 accessibilityRole="button"
@@ -248,16 +270,20 @@ function Workspace({
                 style={s.card}
                 onPress={() =>
                   Alert.alert(
-                    "Close workspace?",
+                    "Sign out of Kirei?",
                     "Your private notes and connection will be cleared.",
                     [
                       { text: "Cancel", style: "cancel" },
-                      { text: "Close", style: "destructive", onPress: close },
+                      {
+                        text: "Sign out",
+                        style: "destructive",
+                        onPress: close,
+                      },
                     ],
                   )
                 }
               >
-                <Text style={s.title}>Close workspace</Text>
+                <Text style={s.title}>Sign out</Text>
               </Pressable>
             )}
             <Text style={s.title}>About this test</Text>
@@ -269,7 +295,7 @@ function Workspace({
             </Text>
             <Text style={s.sub}>
               Job records are read only. Chats are private notes on this phone.
-              Restarting the app clears them.
+              Locking or switching workspaces clears them.
             </Text>
           </ScrollView>
         ) : !job ? (
@@ -338,9 +364,13 @@ function Workspace({
                 gap: 10,
                 paddingBottom: 106,
               }}
-              keyExtractor={(j) => j.number}
+              keyExtractor={jobKey}
               ListEmptyComponent={
-                <Text style={s.sub}>No matching work orders</Text>
+                <Text style={s.sub}>
+                  {account?.role === "worker" && !jobs.length
+                    ? "No assigned jobs. Ask your manager to check your crew profile."
+                    : "No matching work orders"}
+                </Text>
               }
               renderItem={({ item: j }) => (
                 <Pressable
@@ -349,7 +379,7 @@ function Workspace({
                   onPress={() => {
                     direct(tab !== "Chats");
                     show(tab !== "Chats");
-                    open(j.number);
+                    open(jobKey(j));
                   }}
                 >
                   <View style={s.icon}>
@@ -363,9 +393,9 @@ function Workspace({
                       {label(j)} · {tab === "Schedule" ? j.number : date(j)}
                     </Text>
                     {tab === "Chats" &&
-                      !!threads[j.number]?.messages.length && (
+                      !!threads[jobKey(j)]?.messages.length && (
                         <Text numberOfLines={1} style={{ color: blue }}>
-                          {threads[j.number].messages.at(-1)?.text}
+                          {threads[jobKey(j)].messages.at(-1)?.text}
                         </Text>
                       )}
                   </View>
@@ -410,8 +440,8 @@ function Workspace({
             draft={thread.draft}
             setMessages={(fn) => {
               prioritize((old) => [
-                job.number,
-                ...old.filter((n) => n !== job.number),
+                jobKey(job),
+                ...old.filter((n) => n !== jobKey(job)),
               ]);
               patch((t) => ({ messages: fn(t.messages) }));
             }}

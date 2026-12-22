@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
+import { accountBusinesses, accountJobs } from "../../mobile/field-preview/access";
 
 const session = vi.hoisted(() => ({ client: null as SupabaseClient | null }));
 
@@ -128,5 +129,126 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     expect(reviewed).toEqual({
       status: "reviewed", worker_notes: "Replaced loose flashing and cleared debris.",
     });
+  });
+
+  it("scopes account login jobs by authenticated identity, membership and worker assignment", async () => {
+    const { url, anonKey, serviceKey } = readEnvironment();
+    const admin = createClient(url, serviceKey, clientOptions);
+    // Separate clients and fixtures: do not replace the mobile jobs module's session mock.
+    async function account(label: string) {
+      const client = createClient(url, anonKey, clientOptions);
+      const email = `field-access-${label}-${randomUUID()}@example.invalid`;
+      const password = randomUUID();
+      const { data, error } = await admin.auth.admin.createUser({
+        email, password, email_confirm: true,
+      });
+      if (error) throw error;
+      if (!data.user) throw new Error("Synthetic account was not created");
+      const signedIn = await client.auth.signInWithPassword({ email, password });
+      if (signedIn.error) throw signedIn.error;
+      // Mobile and web resolve separate copies of the Supabase client type.
+      const accessClient = client as unknown as Parameters<typeof accountJobs>[0];
+      return { client, accessClient, id: data.user.id, email };
+    }
+    const owner = await account("owner");
+    const foreignOwner = await account("foreign-owner");
+    const office = [];
+    for (const role of ["admin", "editor", "viewer"] as const) {
+      office.push({ ...(await account(role)), role });
+    }
+    const worker = await account("assigned-worker");
+    const unassigned = await account("unassigned-worker");
+    const outsider = await account("outsider");
+
+    const { data: business } = await admin.from("businesses").insert({
+      user_id: owner.id, name: "Synthetic Account Roofing",
+    }).select("id").single().throwOnError();
+    const { data: otherBusiness } = await admin.from("businesses").insert({
+      user_id: foreignOwner.id, name: "Synthetic Separate Roofing",
+    }).select("id").single().throwOnError();
+    const businessId = business!.id;
+    const otherBusinessId = otherBusiness!.id;
+    for (const person of [...office, { ...worker, role: "worker" }, { ...unassigned, role: "worker" }]) {
+      await admin.from("business_members").insert({
+        business_id: businessId, user_id: person.id, email: person.email,
+        role: person.role, status: "active",
+      }).throwOnError();
+    }
+    const { data: profiles } = await admin.from("member_profiles").insert([
+      { business_id: businessId, user_id: worker.id, email: worker.email, name: "Synthetic Assigned Crew" },
+      { business_id: businessId, user_id: unassigned.id, email: unassigned.email, name: "Synthetic Unassigned Crew" },
+    ]).select("id,user_id").throwOnError();
+    const profileId = profiles!.find(profile => profile.user_id === worker.id)!.id;
+    const { data: workOrders } = await admin.from("work_orders").insert([
+      { business_id: businessId, user_id: owner.id, number: "ACCESS-DIRECT", title: "Synthetic direct assignment", status: "assigned", scheduled_date: "2026-12-16", assigned_to_profile_id: profileId },
+      { business_id: businessId, user_id: owner.id, number: "ACCESS-JUNCTION", title: "Synthetic junction assignment", status: "in_progress", scheduled_date: "2026-12-17" },
+      { business_id: businessId, user_id: owner.id, number: "ACCESS-UNASSIGNED", title: "Synthetic unassigned draft", status: "draft", scheduled_date: null },
+      { business_id: otherBusinessId, user_id: foreignOwner.id, number: "ACCESS-FOREIGN", title: "Synthetic foreign job", status: "draft", scheduled_date: null },
+    ]).select("id,number,status,scheduled_date").throwOnError();
+    const byNumber = (number: string) => workOrders!.find(job => job.number === number)!;
+    await admin.from("work_order_assignments").insert({
+      business_id: businessId, work_order_id: byNumber("ACCESS-JUNCTION").id,
+      member_profile_id: profileId, assigned_by: owner.id,
+    }).throwOnError();
+    const localJobs = workOrders!.filter(job => job.number !== "ACCESS-FOREIGN");
+    const ids = (rows: { id: string }[]) => rows.map(row => row.id).sort();
+    for (const person of [{ ...owner, role: "owner" }, ...office]) {
+      const businesses = await accountBusinesses(person.accessClient, person.id);
+      expect(businesses).toContainEqual({ id: businessId, name: "Synthetic Account Roofing", role: person.role });
+      expect(businesses.some(item => item.id === otherBusinessId)).toBe(false);
+      const result = await accountJobs(person.accessClient, person.id, businessId);
+      expect(result.business).toEqual({ id: businessId, name: "Synthetic Account Roofing", role: person.role });
+      expect(ids(result.jobs)).toEqual(ids(localJobs));
+      expect(result.jobs).toEqual(expect.arrayContaining(localJobs));
+      expect(Number.isNaN(Date.parse(result.asOf))).toBe(false);
+      // The account projection must not acquire titles, addresses or financial fields.
+      for (const job of result.jobs) expect(Object.keys(job).sort()).toEqual(["id", "number", "scheduled_date", "status"]);
+    }
+    const workerBusinesses = await accountBusinesses(worker.accessClient, worker.id);
+    expect(workerBusinesses).toContainEqual({ id: businessId, name: "Synthetic Account Roofing", role: "worker" });
+    const workerJobs = await accountJobs(worker.accessClient, worker.id, businessId);
+    expect(workerJobs.business.role).toBe("worker");
+    expect(ids(workerJobs.jobs)).toEqual(ids([byNumber("ACCESS-DIRECT"), byNumber("ACCESS-JUNCTION")]));
+    const unassignedJobs = await accountJobs(unassigned.accessClient, unassigned.id, businessId);
+    expect(unassignedJobs.business.role).toBe("worker");
+    expect(unassignedJobs.jobs).toEqual([]);
+
+    await expect(accountJobs(outsider.accessClient, outsider.id, businessId)).rejects.toThrow();
+    await expect(accountJobs(owner.accessClient, worker.id, businessId)).rejects.toThrow();
+    await expect(accountJobs(worker.accessClient, owner.id, businessId)).rejects.toThrow();
+    await expect(accountBusinesses(worker.accessClient, owner.id)).rejects.toThrow();
+    // Bypass the account helpers to prove the signed-in RLS boundary too.
+    for (const person of [owner, ...office, worker, unassigned, outsider]) {
+      await expect(accountJobs(person.accessClient, person.id, otherBusinessId)).rejects.toThrow();
+      const { data: directRows } = await person.client.from("work_orders")
+        .select("id").eq("id", byNumber("ACCESS-FOREIGN").id).throwOnError();
+      expect(directRows).toEqual([]);
+    }
+    const { data: unassignedRows } = await worker.client.from("work_orders")
+      .select("id").eq("id", byNumber("ACCESS-UNASSIGNED").id).throwOnError();
+    expect(unassignedRows).toEqual([]);
+
+    // Changing the selected business must re-evaluate this account's role.
+    await admin.from("business_members").insert({
+      business_id: otherBusinessId, user_id: owner.id, email: owner.email,
+      role: "viewer", status: "active",
+    }).throwOnError();
+    const secondary = await accountJobs(owner.accessClient, owner.id, otherBusinessId);
+    expect(secondary.business.role).toBe("viewer");
+    expect(ids(secondary.jobs)).toEqual([byNumber("ACCESS-FOREIGN").id]);
+    expect(ids((await accountJobs(owner.accessClient, owner.id, businessId)).jobs)).toEqual(ids(localJobs));
+    await admin.from("business_members").update({ role: "worker" })
+      .eq("user_id", owner.id).eq("business_id", otherBusinessId).throwOnError();
+    expect((await accountJobs(owner.accessClient, owner.id, otherBusinessId)).jobs).toEqual([]);
+
+    // Keep profile + assignments intact: membership removal alone must revoke access.
+    await admin.from("business_members").delete().eq("business_id", businessId)
+      .eq("user_id", worker.id).throwOnError();
+    expect((await accountBusinesses(worker.accessClient, worker.id)).some(item => item.id === businessId)).toBe(false);
+    await expect(accountJobs(worker.accessClient, worker.id, businessId)).rejects.toThrow();
+    const { data: removedRows } = await worker.client.from("work_orders")
+      .select("id").eq("business_id", businessId).throwOnError();
+    expect(removedRows).toEqual([]);
+    // All synthetic data is disposed with the GitHub-hosted test stack.
   });
 });

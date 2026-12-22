@@ -3,7 +3,8 @@
     "deploymentEnabled": {
       "codex/mobile-field-pilot": false,
       "codex/mobile-pilot-build": false,
-      "codex/field-testflight": false
+      "codex/field-testflight": false,
+      "codex/field-account-login": false
     }
   },
   "regions": [

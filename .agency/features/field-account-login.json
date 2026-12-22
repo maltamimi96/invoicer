@@ -1,0 +1,11 @@
+{
+ "owner":"web-lead",
+ "outcome":"Sign in to the internal Kirei field build with an existing account and optional biometric unlock.",
+ "scope":"Field test input, session lifecycle, role-scoped read access, CI tests and Vercel branch opt-out.",
+ "risks":"Stale access, wrong business, unintended deployment, disclosure of credentials or business data.",
+ "recovery":"Stop distribution and expire this TestFlight build. No database rollback or OTA required.",
+ "acceptance":{
+ "Enforce branch preview opt-out, isolated CI and reviewed feature scope.":["guard","specs"],
+ "Test device session cancellation, cleanup and expiry. Verify real synthetic account roles, isolation, worker assignments, business selection and revocation on the disposable hosted stack. Validate navigation, both isolated exports and signed build identity before internal submission.":["unit","browser","database","build","bundle","typecheck","changed-lint"]
+ }
+}
