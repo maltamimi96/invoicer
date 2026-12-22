@@ -1,0 +1,11 @@
+{
+ "owner":"web-lead",
+ "outcome":"Provide real private direct and group chats for active staff using separate tables.",
+ "scope":"Internal native staff messaging, additive SQL and hosted tests.",
+ "risks":"Cross-tenant visibility, impersonation, lost messages, revocation races, storage without backups.",
+ "recovery":"Withhold client or roll back the field bundle. Retain all records. Never run destructive schema rollback.",
+ "acceptance":{
+ "Check Vercel opt-out and reviewed scope.":["guard","specs"],
+ "Verify participant permissions, business isolation, replies, concurrent direct creation, message retries and revocation in disposable SQL and application tests. Require backup and separate deployment review.":["unit","browser","database","build","bundle","typecheck","changed-lint"]
+ }
+}

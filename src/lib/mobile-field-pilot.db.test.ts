@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
+import { staffAPI } from "../../mobile/field-preview/staff";
 import { jobRoom } from "../../mobile/field-preview/room";
 import { accountBusinesses, accountJobs } from "../../mobile/field-preview/access";
 
@@ -297,6 +298,33 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     await expect(closed.post(job, "Stale", randomUUID())).rejects.toThrow("ACCESS");
     await admin.from("work_order_assignments").delete().eq("work_order_id",otherJob).eq("member_profile_id", profileId).throwOnError();
     await expect(workerRoom.post(otherJob,"Reassigned",randomUUID())).rejects.toThrow("ACCESS");
+
+    // Each RPC runs in a separate transaction even when requests race.
+    async function staff(person: typeof owner) {
+      const active = (await accountBusinesses(person.accessClient, person.id)).find(b => b.id === businessId)!;
+      return staffAPI(person.accessClient,person.id,active,()=>true,()=>randomUUID());
+    }
+    const boss = await staff(owner);
+    const crew = await staff(worker);
+    const [dmA,dmB] = await Promise.all([
+      boss.start("direct",[worker.id],null,randomUUID()),
+      crew.start("direct",[owner.id],null,randomUUID()),
+    ]);
+    expect(dmA).toBe(dmB);
+    const sendKey = randomUUID();
+    await Promise.all([crew.send(dmA,"Received",sendKey,null),crew.send(dmA,"Received",sendKey,null)]);
+    const first = await boss.messages(dmA);
+    expect(first).toHaveLength(1);
+    expect(first[0].sender_id).toBe(worker.id);
+    await boss.send(dmA,"Thanks",randomUUID(),first[0].id);
+    expect((await crew.messages(dmA))[1].reply_to_id).toBe(first[0].id);
+    const group = await boss.start("group",[worker.id,office[0].id],"Test group",randomUUID());
+    expect((await crew.list()).threads.find(t=>t.id===group)?.participants).toHaveLength(3);
+    const overlapping = await Promise.allSettled([boss.revoke(group,worker.id),crew.send(group,"Final update",randomUUID(),null)]);
+    expect(overlapping[0].status).toBe("fulfilled");
+    expect(await boss.messages(group)).toHaveLength(overlapping[1].status==="fulfilled"?1:0);
+    await expect(crew.messages(group)).rejects.toThrow("ACCESS");
+    await expect(crew.send(group,"Late update",randomUUID(),null)).rejects.toThrow("ACCESS");
 
     // Changing the selected business must re-evaluate this account's role.
     await admin.from("business_members").insert({

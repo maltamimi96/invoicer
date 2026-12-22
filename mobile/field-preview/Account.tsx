@@ -19,6 +19,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { ArrowRight, Eye, EyeOff, ScanFace } from "lucide-react-native";
 import * as SecureStore from "expo-secure-store";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { staffAPI } from "./staff";
 import { jobRoom } from "./room";
 import { uuid } from "expo-modules-core";
 import BusinessLogo from "../src/field-preview/BusinessLogo";
@@ -318,6 +319,13 @@ function Gate({ url, publicKey }: Config) {
     if (!account || !c) return undefined;
     let open = true;
     return {
+      staff: staffAPI(
+        c.client,
+        c.uid,
+        account,
+        () => open && connection.current === c,
+        uuid.v4,
+      ),
       api: jobRoom(
         c.client,
         c.uid,
@@ -338,6 +346,7 @@ function Gate({ url, publicKey }: Config) {
           key={account.id + account.role}
           snapshot={workspace}
           account={account}
+          staff={room?.staff}
           room={room?.api}
           Room={JobRoom}
           created={(job) =>

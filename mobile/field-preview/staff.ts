@@ -1,0 +1,213 @@
+export type StaffPerson = { id: string; name: string };
+export type StaffThread = {
+  id: string;
+  kind: "direct" | "group";
+  title: string;
+  created_by: string;
+  updated_at: string;
+  participants: StaffPerson[];
+};
+export type StaffMessage = {
+  id: string;
+  body: string;
+  sender_id: string;
+  created_at: string;
+  reply_to_id: string | null;
+};
+export type StaffAPI = {
+  userId: string;
+  canWrite: boolean;
+  requestId: () => string;
+  list: () => Promise<{ threads: StaffThread[]; people: StaffPerson[] }>;
+  messages: (id: string) => Promise<StaffMessage[]>;
+  start: (
+    kind: "direct" | "group",
+    participantIds: string[],
+    title: string | null,
+    key: string,
+  ) => Promise<string>;
+  send: (
+    threadId: string,
+    body: string,
+    key: string,
+    replyTo: string | null,
+  ) => Promise<void>;
+  revoke: (threadId: string, personId: string) => Promise<void>;
+};
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { accountBusinesses, type Business } from "./access";
+function check(error: { code?: string } | null) {
+  if (!error) return;
+  if (["PGRST205", "PGRST202", "42P01"].includes(error.code || ""))
+    throw Error("UNAVAILABLE");
+  if (["42501", "PGRST301"].includes(error.code || "")) throw Error("ACCESS");
+  throw Error("REQUEST");
+}
+export function staffAPI(
+  client: SupabaseClient,
+  userId: string,
+  business: Business,
+  isCurrent: () => boolean,
+  requestId: () => string,
+): StaffAPI {
+  const bid = business.id;
+  const canWrite = business.role !== "viewer";
+  function active() {
+    if (!isCurrent()) throw Error("ACCESS");
+  }
+  async function verify(write = false) {
+    active();
+    if (write && !canWrite) throw Error("ACCESS");
+    const current = (await accountBusinesses(client, userId)).find(
+      (b) => b.id === bid,
+    );
+    if (!current || current.role !== business.role) throw Error("ACCESS");
+    active();
+  }
+  async function visible(id: string) {
+    const { data, error } = await client
+      .from("staff_conversations")
+      .select("id")
+      .eq("business_id", bid)
+      .eq("id", id)
+      .maybeSingle();
+    check(error);
+    active();
+    if (!data) throw Error("ACCESS");
+  }
+  return {
+    userId,
+    canWrite,
+    requestId,
+    async list() {
+      await verify();
+      const { data: chats, error } = await client
+        .from("staff_conversations")
+        .select("id,kind,title,created_by,updated_at")
+        .eq("business_id", bid)
+        .order("updated_at", { ascending: false })
+        .limit(100);
+      check(error);
+      active();
+      if (!chats) throw Error("REQUEST");
+      const [
+        { data: roster },
+        { data: participants },
+        { data: company },
+        { data: links },
+      ] = await Promise.all([
+        client
+          .from("member_profiles")
+          .select("user_id,name")
+          .eq("business_id", bid)
+          .eq("is_active", true)
+          .throwOnError(),
+        client
+          .from("staff_conversation_participants")
+          .select("user_id,conversation_id")
+          .eq("business_id", bid)
+          .is("revoked_at", null)
+          .throwOnError(),
+        client
+          .from("businesses")
+          .select("user_id")
+          .eq("id", bid)
+          .single()
+          .throwOnError(),
+        client
+          .from("business_members")
+          .select("user_id,email,role")
+          .eq("business_id", bid)
+          .eq("status", "active")
+          .throwOnError(),
+      ]);
+      active();
+      const names = new Map<string, string>();
+      names.set(company.user_id, "Business owner");
+      for (const m of links) if (m.user_id) names.set(m.user_id, m.email);
+      for (const p of roster)
+        if (p.user_id && p.name) names.set(p.user_id, p.name);
+      names.set(userId, "You");
+      const person = (id: string) => ({
+        id,
+        name: names.get(id) || "Team member",
+      });
+      const people = [...names.keys()]
+        .filter((id) => id !== userId)
+        .map(person);
+      const threads: StaffThread[] = chats.map((c) => {
+        const members = participants
+          .filter((p) => p.conversation_id === c.id)
+          .map((p) => person(p.user_id));
+        return {
+          ...c,
+          participants: members,
+          title:
+            c.kind === "group"
+              ? c.title
+              : members.find((p) => p.id !== userId)?.name || "Direct chat",
+        };
+      });
+      return { threads, people };
+    },
+    async messages(id) {
+      await verify();
+      const { data, error } = await client
+        .from("staff_conversation_messages")
+        .select("id,body,sender_id,created_at,reply_to_id")
+        .eq("business_id", bid)
+        .eq("conversation_id", id)
+        .order("created_at", { ascending: false })
+        .order("id")
+        .limit(100);
+      check(error);
+      await visible(id);
+      return (data || []).reverse();
+    },
+    async start(kind, participants, title, key) {
+      await verify(true);
+      const { data, error } = await client.rpc("staff_create_conversation", {
+        p_business_id: bid,
+        p_kind: kind,
+        p_participant_ids: participants,
+        p_title: title,
+        p_request_id: key,
+      });
+      check(error);
+      active();
+      if (typeof data !== "string" || !data) throw Error("REQUEST");
+      return data;
+    },
+    async send(threadId, body, key, replyTo) {
+      await verify(true);
+      const { data, error } = await client.rpc("staff_send_message", {
+        p_business_id: bid,
+        p_conversation_id: threadId,
+        p_body: body,
+        p_client_message_id: key,
+        p_reply_to_id: replyTo,
+      });
+      check(error);
+      active();
+      const record = Array.isArray(data) ? data[0] : data;
+      if (
+        !record ||
+        record.client_message_id !== key ||
+        record.sender_id !== userId ||
+        record.conversation_id !== threadId
+      )
+        throw Error("REQUEST");
+    },
+    async revoke(threadId, personId) {
+      await verify(true);
+      const { error } = await client.rpc("staff_revoke_participant", {
+        p_business_id: bid,
+        p_conversation_id: threadId,
+        p_user_id: personId,
+      });
+      check(error);
+      active();
+    },
+  };
+}

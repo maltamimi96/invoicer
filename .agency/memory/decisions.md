@@ -14,3 +14,6 @@ Only field-testflight on the original Expo project may serve kirei-field-ios-r1.
 
 ### Field quick actions
 The red plus opens a native creation sheet. Creating a job saves a real draft after confirmation. Reuse the request ID on uncertain retry within the open workspace. Use a mobile M reference based on the UUID under the business prefix, keeping the web sequence unchanged. New task and update actions select an authorised job. Show only published logos on the configured project origin with an initials fallback. Compatible JavaScript changes only. Release with the field-only iOS procedure and verify no further channel pages exist.
+
+### Staff conversations
+A separate migration adds private threads, participants, idempotency receipts and messages. RPC-only writes use the authenticated user. Membership suspension blocks access. Reactivating membership restores history unless participation was explicitly revoked. No external sends. The app must not connect these screens before the exact migration has been tested with disposable data and independently reviewed, the correct project and backup have been verified and the schema has been installed safely. No bulk schema sync. Do not remove tables containing messages on rollback.

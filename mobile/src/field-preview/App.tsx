@@ -25,6 +25,8 @@ import {
   Search,
   CalendarDays,
 } from "lucide-react-native";
+import type { StaffAPI } from "../../field-preview/staff";
+import StaffChat from "./StaffChat";
 import QuickAdd from "./QuickAdd";
 import BusinessLogo from "./BusinessLogo";
 import Chat, { type Message, type Draft } from "./Chat";
@@ -61,6 +63,7 @@ type Controls = {
     initial: "Chat" | "Overview" | "Task";
   }>;
   room?: RoomAPI;
+  staff?: StaffAPI;
   refresh?: () => void;
   busy?: boolean;
   account?: { name: string; role: string; logo_url?: string };
@@ -82,6 +85,7 @@ function Workspace({
   jobs,
   Room,
   room,
+  staff,
   created,
   asOf,
   refresh,
@@ -90,6 +94,7 @@ function Workspace({
   switchBusiness,
   close,
 }: Snapshot & Controls) {
+  const [staffMode, staffOpen] = useState<"list" | "create" | null>(null);
   const [adding, add] = useState(false);
   const [startTask, taskMode] = useState(false);
   const attempt = React.useRef<{ signature: string; key: string } | null>(null);
@@ -151,6 +156,10 @@ function Workspace({
   }
   React.useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (staffMode) {
+        staffOpen(null);
+        return true;
+      }
       if (!job) {
         if (tab === "Chats") return false;
         switchTab("Chats");
@@ -160,7 +169,22 @@ function Workspace({
       return true;
     });
     return () => sub.remove();
-  }, [job, details, fromList, tab]);
+  }, [job, details, fromList, tab, staffMode]);
+  if (staff && staffMode)
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#f6f7fa" }}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <StaffChat
+            api={staff}
+            onClose={() => staffOpen(null)}
+            composing={staffMode === "create"}
+          />
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    );
   const filtered = jobs.filter(
     (j) =>
       (filter === "All" ||
@@ -381,6 +405,20 @@ function Workspace({
         ) : !job ? (
           <>
             <View style={{ padding: 14, gap: 10, flexShrink: 1 }}>
+              {tab === "Chats" && staff && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Staff conversations"
+                  onPress={() => staffOpen("list")}
+                  style={s.card}
+                >
+                  <MessagesSquare color={blue} size={22} />
+                  <Text style={[s.title, { flex: 1 }]}>
+                    Staff conversations
+                  </Text>
+                  <ChevronRight color={blue} />
+                </Pressable>
+              )}
               <View style={[s.card, { paddingVertical: 0 }]}>
                 <Search color="#526682" size={20} />
                 <TextInput
@@ -562,6 +600,14 @@ function Workspace({
             role={account.role}
             business={account.name}
             jobs={jobs}
+            onStaff={
+              staff?.canWrite
+                ? () => {
+                    add(false);
+                    staffOpen("create");
+                  }
+                : undefined
+            }
             onPick={pick}
             onClose={() => add(false)}
             onCreate={async (title, address, date) => {

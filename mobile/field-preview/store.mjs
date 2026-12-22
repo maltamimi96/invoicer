@@ -45,6 +45,8 @@ for (const p of [
   "field-preview/access.ts",
   "field-preview/session.ts",
   "field-preview/room.ts",
+  "field-preview/staff.ts",
+  "src/field-preview/StaffChat.tsx",
   "src/field-preview/JobRoom.tsx",
   "src/field-preview/QuickAdd.tsx",
   "src/field-preview/BusinessLogo.tsx",
