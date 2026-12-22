@@ -6,15 +6,25 @@ const read = (p) => fs.readFileSync(path.join(root, p));
 const json = (p) => JSON.parse(read(p));
 const { expo } = json("app.json"),
   eas = json("eas.json");
-assert.equal(expo.updates.enabled, false);
-assert.equal(expo.updates.url, undefined);
+const live = process.argv.includes("--testflight");
+assert.equal(expo.updates.enabled, live);
+assert.equal(expo.runtimeVersion, live ? "kirei-field-ios-r1" : undefined);
+assert.equal(
+  expo.updates.url,
+  live ? "https://u.expo.dev/3b4cb8dc-1952-4a78-89e4-e8d987868f86" : undefined,
+);
+assert.equal(expo.updates.checkAutomatically, live ? "ON_LOAD" : "NEVER");
+assert.equal(eas.build.fieldtest.environment, "preview");
 assert.equal(expo.version, json("src/field-preview/version.json").version);
 assert.equal(expo.ios.bundleIdentifier, "com.kireihq.app");
 assert.equal(expo.android.package, "com.kireihq.app");
 assert.equal(eas.submit.fieldtest.android.track, "internal");
 assert.equal(eas.submit.fieldtest.ios.ascAppId, "6773209964");
 assert.deepEqual(Object.keys(eas.build), ["fieldtest"]);
-assert.equal(eas.build.fieldtest.channel, undefined);
+assert.equal(
+  eas.build.fieldtest.channel,
+  live ? "field-testflight" : undefined,
+);
 assert.equal(json("package.json").main, "index.js");
 for (const f of fs.readdirSync(root))
   assert(
@@ -47,6 +57,10 @@ for (const os of ["ios", "android"]) {
     process.argv.includes("--testflight"),
   );
   assert(source.includes(approved));
+  assert(
+    source.includes("work_order_updates") &&
+      source.includes("related_work_order_id"),
+  );
   assert(!/inv_[0-9a-f]{32}/.test(source));
   assert(
     !/WO-\d{3,}|huwlasrvbtbyxvmmfpwm|kireihq\.com|\/Users\/|EXPO_PUBLIC_SUPABASE|invoicer\.crownroofers/.test(

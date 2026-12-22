@@ -1,0 +1,322 @@
+export type RoomData = {
+  role: string;
+  job: {
+    number: string;
+    title: string;
+    property_address: string | null;
+    description: string | null;
+    scheduled_date: string | null;
+    status: string;
+    worker_notes: string | null;
+  };
+  messages: {
+    id: string;
+    author: string;
+    mine: boolean;
+    content: string;
+    created_at: string;
+  }[];
+  tasks: {
+    id: string;
+    title: string;
+    due_date: string | null;
+    assignee: string | null;
+    status: string;
+    canUpdate: boolean;
+    updated_at: string;
+  }[];
+  people: { id: string; name: string }[];
+  materials: {
+    id: string;
+    name: string;
+    qty: number;
+    unit: string | null;
+    unit_cost?: number;
+  }[];
+  currency: string;
+  canPost: boolean;
+  canAssign: boolean;
+};
+export type RoomAPI = {
+  load: (jobId: string) => Promise<RoomData>;
+  post: (jobId: string, text: string, requestId: string) => Promise<void>;
+  createTask: (
+    jobId: string,
+    title: string,
+    assigneeId: string | null,
+    dueDate: string | null,
+    requestId: string,
+  ) => Promise<void>;
+  setDone: (
+    jobId: string,
+    taskId: string,
+    updatedAt: string,
+    done: boolean,
+  ) => Promise<void>;
+  requestId: () => string;
+};
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { accountBusinesses, type Business } from "./access";
+
+const denied = (): never => {
+  throw new Error("ACCESS");
+};
+function checked(value: string, max: number) {
+  const clean = value.trim();
+  if (!clean || clean.length > max || clean.includes("\0"))
+    throw Error("INVALID");
+  return clean;
+}
+function validDate(value: string | null) {
+  if (value === null) return;
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+    !Number.isFinite(Date.parse(value)) ||
+    new Date(value).toISOString().slice(0, 10) !== value
+  )
+    throw Error("INVALID");
+}
+const isManager = (role: string) => role === "owner" || role === "admin";
+export function jobRoom(
+  client: SupabaseClient,
+  uid: string,
+  business: Business,
+  current: () => boolean,
+  requestId: () => string,
+): RoomAPI {
+  const bid = business.id;
+  function active() {
+    if (!current()) denied();
+  }
+  async function context(id: string) {
+    active();
+    const role = (await accountBusinesses(client, uid)).find(
+      (b) => b.id === bid,
+    )?.role;
+    if (!role || role !== business.role) return denied();
+    const { data: row } = await client
+      .from("work_orders")
+      .select(
+        "number,title,status,description,property_address,scheduled_date,worker_notes,assigned_to_profile_id",
+      )
+      .eq("id", id)
+      .eq("business_id", bid)
+      .maybeSingle()
+      .throwOnError();
+    if (!row) return denied();
+    const { assigned_to_profile_id, ...job } = row;
+    const { data: links } = await client
+      .from("work_order_assignments")
+      .select("member_profile_id")
+      .eq("work_order_id", id)
+      .eq("business_id", bid)
+      .throwOnError();
+    const assigned = new Set(links.map((l) => l.member_profile_id));
+    if (assigned_to_profile_id) assigned.add(assigned_to_profile_id);
+    const { data: profiles } = await client
+      .from("member_profiles")
+      .select("id,user_id,name")
+      .eq("business_id", bid)
+      .eq("is_active", true)
+      .throwOnError();
+    const workers = new Set(
+      profiles
+        .filter((p) => p.user_id && assigned.has(p.id))
+        .map((p) => p.user_id),
+    );
+    if (role === "worker" && !workers.has(uid)) return denied();
+    const names = new Map<string, string>(
+      profiles
+        .filter((p) => p.user_id && p.name)
+        .map((p) => [p.user_id, p.name]),
+    );
+    const manager = isManager(role);
+    const { data: company } = await client
+      .from("businesses")
+      .select("user_id,currency")
+      .eq("id", bid)
+      .single()
+      .throwOnError();
+    const people = new Map<string, string>();
+    if (manager) {
+      people.set(
+        company.user_id,
+        names.get(company.user_id) || "Business owner",
+      );
+      const { data: members } = await client
+        .from("business_members")
+        .select("user_id,email,role")
+        .eq("business_id", bid)
+        .eq("status", "active")
+        .throwOnError();
+      for (const m of members) {
+        if (
+          m.user_id &&
+          (["admin", "editor"].includes(m.role) ||
+            (m.role === "worker" && workers.has(m.user_id)))
+        ) {
+          people.set(m.user_id, names.get(m.user_id) || m.email);
+        }
+      }
+    }
+    active();
+    return {
+      role,
+      job,
+      names,
+      people,
+      manager,
+      currency: company.currency as string,
+    };
+  }
+  // A retry may follow a successful write whose response was lost. Never upsert
+  // against an existing message or task, and only accept an identical receipt.
+  async function append(
+    table: "tasks" | "work_order_updates",
+    record: Record<string, string | null>,
+  ) {
+    active();
+    const { data, error } = await client
+      .from(table)
+      .insert(record)
+      .select("id")
+      .single();
+    if (!error && data?.id === record.id) return;
+    if (error?.code !== "23505") throw Error("SAVE");
+    const { data: receipt } = await client
+      .from(table)
+      .select(Object.keys(record).join(","))
+      .eq("id", record.id)
+      .eq("business_id", bid)
+      .maybeSingle()
+      .throwOnError();
+    if (
+      !receipt ||
+      !Object.entries(record).every(([k, v]) => Reflect.get(receipt, k) === v)
+    )
+      throw Error("CONFLICT");
+  }
+  return {
+    requestId,
+    async load(id) {
+      const { role, job, names, people, manager, currency } = await context(id);
+      const tasks = client
+        .from("tasks")
+        .select("id,title,status,due_date,assignee_user_id,updated_at")
+        .eq("business_id", bid)
+        .eq("related_work_order_id", id)
+        .order("due_date", { nullsFirst: false })
+        .order("id");
+      if (role === "worker") tasks.eq("assignee_user_id", uid);
+      const [updates, todo, materials] = await Promise.all([
+        client
+          .from("work_order_updates")
+          .select("id,author_user_id,content,created_at")
+          .eq("business_id", bid)
+          .eq("work_order_id", id)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .limit(100)
+          .throwOnError(),
+        tasks.throwOnError(),
+        client
+          .from("job_materials")
+          .select(
+            (manager
+              ? "id,name,qty,unit,unit_cost"
+              : "id,name,qty,unit") as string,
+          )
+          .eq("business_id", bid)
+          .eq("work_order_id", id)
+          .order("added_at")
+          .throwOnError()
+          .overrideTypes<RoomData["materials"], { merge: false }>(),
+      ]);
+      active();
+      if (!materials.data) throw Error("LOAD");
+      return {
+        role,
+        job,
+        canPost: role !== "viewer",
+        canAssign: manager,
+        currency,
+        people: Array.from(people, ([id, name]) => ({ id, name })),
+        messages: updates.data.reverse().map((m) => ({
+          id: m.id,
+          author: names.get(m.author_user_id) || "Team member",
+          mine: m.author_user_id === uid,
+          content: m.content,
+          created_at: m.created_at,
+        })),
+        tasks: todo.data.map(({ assignee_user_id, ...task }) => ({
+          ...task,
+          assignee:
+            assignee_user_id === uid
+              ? "You"
+              : assignee_user_id
+                ? people.get(assignee_user_id) ||
+                  names.get(assignee_user_id) ||
+                  "Team member"
+                : null,
+          canUpdate: manager,
+        })),
+        materials: materials.data.map((m) => ({
+          id: m.id,
+          name: m.name,
+          qty: Number(m.qty),
+          unit: m.unit,
+          ...(manager && "unit_cost" in m
+            ? { unit_cost: Number(m.unit_cost) }
+            : {}),
+        })),
+      };
+    },
+    async post(id, text, key) {
+      const content = checked(text, 2000);
+      const { role, names } = await context(id);
+      if (role === "viewer") return denied();
+      await append("work_order_updates", {
+        id: key,
+        business_id: bid,
+        work_order_id: id,
+        author_user_id: uid,
+        content,
+        author_name: names.get(uid) || "Team member",
+      });
+    },
+    async createTask(id, text, assignee, due, key) {
+      const title = checked(text, 160);
+      validDate(due);
+      const { manager, people } = await context(id);
+      if (!manager || (assignee !== null && !people.has(assignee)))
+        return denied();
+      await append("tasks", {
+        id: key,
+        business_id: bid,
+        related_work_order_id: id,
+        created_by: uid,
+        title,
+        due_date: due,
+        assignee_user_id: assignee,
+      });
+    },
+    async setDone(id, taskId, updatedAt, done) {
+      const { manager } = await context(id);
+      if (!manager) return denied();
+      active();
+      const { data } = await client
+        .from("tasks")
+        .update({ status: done ? "done" : "todo" })
+        .eq("business_id", bid)
+        .eq("related_work_order_id", id)
+        .eq("id", taskId)
+        .eq("updated_at", updatedAt)
+        .in("status", done ? ["todo", "in_progress", "in_review"] : ["done"])
+        .select("id")
+        .maybeSingle()
+        .throwOnError();
+      if (!data) throw Error("CONFLICT");
+    },
+  };
+}

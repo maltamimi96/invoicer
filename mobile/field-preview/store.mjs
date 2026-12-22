@@ -44,6 +44,8 @@ for (const p of [
   "field-preview/Account.tsx",
   "field-preview/access.ts",
   "field-preview/session.ts",
+  "field-preview/room.ts",
+  "src/field-preview/JobRoom.tsx",
   "babel.config.js",
   "tsconfig.json",
   "package-lock.json",
@@ -91,7 +93,17 @@ write("app.json", {
     splash: expo.splash,
     userInterfaceStyle: "light",
     newArchEnabled: true,
-    updates: { enabled: false, checkAutomatically: "NEVER" },
+    ...(release
+      ? {
+          runtimeVersion: "kirei-field-ios-r1",
+          updates: {
+            enabled: true,
+            url: "https://u.expo.dev/3b4cb8dc-1952-4a78-89e4-e8d987868f86",
+            checkAutomatically: "ON_LOAD",
+            fallbackToCacheTimeout: 0,
+          },
+        }
+      : { updates: { enabled: false, checkAutomatically: "NEVER" } }),
     plugins: [["expo-secure-store", { faceIDPermission: prompt }]],
     ios: {
       bundleIdentifier: expo.ios.bundleIdentifier,
@@ -112,6 +124,7 @@ write("eas.json", {
   build: {
     fieldtest: {
       distribution: "store",
+      ...(release ? { channel: "field-testflight" } : {}),
       environment: "preview",
       autoIncrement: true,
       env: { EXPO_NO_CLIENT_ENV_VARS: "1", EXPO_NO_DOTENV: "1" },

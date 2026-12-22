@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
+import { jobRoom } from "../../mobile/field-preview/room";
 import { accountBusinesses, accountJobs } from "../../mobile/field-preview/access";
 
 const session = vi.hoisted(() => ({ client: null as SupabaseClient | null }));
@@ -199,10 +200,10 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
       const result = await accountJobs(person.accessClient, person.id, businessId);
       expect(result.business).toEqual({ id: businessId, name: "Synthetic Account Roofing", role: person.role });
       expect(ids(result.jobs)).toEqual(ids(localJobs));
-      expect(result.jobs).toEqual(expect.arrayContaining(localJobs));
+      for (const record of localJobs) expect(result.jobs).toContainEqual(expect.objectContaining(record));
       expect(Number.isNaN(Date.parse(result.asOf))).toBe(false);
-      // The account projection must not acquire titles, addresses or financial fields.
-      for (const job of result.jobs) expect(Object.keys(job).sort()).toEqual(["id", "number", "scheduled_date", "status"]);
+      // The account projection includes searchable site information but no private finances or customer data.
+      for (const job of result.jobs) expect(Object.keys(job).sort()).toEqual(["id", "number", "property_address", "scheduled_date", "status", "title"]);
     }
     const workerBusinesses = await accountBusinesses(worker.accessClient, worker.id);
     expect(workerBusinesses).toContainEqual({ id: businessId, name: "Synthetic Account Roofing", role: "worker" });
@@ -228,6 +229,59 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
       .select("id").eq("id", byNumber("ACCESS-UNASSIGNED").id).throwOnError();
     expect(unassignedRows).toEqual([]);
 
+    const room = async (person: typeof owner, current = () => true) => {
+      const membership = (await accountBusinesses(person.accessClient, person.id)).find(b => b.id === businessId)!;
+      return jobRoom(person.accessClient, person.id, membership, current, () => randomUUID());
+    };
+    const ownerRoom = await room(owner);
+    const workerRoom = await room(worker);
+    const adminRoom = await room(office[0]);
+    const viewerRoom = await room(office[2]);
+    const job = byNumber("ACCESS-DIRECT").id;
+    const otherJob = byNumber("ACCESS-JUNCTION").id;
+    const foreignJob = byNumber("ACCESS-FOREIGN").id;
+    await admin.from("job_materials").insert({business_id: businessId, work_order_id: job, name: "Test sheets", qty: 2, unit_cost: 4}).throwOnError();
+    expect((await ownerRoom.load(job)).materials[0].unit_cost).toBe(4);
+    expect((await workerRoom.load(job)).materials[0]).not.toHaveProperty("unit_cost");
+    expect((await workerRoom.load(otherJob)).canPost).toBe(true);
+    expect((await viewerRoom.load(job)).canPost).toBe(false);
+    await expect(viewerRoom.post(job, "Blocked", randomUUID())).rejects.toThrow("ACCESS");
+    await expect(workerRoom.load(byNumber("ACCESS-UNASSIGNED").id)).rejects.toThrow("ACCESS");
+    await expect(ownerRoom.load(foreignJob)).rejects.toThrow("ACCESS");
+    await expect(adminRoom.post(foreignJob, "Blocked", randomUUID())).rejects.toThrow("ACCESS");
+    const key = randomUUID();
+    await workerRoom.post(job, "On site", key);
+    await workerRoom.post(job, "On site", key);
+    await expect(workerRoom.post(job, "Different", key)).rejects.toThrow("CONFLICT");
+    const messages = (await ownerRoom.load(job)).messages;
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({content:"On site",mine:false});
+    expect((await workerRoom.load(job)).messages[0].mine).toBe(true);
+    expect((await ownerRoom.load(otherJob)).messages).toEqual([]);
+    const task = randomUUID();
+    const add = () => ownerRoom.createTask(job, "Inspect flashing", worker.id, "2027-01-12", task);
+    await add();
+    await add();
+    await expect(adminRoom.createTask(job,"Wrong worker",unassigned.id,null,randomUUID())).rejects.toThrow("ACCESS");
+    await expect(adminRoom.createTask(job,"Other company",foreignOwner.id,null,randomUUID())).rejects.toThrow("ACCESS");
+    await expect(workerRoom.createTask(job,"Self",worker.id,null,randomUUID())).rejects.toThrow("ACCESS");
+    await expect(ownerRoom.createTask(job,"Invalid date",worker.id,"2027-02-30",randomUUID())).rejects.toThrow("INVALID");
+    const mine = (await workerRoom.load(job)).tasks;
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({id:task,assignee:"You",due_date:"2027-01-12",canUpdate:false});
+    await expect(workerRoom.setDone(job,task,mine[0].updated_at,true)).rejects.toThrow("ACCESS");
+    await expect(ownerRoom.setDone(otherJob,task,mine[0].updated_at,true)).rejects.toThrow("CONFLICT");
+    await adminRoom.setDone(job,task,mine[0].updated_at,true);
+    const done = (await ownerRoom.load(job)).tasks[0];
+    expect(done.status).toBe("done");
+    await expect(ownerRoom.setDone(job,task,mine[0].updated_at,false)).rejects.toThrow("CONFLICT");
+    await ownerRoom.setDone(job,task,done.updated_at,false);
+    expect((await workerRoom.load(job)).tasks[0].status).toBe("todo");
+    const closed = await room(owner, () => false);
+    await expect(closed.post(job, "Stale", randomUUID())).rejects.toThrow("ACCESS");
+    await admin.from("work_order_assignments").delete().eq("work_order_id",otherJob).eq("member_profile_id", profileId).throwOnError();
+    await expect(workerRoom.post(otherJob,"Reassigned",randomUUID())).rejects.toThrow("ACCESS");
+
     // Changing the selected business must re-evaluate this account's role.
     await admin.from("business_members").insert({
       business_id: otherBusinessId, user_id: owner.id, email: owner.email,
@@ -249,6 +303,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     const { data: removedRows } = await worker.client.from("work_orders")
       .select("id").eq("business_id", businessId).throwOnError();
     expect(removedRows).toEqual([]);
+    await expect(workerRoom.load(job)).rejects.toThrow("ACCESS");
     // All synthetic data is disposed with the GitHub-hosted test stack.
-  });
+  }, 60000);
 });

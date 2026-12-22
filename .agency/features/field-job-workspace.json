@@ -1,0 +1,11 @@
+{
+ "owner":"web-lead",
+ "outcome":"Use real work orders, company-visible job updates, tasks and recorded materials in the internal iOS build.",
+ "scope":"Native field screen, scoped existing tables, isolated iOS update channel and hosted regressions.",
+ "risks":"Job or company confusion, broad existing update visibility, stale writes, duplicate tasks and accidental production updates.",
+ "recovery":"Expire this TestFlight build or roll the isolated iOS channel back to its embedded bundle. Preserve submitted records.",
+ "acceptance":{
+ "Check deployment opt-out and scope.":["guard","specs"],
+ "Verify synthetic accounts, cross-business denial, assignment revocation, owner and admin task posting and stale-write rejection, retries, role-based cost projection, native bundle isolation, CI and review.":["unit","browser","database","build","bundle","typecheck","changed-lint"]
+ }
+}

@@ -25,9 +25,12 @@ import {
   CalendarDays,
 } from "lucide-react-native";
 import Chat, { type Message, type Draft } from "./Chat";
+import type { RoomAPI } from "../../field-preview/room";
 type Snapshot = { jobs: Job[]; asOf: string };
 type Job = {
   id?: string;
+  title?: string;
+  property_address?: string | null;
   number: string;
   status: string;
   scheduled_date: string | null;
@@ -50,6 +53,12 @@ const date = (j: Job) =>
     : "Not scheduled";
 const filters = ["All", "Active", "Draft", "Completed"];
 type Controls = {
+  Room?: React.ComponentType<{
+    api: RoomAPI;
+    jobId: string;
+    initial: "Chat" | "Overview";
+  }>;
+  room?: RoomAPI;
   refresh?: () => void;
   busy?: boolean;
   account?: { name: string; role: string };
@@ -68,6 +77,8 @@ export default function App({
 }
 function Workspace({
   jobs,
+  Room,
+  room,
   asOf,
   refresh,
   busy,
@@ -141,7 +152,10 @@ function Workspace({
         (filter === "Active"
           ? ["in_progress", "assigned"].includes(j.status)
           : label(j) === filter)) &&
-      j.number.toLowerCase().includes(query.trim().toLowerCase()),
+      [j.number, j.title, j.property_address]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
   );
   if (tab === "Schedule")
     filtered.sort((a, b) =>
@@ -271,7 +285,7 @@ function Workspace({
                 onPress={() =>
                   Alert.alert(
                     "Sign out of Kirei?",
-                    "Your private notes and connection will be cleared.",
+                    "Your connection and unsaved drafts will be cleared.",
                     [
                       { text: "Cancel", style: "cancel" },
                       {
@@ -286,16 +300,18 @@ function Workspace({
                 <Text style={s.title}>Sign out</Text>
               </Pressable>
             )}
-            <Text style={s.title}>About this test</Text>
+            <Text style={s.title}>About Kirei</Text>
             <Text style={s.sub}>
-              Kirei Field {release.version} · {jobs.length} work orders{"\n"}
+              Kirei Field {release.version} ({release.build}) · {jobs.length}{" "}
+              work orders{"\n"}
               {refresh ? "Last refreshed" : "Snapshot from"}{" "}
               {new Date(asOf).toLocaleString("en-AU")}
               {refresh && jobs.length === 200 ? " · Latest 200 only" : ""}
             </Text>
             <Text style={s.sub}>
-              Job records are read only. Chats are private notes on this phone.
-              Locking or switching workspaces clears them.
+              {room
+                ? "Job updates and tasks are shared company records. Locking clears unsent drafts."
+                : "Chats are private notes on this phone. Locking clears them."}
             </Text>
           </ScrollView>
         ) : !job ? (
@@ -308,7 +324,11 @@ function Workspace({
                   onChangeText={search}
                   accessibilityLabel="Search work order number"
                   accessibilityRole="search"
-                  placeholder="Search work order number"
+                  placeholder={
+                    room
+                      ? "Search jobs, numbers or addresses"
+                      : "Search work order number"
+                  }
                   placeholderTextColor="#526682"
                   style={{ flex: 1, minHeight: 48, color: navy }}
                 />
@@ -343,8 +363,12 @@ function Workspace({
               <Text style={s.sub}>
                 {filtered.length}{" "}
                 {tab === "Chats"
-                  ? "job chats · Private notes only"
-                  : "work orders · Read only"}
+                  ? room
+                    ? "job chats · Company updates"
+                    : "job chats · Private notes only"
+                  : room
+                    ? "work orders"
+                    : "work orders · Read only"}
               </Text>
             </View>
             <FlatList
@@ -392,6 +416,19 @@ function Workspace({
                     <Text style={s.sub}>
                       {label(j)} · {tab === "Schedule" ? j.number : date(j)}
                     </Text>
+                    {!!j.title && (
+                      <Text
+                        numberOfLines={2}
+                        style={{ color: navy, fontWeight: "600" }}
+                      >
+                        {j.title}
+                      </Text>
+                    )}
+                    {!!j.property_address && (
+                      <Text numberOfLines={2} style={s.sub}>
+                        {j.property_address}
+                      </Text>
+                    )}
                     {tab === "Chats" &&
                       !!threads[jobKey(j)]?.messages.length && (
                         <Text numberOfLines={1} style={{ color: blue }}>
@@ -404,6 +441,13 @@ function Workspace({
               )}
             />
           </>
+        ) : Room && room && job.id ? (
+          <Room
+            key={job.id}
+            jobId={job.id}
+            api={room}
+            initial={tab === "Chats" ? "Chat" : "Overview"}
+          />
         ) : details ? (
           <ScrollView contentContainerStyle={{ padding: 18, gap: 16 }}>
             <Text style={[s.title, { fontSize: 26 }]}>{job.number}</Text>

@@ -25,6 +25,9 @@ import {
 } from "lucide-react-native";
 import * as SecureStore from "expo-secure-store";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { jobRoom } from "./room";
+import { uuid } from "expo-modules-core";
+import JobRoom from "../src/field-preview/JobRoom";
 import App from "../src/field-preview/App";
 import {
   accountBusinesses,
@@ -315,6 +318,24 @@ function Gate({ url, publicKey }: Config) {
     }
   }
   const account = workspace?.business;
+  const room = React.useMemo(() => {
+    const c = connection.current;
+    if (!account || !c) return undefined;
+    let open = true;
+    return {
+      api: jobRoom(
+        c.client,
+        c.uid,
+        account,
+        () => open && connection.current === c,
+        uuid.v4,
+      ),
+      close: () => {
+        open = false;
+      },
+    };
+  }, [account?.id, account?.role]);
+  useEffect(() => () => room?.close(), [room]);
   return (
     <View style={{ flex: 1, backgroundColor: navy }}>
       {workspace && account ? (
@@ -322,6 +343,8 @@ function Gate({ url, publicKey }: Config) {
           key={account.id + account.role}
           snapshot={workspace}
           account={account}
+          room={room?.api}
+          Room={JobRoom}
           busy={busy}
           refresh={() => void choose(account.id)}
           close={() => void signOut()}
@@ -330,7 +353,7 @@ function Gate({ url, publicKey }: Config) {
               ? () =>
                   Alert.alert(
                     "Switch business?",
-                    "Private notes on this phone will be cleared.",
+                    "Unsaved drafts will be cleared. Posted updates stay with the job.",
                     [
                       { text: "Cancel" },
                       { text: "Switch", onPress: () => void choose() },

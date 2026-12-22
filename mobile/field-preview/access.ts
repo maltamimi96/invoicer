@@ -10,6 +10,8 @@ export type AccountData = {
   jobs: {
     id: string;
     number: string;
+    title: string;
+    property_address: string | null;
     status: string;
     scheduled_date: string | null;
   }[];
@@ -85,7 +87,9 @@ export async function accountJobs(
   // against the caller's profiles before rendering any worker data.
   const { data } = await client
     .from("work_orders")
-    .select("id,number,status,scheduled_date,assigned_to_profile_id")
+    .select(
+      "id,number,title,property_address,status,scheduled_date,assigned_to_profile_id",
+    )
     .eq("business_id", business.id)
     .order("created_at", { ascending: false })
     .limit(200)
@@ -120,11 +124,15 @@ export async function accountJobs(
   return {
     business,
     asOf: new Date().toISOString(),
-    jobs: rows.map(({ id, number, status, scheduled_date }) => ({
-      id,
-      number,
-      status,
-      scheduled_date,
-    })),
+    jobs: rows.map(
+      ({ id, number, title, property_address, status, scheduled_date }) => ({
+        title,
+        property_address,
+        id,
+        number,
+        status,
+        scheduled_date,
+      }),
+    ),
   };
 }

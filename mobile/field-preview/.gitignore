@@ -13,3 +13,5 @@
 !Account.tsx
 !session.ts
 !session.test.mjs
+!room.ts
+!field-channel.mjs
