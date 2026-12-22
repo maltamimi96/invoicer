@@ -13,6 +13,7 @@ const root = path.resolve(
 );
 const mock = `
 import React from "react"
+export const Modal=()=>null,Image=()=>null,ActivityIndicator=()=>null,useSafeAreaInsets=()=>({bottom:0}),AppState={currentState:"active",addEventListener:()=>({remove(){}})}
 export const Alert={alert(){}},StyleSheet={create:s=>s},Platform={OS:"android"},useWindowDimensions=()=>({width:innerWidth,fontScale:1})
 const sub=()=>({remove(){}})
 export const BackHandler={addEventListener:(_,cb)=>{window.backKey=cb;return sub()}},Keyboard={isVisible:()=>false,addListener:sub},AccessibilityInfo={isReduceTransparencyEnabled:async()=>false,addEventListener:sub}

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  AppState,
   ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
@@ -69,6 +70,7 @@ export default function QuickAdd({
   onCreate,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const [masked, mask] = useState(AppState.currentState !== "active");
   const manager = role === "owner" || role === "admin";
   const allowed = ["owner", "admin", "editor", "worker"].includes(role);
   const [mode, setMode] = useState<Mode>("menu"),
@@ -83,7 +85,11 @@ export default function QuickAdd({
     alive = useRef(true);
   useEffect(() => {
     alive.current = true;
+    const lifecycle = AppState.addEventListener("change", (state) =>
+      mask(state !== "active"),
+    );
     return () => {
+      lifecycle.remove();
       alive.current = false;
     };
   }, []);
@@ -113,7 +119,14 @@ export default function QuickAdd({
     }
   }
   async function save() {
-    if (lock.current || !canCreate || !review) return;
+    if (
+      AppState.currentState !== "active" ||
+      masked ||
+      lock.current ||
+      !canCreate ||
+      !review
+    )
+      return;
     lock.current = true;
     setBusy(true);
     setError("");
@@ -168,306 +181,313 @@ export default function QuickAdd({
       onRequestClose={close}
       statusBarTranslucent
     >
-      <KeyboardAvoidingView
-        style={s.overlay}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <Pressable
-          accessibilityLabel="Dismiss New menu"
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={close}
-          style={StyleSheet.absoluteFill}
-        />
+      {masked ? (
         <View
           accessibilityViewIsModal
-          style={[
-            s.sheet,
-            {
-              paddingBottom: Math.max(insets.bottom, 12),
-              marginTop: insets.top + 12,
-            },
-          ]}
+          style={{ flex: 1, backgroundColor: C.navy }}
+        />
+      ) : (
+        <KeyboardAvoidingView
+          style={s.overlay}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
         >
-          <View style={s.handle} />
-          <View style={s.header}>
-            {mode !== "menu" && (
+          <Pressable
+            accessibilityLabel="Dismiss New menu"
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={close}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            accessibilityViewIsModal
+            style={[
+              s.sheet,
+              {
+                paddingBottom: Math.max(insets.bottom, 12),
+                marginTop: insets.top + 12,
+              },
+            ]}
+          >
+            <View style={s.handle} />
+            <View style={s.header}>
+              {mode !== "menu" && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Back to New menu"
+                  disabled={busy}
+                  onPress={() => navigate("menu")}
+                  style={s.iconButton}
+                >
+                  <ArrowLeft size={21} color={C.navy} />
+                </Pressable>
+              )}
+              <View style={s.headingCopy}>
+                <Text accessibilityRole="header" style={s.heading}>
+                  {heading}
+                </Text>
+                <Text style={s.business}>{business}</Text>
+              </View>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Back to New menu"
+                accessibilityLabel="Close New menu"
                 disabled={busy}
-                onPress={() => navigate("menu")}
-                style={s.iconButton}
+                onPress={close}
+                style={[s.iconButton, busy && s.disabled]}
               >
-                <ArrowLeft size={21} color={C.navy} />
+                <X size={22} color={C.muted} />
               </Pressable>
-            )}
-            <View style={s.headingCopy}>
-              <Text accessibilityRole="header" style={s.heading}>
-                {heading}
-              </Text>
-              <Text style={s.business}>{business}</Text>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close New menu"
-              disabled={busy}
-              onPress={close}
-              style={[s.iconButton, busy && s.disabled]}
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              style={s.scroll}
+              contentContainerStyle={s.content}
             >
-              <X size={22} color={C.muted} />
-            </Pressable>
-          </View>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            style={s.scroll}
-            contentContainerStyle={s.content}
-          >
-            {!allowed ? (
-              <Text style={s.explanation}>
-                Your role has read-only access. Creating jobs, updates and tasks
-                is unavailable.
-              </Text>
-            ) : (
-              <>
-                {mode === "menu" && (
-                  <>
-                    <Text style={s.explanation}>
-                      Start a job conversation or add to an existing job.
-                    </Text>
-                    {manager && (
-                      <Action
-                        label="New job chat"
-                        hint="Create a draft work order, then open its updates."
-                        icon={<BriefcaseBusiness size={23} color={C.blue} />}
-                        onPress={() => navigate("create")}
-                      />
-                    )}
-                    <Action
-                      label="Job update"
-                      hint="Choose an existing job and write a company-visible update."
-                      icon={<MessageSquare size={23} color={C.blue} />}
-                      onPress={() => navigate("Chat")}
-                    />
-                    {manager && (
-                      <Action
-                        label="Assign a task"
-                        hint="Choose a job, then set the task and assignee."
-                        icon={<ClipboardList size={23} color={C.blue} />}
-                        onPress={() => navigate("Task")}
-                      />
-                    )}
-                    {!manager && (
-                      <Text style={s.hint}>
-                        New work orders and task assignments are managed by
-                        owners and admins.
-                      </Text>
-                    )}
-                  </>
-                )}
-                {(mode === "Chat" || mode === "Task") && (
-                  <>
-                    <Text style={s.explanation}>
-                      {mode === "Chat"
-                        ? "Select the job for your update. Updates are visible across the company."
-                        : "Select the job for this task. You’ll enter its details next."}
-                    </Text>
-                    <Text style={s.label}>Find a job</Text>
-                    <View style={s.search}>
-                      <Search size={18} color={C.muted} />
-                      <TextInput
-                        accessibilityLabel="Search existing jobs"
-                        placeholder="Number, title or address"
-                        placeholderTextColor={C.muted}
-                        value={query}
-                        onChangeText={setQuery}
-                        autoCorrect={false}
-                        style={s.searchInput}
-                      />
-                    </View>
-                    <Text style={s.hint}>
-                      {visible.length} {visible.length === 1 ? "job" : "jobs"}{" "}
-                      available
-                    </Text>
-                    {visible.map((job) => (
-                      <Pressable
-                        key={job.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${mode === "Task" ? "Assign task to" : "Write update for"} job ${job.number}`}
-                        onPress={() => {
-                          if (!lock.current) {
-                            lock.current = true;
-                            try {
-                              onPick(job.id, mode);
-                            } catch {
-                              setError("Could not open that job. Try again.");
-                            } finally {
-                              lock.current = false;
-                            }
-                          }
-                        }}
-                        style={({ pressed }) => [s.job, pressed && s.pressed]}
-                      >
-                        <View style={s.jobCopy}>
-                          <Text style={s.jobNumber}>{job.number}</Text>
-                          {!!job.title && (
-                            <Text style={s.jobTitle}>{job.title}</Text>
-                          )}
-                          {!!job.property_address && (
-                            <Text style={s.hint}>{job.property_address}</Text>
-                          )}
-                        </View>
-                        <ChevronRight size={20} color={C.blue} />
-                      </Pressable>
-                    ))}
-                    {!visible.length && (
-                      <View style={s.empty}>
-                        <Search size={27} color={C.muted} />
-                        <Text style={s.explanation}>
-                          {query.trim()
-                            ? "No jobs match this search."
-                            : "No accessible jobs are available. Refresh your job list and try again."}
-                        </Text>
-                      </View>
-                    )}
-                  </>
-                )}
-                {mode === "create" && manager && (
-                  <>
-                    <View style={s.notice}>
-                      <Text style={s.noticeTitle}>
-                        This creates a real draft work order
-                      </Text>
+              {!allowed ? (
+                <Text style={s.explanation}>
+                  Your role has read-only access. Creating jobs, updates and
+                  tasks is unavailable.
+                </Text>
+              ) : (
+                <>
+                  {mode === "menu" && (
+                    <>
                       <Text style={s.explanation}>
-                        The draft will be saved to {business} with a separate
-                        mobile reference. It will appear in the business job
-                        list.
+                        Start a job conversation or add to an existing job.
                       </Text>
-                    </View>
-                    {review ? (
-                      <View style={s.review}>
-                        <Text style={s.label}>Job title</Text>
-                        <Text style={s.reviewValue}>{title.trim()}</Text>
-                        <Text style={s.label}>Site address</Text>
-                        <Text style={s.reviewValue}>
-                          {address.trim() || "Not provided"}
-                        </Text>
-                        <Text style={s.label}>Scheduled date</Text>
-                        <Text style={s.reviewValue}>
-                          {due || "Not scheduled"}
-                        </Text>
-                        <Text style={s.label}>Status</Text>
-                        <Text style={s.reviewValue}>Draft</Text>
-                        {busy && (
-                          <View style={s.saving}>
-                            <ActivityIndicator color={C.blue} />
-                            <Text
-                              accessibilityLiveRegion="polite"
-                              style={s.explanation}
-                            >
-                              Saving draft work order…
-                            </Text>
-                          </View>
-                        )}
-                        {button(
-                          busy ? "Saving draft…" : "Save draft work order",
-                          () => void save(),
-                          true,
-                          !canCreate,
-                        )}
-                        {button(
-                          "Edit draft details",
-                          () => setReview(false),
-                          false,
-                          busy,
-                        )}
-                      </View>
-                    ) : (
-                      <>
-                        <Text style={s.label}>Job title · Required</Text>
-                        <TextInput
-                          accessibilityLabel="New job title"
-                          placeholder="Describe the work"
-                          placeholderTextColor={C.muted}
-                          value={title}
-                          onChangeText={setTitle}
-                          maxLength={160}
-                          style={s.input}
+                      {manager && (
+                        <Action
+                          label="New job chat"
+                          hint="Create a draft work order, then open its updates."
+                          icon={<BriefcaseBusiness size={23} color={C.blue} />}
+                          onPress={() => navigate("create")}
                         />
-                        <Text style={s.label}>Site address · Optional</Text>
-                        <TextInput
-                          accessibilityLabel="New job site address"
-                          placeholder="Street address"
-                          placeholderTextColor={C.muted}
-                          value={address}
-                          onChangeText={setAddress}
-                          maxLength={300}
-                          multiline
-                          style={s.input}
+                      )}
+                      <Action
+                        label="Job update"
+                        hint="Choose an existing job and write a company-visible update."
+                        icon={<MessageSquare size={23} color={C.blue} />}
+                        onPress={() => navigate("Chat")}
+                      />
+                      {manager && (
+                        <Action
+                          label="Assign a task"
+                          hint="Choose a job, then set the task and assignee."
+                          icon={<ClipboardList size={23} color={C.blue} />}
+                          onPress={() => navigate("Task")}
                         />
-                        <Text style={s.label}>Scheduled date · Optional</Text>
-                        <View style={s.presets}>
-                          {[
-                            ["Unscheduled", ""],
-                            ["Today", day(0)],
-                            ["Tomorrow", day(1)],
-                          ].map(([label, value]) => (
-                            <Pressable
-                              key={label}
-                              accessibilityRole="button"
-                              accessibilityLabel={label}
-                              accessibilityState={{ selected: due === value }}
-                              onPress={() => setDue(value)}
-                              style={[
-                                s.preset,
-                                due === value && s.presetSelected,
-                              ]}
-                            >
-                              {due === value && (
-                                <Check size={14} color={C.blue} />
-                              )}
-                              <Text style={s.presetText}>{label}</Text>
-                            </Pressable>
-                          ))}
-                        </View>
+                      )}
+                      {!manager && (
+                        <Text style={s.hint}>
+                          New work orders and task assignments are managed by
+                          owners and admins.
+                        </Text>
+                      )}
+                    </>
+                  )}
+                  {(mode === "Chat" || mode === "Task") && (
+                    <>
+                      <Text style={s.explanation}>
+                        {mode === "Chat"
+                          ? "Select the job for your update. Updates are visible across the company."
+                          : "Select the job for this task. You’ll enter its details next."}
+                      </Text>
+                      <Text style={s.label}>Find a job</Text>
+                      <View style={s.search}>
+                        <Search size={18} color={C.muted} />
                         <TextInput
-                          accessibilityLabel="New job scheduled date YYYY-MM-DD"
-                          placeholder="YYYY-MM-DD"
+                          accessibilityLabel="Search existing jobs"
+                          placeholder="Number, title or address"
                           placeholderTextColor={C.muted}
-                          value={due}
-                          onChangeText={setDue}
-                          maxLength={10}
-                          autoCapitalize="none"
+                          value={query}
+                          onChangeText={setQuery}
                           autoCorrect={false}
-                          style={s.input}
+                          style={s.searchInput}
                         />
-                        {!validDate(due) && (
-                          <Text accessibilityRole="alert" style={s.error}>
-                            Enter a valid date as YYYY-MM-DD, or choose
-                            Unscheduled.
+                      </View>
+                      <Text style={s.hint}>
+                        {visible.length} {visible.length === 1 ? "job" : "jobs"}{" "}
+                        available
+                      </Text>
+                      {visible.map((job) => (
+                        <Pressable
+                          key={job.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${mode === "Task" ? "Assign task to" : "Write update for"} job ${job.number}`}
+                          onPress={() => {
+                            if (!lock.current) {
+                              lock.current = true;
+                              try {
+                                onPick(job.id, mode);
+                              } catch {
+                                setError("Could not open that job. Try again.");
+                              } finally {
+                                lock.current = false;
+                              }
+                            }
+                          }}
+                          style={({ pressed }) => [s.job, pressed && s.pressed]}
+                        >
+                          <View style={s.jobCopy}>
+                            <Text style={s.jobNumber}>{job.number}</Text>
+                            {!!job.title && (
+                              <Text style={s.jobTitle}>{job.title}</Text>
+                            )}
+                            {!!job.property_address && (
+                              <Text style={s.hint}>{job.property_address}</Text>
+                            )}
+                          </View>
+                          <ChevronRight size={20} color={C.blue} />
+                        </Pressable>
+                      ))}
+                      {!visible.length && (
+                        <View style={s.empty}>
+                          <Search size={27} color={C.muted} />
+                          <Text style={s.explanation}>
+                            {query.trim()
+                              ? "No jobs match this search."
+                              : "No accessible jobs are available. Refresh your job list and try again."}
                           </Text>
-                        )}
-                        {button(
-                          "Review draft work order",
-                          () => setReview(true),
-                          true,
-                          !canCreate,
-                        )}
-                      </>
-                    )}
-                  </>
-                )}
-              </>
-            )}
-            {!!error && (
-              <Text accessibilityRole="alert" style={s.error}>
-                {error}
-              </Text>
-            )}
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
+                        </View>
+                      )}
+                    </>
+                  )}
+                  {mode === "create" && manager && (
+                    <>
+                      <View style={s.notice}>
+                        <Text style={s.noticeTitle}>
+                          This creates a real draft work order
+                        </Text>
+                        <Text style={s.explanation}>
+                          The draft will be saved to {business} with a separate
+                          mobile reference. It will appear in the business job
+                          list.
+                        </Text>
+                      </View>
+                      {review ? (
+                        <View style={s.review}>
+                          <Text style={s.label}>Job title</Text>
+                          <Text style={s.reviewValue}>{title.trim()}</Text>
+                          <Text style={s.label}>Site address</Text>
+                          <Text style={s.reviewValue}>
+                            {address.trim() || "Not provided"}
+                          </Text>
+                          <Text style={s.label}>Scheduled date</Text>
+                          <Text style={s.reviewValue}>
+                            {due || "Not scheduled"}
+                          </Text>
+                          <Text style={s.label}>Status</Text>
+                          <Text style={s.reviewValue}>Draft</Text>
+                          {busy && (
+                            <View style={s.saving}>
+                              <ActivityIndicator color={C.blue} />
+                              <Text
+                                accessibilityLiveRegion="polite"
+                                style={s.explanation}
+                              >
+                                Saving draft work order…
+                              </Text>
+                            </View>
+                          )}
+                          {button(
+                            busy ? "Saving draft…" : "Save draft work order",
+                            () => void save(),
+                            true,
+                            !canCreate,
+                          )}
+                          {button(
+                            "Edit draft details",
+                            () => setReview(false),
+                            false,
+                            busy,
+                          )}
+                        </View>
+                      ) : (
+                        <>
+                          <Text style={s.label}>Job title · Required</Text>
+                          <TextInput
+                            accessibilityLabel="New job title"
+                            placeholder="Describe the work"
+                            placeholderTextColor={C.muted}
+                            value={title}
+                            onChangeText={setTitle}
+                            maxLength={160}
+                            style={s.input}
+                          />
+                          <Text style={s.label}>Site address · Optional</Text>
+                          <TextInput
+                            accessibilityLabel="New job site address"
+                            placeholder="Street address"
+                            placeholderTextColor={C.muted}
+                            value={address}
+                            onChangeText={setAddress}
+                            maxLength={300}
+                            multiline
+                            style={s.input}
+                          />
+                          <Text style={s.label}>Scheduled date · Optional</Text>
+                          <View style={s.presets}>
+                            {[
+                              ["Unscheduled", ""],
+                              ["Today", day(0)],
+                              ["Tomorrow", day(1)],
+                            ].map(([label, value]) => (
+                              <Pressable
+                                key={label}
+                                accessibilityRole="button"
+                                accessibilityLabel={label}
+                                accessibilityState={{ selected: due === value }}
+                                onPress={() => setDue(value)}
+                                style={[
+                                  s.preset,
+                                  due === value && s.presetSelected,
+                                ]}
+                              >
+                                {due === value && (
+                                  <Check size={14} color={C.blue} />
+                                )}
+                                <Text style={s.presetText}>{label}</Text>
+                              </Pressable>
+                            ))}
+                          </View>
+                          <TextInput
+                            accessibilityLabel="New job scheduled date YYYY-MM-DD"
+                            placeholder="YYYY-MM-DD"
+                            placeholderTextColor={C.muted}
+                            value={due}
+                            onChangeText={setDue}
+                            maxLength={10}
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                            style={s.input}
+                          />
+                          {!validDate(due) && (
+                            <Text accessibilityRole="alert" style={s.error}>
+                              Enter a valid date as YYYY-MM-DD, or choose
+                              Unscheduled.
+                            </Text>
+                          )}
+                          {button(
+                            "Review draft work order",
+                            () => setReview(true),
+                            true,
+                            !canCreate,
+                          )}
+                        </>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+              {!!error && (
+                <Text accessibilityRole="alert" style={s.error}>
+                  {error}
+                </Text>
+              )}
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      )}
     </Modal>
   );
 }
