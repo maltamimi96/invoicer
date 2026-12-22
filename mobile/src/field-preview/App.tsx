@@ -67,7 +67,8 @@ function Workspace({
   failed,
   close,
 }: Snapshot & Controls) {
-  const [job, open] = useState<Job | null>(null);
+  const [selection, open] = useState<string | null>(null);
+  const job = jobs.find((item) => item.number === selection) ?? null;
   const [details, show] = useState(false);
   const [tab, switchTab] = useState<Tab>("Chats");
   const offsets = React.useRef<Record<Tab, number>>({
@@ -89,6 +90,13 @@ function Workspace({
     save({ ...preferences, [tab]: { query, filter: value } });
   };
   const [fromList, direct] = useState(false);
+  React.useEffect(() => {
+    if (selection && !job) {
+      open(null);
+      show(false);
+      direct(false);
+    }
+  }, [selection, job]);
   const [recent, prioritize] = useState<string[]>([]);
   const [threads, set] = useState<Record<string, Thread>>({});
   const thread = (job && threads[job.number]) || empty;
@@ -341,7 +349,7 @@ function Workspace({
                   onPress={() => {
                     direct(tab !== "Chats");
                     show(tab !== "Chats");
-                    open(j);
+                    open(j.number);
                   }}
                 >
                   <View style={s.icon}>

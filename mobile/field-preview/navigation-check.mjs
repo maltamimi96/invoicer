@@ -13,7 +13,7 @@ const root = path.resolve(
 );
 const mock = `
 import React from "react"
-export const StyleSheet={create:s=>s},Platform={OS:"android"},useWindowDimensions=()=>({width:innerWidth,fontScale:1})
+export const Alert={alert(){}},StyleSheet={create:s=>s},Platform={OS:"android"},useWindowDimensions=()=>({width:innerWidth,fontScale:1})
 const sub=()=>({remove(){}})
 export const BackHandler={addEventListener:(_,cb)=>{window.backKey=cb;return sub()}},Keyboard={isVisible:()=>false,addListener:sub},AccessibilityInfo={isReduceTransparencyEnabled:async()=>false,addEventListener:sub}
 export const View=({children})=>React.createElement('div',null,children),Text=({children})=>React.createElement('span',null,children)
@@ -43,7 +43,7 @@ const result = await build({
       load(id) {
         if (id.endsWith("/mock-field.js")) return mock;
         if (id === entry)
-          return `import React from 'react';import {createRoot} from 'react-dom/client';import App from './mobile/src/field-preview/App';createRoot(document.body).render(React.createElement(App,{snapshot:window.snapshot}))`;
+          return `import React from 'react';import {createRoot} from 'react-dom/client';import App from './mobile/src/field-preview/App';const root=createRoot(document.body);window.update=(snapshot)=>root.render(React.createElement(App,{snapshot}));window.update(window.snapshot)`;
       },
     },
   ],
@@ -101,6 +101,23 @@ try {
     jobs.jobs.filter((j) => ["in_progress", "assigned"].includes(j.status))
       .length,
   );
+  await tab("Chats");
+  await rows.first().getByRole("button").click();
+  await p.evaluate(() =>
+    window.update({
+      ...window.snapshot,
+      jobs: window.snapshot.jobs.map((j, i) =>
+        i === 0 ? { ...j, status: "reviewed" } : j,
+      ),
+    }),
+  );
+  await p.getByText("Reviewed", { exact: true }).waitFor();
+  await p.evaluate(() =>
+    window.update({ ...window.snapshot, jobs: window.snapshot.jobs.slice(1) }),
+  );
+  await p.getByRole("tab", { name: "Chats" }).waitFor();
+  assert.equal(await rows.count(), jobs.jobs.length - 1);
+  assert.equal(await p.getByPlaceholder("Private note").count(), 0);
   assert.deepEqual(errors, []);
   console.log("Navigation logic passed");
 } finally {
