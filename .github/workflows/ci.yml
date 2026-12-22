@@ -63,6 +63,25 @@ jobs:
           EXPO_OFFLINE: "1"
           EXPO_NO_TELEMETRY: "1"
 
+      - name: Verify isolated field-test store packages
+        working-directory: mobile
+        env:
+          EXPO_OFFLINE: "1"
+          EXPO_NO_TELEMETRY: "1"
+          EXPO_NO_DOTENV: "1"
+          EXPO_NO_CLIENT_ENV_VARS: "1"
+        run: |
+          stage=$(node field-preview/store.mjs)
+          cp -a node_modules "$stage/"
+          (
+            cd "$stage"
+            ./node_modules/.bin/tsc --noEmit
+            for os in ios android; do
+              ./node_modules/.bin/expo export --platform "$os" --max-workers 2 --output-dir "dist-$os"
+            done
+          )
+          node field-preview/store-check.mjs "$stage"
+
       - name: Test
         run: npm test
 

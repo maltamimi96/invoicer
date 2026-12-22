@@ -1,0 +1,11 @@
+*
+!.gitignore
+!build.sh
+!check.mjs
+!index.html
+!serve.mjs
+!snapshot.mjs
+!store.mjs
+!Import.tsx
+!store-check.mjs
+!navigation-check.mjs

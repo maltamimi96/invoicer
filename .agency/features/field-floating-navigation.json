@@ -1,0 +1,11 @@
+{
+ "owner":"web-lead",
+ "outcome":"Use the same floating navigation in iOS and Android Kirei Field tests.",
+ "scope":"Native work orders, per-job notes, schedule, shortcuts and isolated test package.",
+ "risks":"Private snapshot in store package, wrong record on return, keyboard overlap and unintended live release.",
+ "recovery":"Stop test listener. Use dd8029e locally. Do not publish an OTA or promote a test build.",
+ "acceptance":{
+ "Run navigation-check.mjs with a private snapshot for tab selection, job filters, private notes, back navigation, schedule order and active job shortcuts.":["unit","guard","specs","browser"],
+ "Build both isolated Hermes targets. Run store-check.mjs on staging and verify existing store identities, no embedded jobs, live origins or OTA. Confirm device keyboard and accessibility before release.":["build","bundle"]
+ }
+}

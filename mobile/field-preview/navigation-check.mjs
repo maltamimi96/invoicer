@@ -1,0 +1,108 @@
+// Exercise native component logic with DOM substitutes, not a device layout test.
+import { build } from "vite";
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { project } from "./snapshot.mjs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+const jobs = project(JSON.parse(fs.readFileSync(process.argv[2])));
+const root = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../..",
+);
+const mock = `
+import React from "react"
+export const StyleSheet={create:s=>s},Platform={OS:"android"},useWindowDimensions=()=>({width:innerWidth,fontScale:1})
+const sub=()=>({remove(){}})
+export const BackHandler={addEventListener:(_,cb)=>{window.backKey=cb;return sub()}},Keyboard={isVisible:()=>false,addListener:sub},AccessibilityInfo={isReduceTransparencyEnabled:async()=>false,addEventListener:sub}
+export const View=({children})=>React.createElement('div',null,children),Text=({children})=>React.createElement('span',null,children)
+export const ScrollView=View,KeyboardAvoidingView=View,SafeAreaProvider=View,SafeAreaView=View,StatusBar=()=>null
+export const Pressable=({children,onPress,accessibilityLabel,accessibilityRole,accessibilityState})=>React.createElement('button',{onClick:onPress,role:accessibilityRole,'aria-label':accessibilityLabel,'aria-selected':accessibilityState?.selected},children)
+export const TextInput=({value,onChangeText,placeholder})=>React.createElement('input',{value,onChange:e=>onChangeText(e.target.value),placeholder})
+export const FlatList=({data,renderItem,keyExtractor,ListEmptyComponent})=>data.length?data.map(item=>React.createElement('div',{key:keyExtractor(item),'data-row':keyExtractor(item)},renderItem({item}))):ListEmptyComponent
+`;
+const entry = path.join(root, "test-field-entry.js");
+const result = await build({
+  root,
+  configFile: false,
+  logLevel: "error",
+  resolve: {
+    dedupe: ["react", "react-dom"],
+    alias: [{ find: /^lucide-react-native$/, replacement: "lucide-react" }],
+  },
+  plugins: [
+    {
+      name: "standins",
+      enforce: "pre",
+      resolveId(id) {
+        if (id === entry) return id;
+        if (["react-native", "react-native-safe-area-context"].includes(id))
+          return path.join(root, "mock-field.js");
+      },
+      load(id) {
+        if (id.endsWith("/mock-field.js")) return mock;
+        if (id === entry)
+          return `import React from 'react';import {createRoot} from 'react-dom/client';import App from './mobile/src/field-preview/App';createRoot(document.body).render(React.createElement(App,{snapshot:window.snapshot}))`;
+      },
+    },
+  ],
+  build: {
+    write: false,
+    lib: { entry, formats: ["iife"], name: "test" },
+    minify: false,
+  },
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+const browser = await chromium.launch();
+try {
+  const p = await browser.newPage();
+  p.setDefaultTimeout(3000);
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  await p.route("**/*", (r) => r.abort());
+  await p.evaluate((snapshot) => {
+    window.snapshot = snapshot;
+  }, jobs);
+  await p.addScriptTag({ content: result[0].output[0].code });
+  const tab = (name) => p.getByRole("tab", { name, exact: true }).click();
+  const rows = p.locator("[data-row]");
+  const first = jobs.jobs[0].number;
+  await tab("Jobs");
+  await p.getByPlaceholder("Search work order number").fill(first);
+  assert.equal(await rows.count(), 1);
+  await rows.first().getByRole("button").click();
+  await p.getByRole("button", { name: "Open notes" }).click();
+  assert.equal(await p.getByRole("tab").count(), 0);
+  await p.getByPlaceholder("Private note").fill("Check handoff");
+  await p.getByRole("button", { name: "Add private note" }).click();
+  await p.evaluate(() => window.backKey());
+  await tab("Chats");
+  assert.equal(await rows.count(), jobs.jobs.length);
+  assert((await rows.first().textContent()).includes("Check handoff"));
+  await tab("Jobs");
+  assert.equal(await rows.count(), 1);
+  await tab("Schedule");
+  const order = await rows.evaluateAll((nodes) =>
+    nodes.map((n) => n.dataset.row),
+  );
+  assert.deepEqual(
+    order,
+    [...jobs.jobs]
+      .sort((a, b) =>
+        (a.scheduled_date || "9999").localeCompare(b.scheduled_date || "9999"),
+      )
+      .map((j) => j.number),
+  );
+  await tab("More");
+  await p.getByRole("button", { name: /Active jobs/ }).click();
+  assert.equal(
+    await rows.count(),
+    jobs.jobs.filter((j) => ["in_progress", "assigned"].includes(j.status))
+      .length,
+  );
+  assert.deepEqual(errors, []);
+  console.log("Navigation logic passed");
+} finally {
+  await browser.close();
+}

@@ -1,0 +1,11 @@
+{
+ "owner":"web-lead",
+ "outcome":"Review actual Crown work orders and keep private notes by job on mobile.",
+ "scope":"Isolated native entry and temporary LAN phone view with only work order number, schedule and status.",
+ "risks":"Customer information escaping into builds or source, accidental writeback, notes on the wrong job.",
+ "recovery":"Stop temporary listener, close browser and remove private staging folders. Existing app entry unchanged.",
+ "acceptance":{
+ "Run field-preview/check.mjs on a private snapshot. Reject duplicates, strip additional fields, block writes, test filters, job scoped replies and reset on reload at 320, 390 and 412.":["unit","guard","specs","browser"],
+ "Run field-preview/build.sh on private snapshot. Require isolated typecheck and offline Android and iOS bundles with no production origins.":["build"]
+ }
+}

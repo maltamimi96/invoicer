@@ -1,0 +1,392 @@
+import { Navigation, type Tab } from "./Navigation";
+import release from "./version.json";
+import React, { useState } from "react";
+import {
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StatusBar,
+  Text,
+  TextInput,
+  View,
+  StyleSheet,
+  ScrollView,
+  BackHandler,
+} from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import {
+  MessagesSquare,
+  ArrowLeft,
+  BriefcaseBusiness,
+  ChevronRight,
+  Search,
+  CalendarDays,
+} from "lucide-react-native";
+import Chat, { type Message, type Draft } from "./Chat";
+type Snapshot = { jobs: Job[]; asOf: string };
+type Job = { number: string; status: string; scheduled_date: string | null };
+type Thread = { messages: Message[]; draft: Draft };
+const empty: Thread = { messages: [], draft: { text: "", replyId: null } };
+const navy = "#162339",
+  blue = "#1456cf",
+  red = "#dc351b";
+const label = (j: Job) =>
+  j.status.replace("_", " ").replace(/^./, (c) => c.toUpperCase());
+const date = (j: Job) =>
+  j.scheduled_date
+    ? new Date(j.scheduled_date + "T12:00:00").toLocaleDateString("en-AU", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : "Not scheduled";
+const filters = ["All", "Active", "Draft", "Completed"];
+export default function App({ snapshot }: { snapshot: Snapshot }) {
+  return (
+    <SafeAreaProvider>
+      <Workspace {...snapshot} />
+    </SafeAreaProvider>
+  );
+}
+function Workspace({ jobs, asOf }: Snapshot) {
+  const [job, open] = useState<Job | null>(null);
+  const [details, show] = useState(false);
+  const [tab, switchTab] = useState<Tab>("Chats");
+  const offsets = React.useRef<Record<Tab, number>>({
+    Chats: 0,
+    Jobs: 0,
+    Schedule: 0,
+    More: 0,
+  });
+  const [preferences, save] = useState<
+    Partial<Record<Tab, { query: string; filter: string }>>
+  >({});
+  const { query, filter } = preferences[tab] || { query: "", filter: "All" };
+  const search = (value: string) => {
+    offsets.current[tab] = 0;
+    save({ ...preferences, [tab]: { query: value, filter } });
+  };
+  const select = (value: string) => {
+    offsets.current[tab] = 0;
+    save({ ...preferences, [tab]: { query, filter: value } });
+  };
+  const [fromList, direct] = useState(false);
+  const [recent, prioritize] = useState<string[]>([]);
+  const [threads, set] = useState<Record<string, Thread>>({});
+  const thread = (job && threads[job.number]) || empty;
+  function patch(change: (t: Thread) => Partial<Thread>) {
+    if (job)
+      set((old) => {
+        const prev = old[job.number] || empty;
+        return { ...old, [job.number]: { ...prev, ...change(prev) } };
+      });
+  }
+  function back() {
+    if (details && !fromList) show(false);
+    else {
+      open(null);
+      show(false);
+      direct(false);
+    }
+  }
+  React.useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (!job) {
+        if (tab === "Chats") return false;
+        switchTab("Chats");
+        return true;
+      }
+      back();
+      return true;
+    });
+    return () => sub.remove();
+  }, [job, details, fromList, tab]);
+  const filtered = jobs.filter(
+    (j) =>
+      (filter === "All" ||
+        (filter === "Active"
+          ? ["in_progress", "assigned"].includes(j.status)
+          : label(j) === filter)) &&
+      j.number.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  if (tab === "Schedule")
+    filtered.sort((a, b) =>
+      (a.scheduled_date || "9999").localeCompare(b.scheduled_date || "9999"),
+    );
+  if (tab === "Chats")
+    filtered.sort(
+      (a, b) =>
+        (recent.indexOf(a.number) + 1 || Infinity) -
+        (recent.indexOf(b.number) + 1 || Infinity),
+    );
+  const Icon =
+    tab === "Chats"
+      ? MessagesSquare
+      : tab === "Schedule"
+        ? CalendarDays
+        : BriefcaseBusiness;
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: job ? navy : "#f6f7fa" }}>
+      <StatusBar barStyle={job ? "light-content" : "dark-content"} />
+      <KeyboardAvoidingView
+        style={{ flex: 1, backgroundColor: "#f6f7fa" }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        {job ? (
+          <View style={{ backgroundColor: navy, paddingHorizontal: 16 }}>
+            <Pressable accessibilityRole="button" style={s.row} onPress={back}>
+              <ArrowLeft color="white" />
+              <Text style={s.white}>
+                {details && !fromList ? "Back to notes" : tab}
+              </Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View
+            style={{
+              paddingHorizontal: 18,
+              paddingTop: 12,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+            }}
+          >
+            <Text
+              accessibilityRole="header"
+              style={{
+                color: navy,
+                fontSize: 32,
+                fontWeight: "800",
+                letterSpacing: -1,
+              }}
+            >
+              {tab}
+            </Text>
+            <Text style={{ color: navy, fontWeight: "700" }}>
+              <Text style={{ color: red }}>◆ </Text>Kirei HQ
+            </Text>
+          </View>
+        )}
+        {!job && tab === "More" ? (
+          <ScrollView
+            contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 106 }}
+          >
+            <Text style={s.title}>Work order shortcuts</Text>
+            {["Active", "Draft", "Completed"].map((f) => (
+              <Pressable
+                accessibilityRole="button"
+                key={f}
+                style={s.card}
+                onPress={() => {
+                  offsets.current.Jobs = 0;
+                  save({ ...preferences, Jobs: { query: "", filter: f } });
+                  switchTab("Jobs");
+                }}
+              >
+                <BriefcaseBusiness color={blue} />
+                <Text style={[s.title, { flex: 1 }]}>{f} jobs</Text>
+                <Text style={s.sub}>
+                  {
+                    jobs.filter((j) =>
+                      f === "Active"
+                        ? ["assigned", "in_progress"].includes(j.status)
+                        : label(j) === f,
+                    ).length
+                  }
+                </Text>
+                <ChevronRight color={blue} />
+              </Pressable>
+            ))}
+            <Text style={s.title}>About this test</Text>
+            <Text style={s.sub}>
+              Kirei Field {release.version} · {jobs.length} work orders{"\n"}
+              Snapshot from {new Date(asOf).toLocaleDateString("en-AU")}
+            </Text>
+            <Text style={s.sub}>
+              Job records are read only. Chats are private notes on this phone.
+              Restarting the app clears them.
+            </Text>
+          </ScrollView>
+        ) : !job ? (
+          <>
+            <View style={{ padding: 14, gap: 10, flexShrink: 1 }}>
+              <View style={[s.card, { paddingVertical: 0 }]}>
+                <Search color="#526682" size={20} />
+                <TextInput
+                  value={query}
+                  onChangeText={search}
+                  accessibilityLabel="Search work order number"
+                  accessibilityRole="search"
+                  placeholder="Search work order number"
+                  placeholderTextColor="#526682"
+                  style={{ flex: 1, minHeight: 48, color: navy }}
+                />
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 6 }}
+              >
+                {filters.map((f) => (
+                  <Pressable
+                    key={f}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: f === filter }}
+                    onPress={() => select(f)}
+                    style={[
+                      s.pill,
+                      { backgroundColor: f === filter ? navy : "white" },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: f === filter ? "white" : navy,
+                        fontWeight: "600",
+                      }}
+                    >
+                      {f}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+              <Text style={s.sub}>
+                {filtered.length}{" "}
+                {tab === "Chats"
+                  ? "job chats · Private notes only"
+                  : "work orders · Read only"}
+              </Text>
+            </View>
+            <FlatList
+              key={tab}
+              data={filtered}
+              contentOffset={{ x: 0, y: offsets.current[tab] }}
+              onScroll={(e) => {
+                offsets.current[tab] = Math.max(
+                  0,
+                  e.nativeEvent.contentOffset.y,
+                );
+              }}
+              scrollEventThrottle={100}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{
+                paddingHorizontal: 14,
+                gap: 10,
+                paddingBottom: 106,
+              }}
+              keyExtractor={(j) => j.number}
+              ListEmptyComponent={
+                <Text style={s.sub}>No matching work orders</Text>
+              }
+              renderItem={({ item: j }) => (
+                <Pressable
+                  style={s.card}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    direct(tab !== "Chats");
+                    show(tab !== "Chats");
+                    open(j);
+                  }}
+                >
+                  <View style={s.icon}>
+                    <Icon color={blue} />
+                  </View>
+                  <View style={{ flex: 1, gap: 5 }}>
+                    <Text style={s.title}>
+                      {tab === "Schedule" ? date(j) : j.number}
+                    </Text>
+                    <Text style={s.sub}>
+                      {label(j)} · {tab === "Schedule" ? j.number : date(j)}
+                    </Text>
+                    {tab === "Chats" &&
+                      !!threads[j.number]?.messages.length && (
+                        <Text numberOfLines={1} style={{ color: blue }}>
+                          {threads[j.number].messages.at(-1)?.text}
+                        </Text>
+                      )}
+                  </View>
+                  <ChevronRight color={blue} />
+                </Pressable>
+              )}
+            />
+          </>
+        ) : details ? (
+          <ScrollView contentContainerStyle={{ padding: 18, gap: 16 }}>
+            <Text style={[s.title, { fontSize: 26 }]}>{job.number}</Text>
+            <View style={s.card}>
+              <CalendarDays color={blue} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.title}>{label(job)}</Text>
+                <Text style={s.sub}>{date(job)}</Text>
+              </View>
+            </View>
+            <Text style={s.sub}>
+              Field test · {thread.messages.length} private notes. This preview
+              excludes customer details and cannot change the work order.
+            </Text>
+            <Pressable
+              style={[s.pill, { backgroundColor: blue }]}
+              accessibilityRole="button"
+              accessibilityLabel="Open notes"
+              onPress={() => {
+                direct(false);
+                show(false);
+              }}
+            >
+              <Text style={s.white}>Open notes</Text>
+            </Pressable>
+          </ScrollView>
+        ) : (
+          <Chat
+            number={job.number}
+            status={label(job)}
+            date={date(job)}
+            onJob={() => show(true)}
+            messages={thread.messages}
+            draft={thread.draft}
+            setMessages={(fn) => {
+              prioritize((old) => [
+                job.number,
+                ...old.filter((n) => n !== job.number),
+              ]);
+              patch((t) => ({ messages: fn(t.messages) }));
+            }}
+            updateDraft={(d) => patch((t) => ({ draft: { ...t.draft, ...d } }))}
+          />
+        )}
+        {!job && <Navigation active={tab} onChange={switchTab} />}
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+const s = StyleSheet.create({
+  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
+  white: { color: "white", fontSize: 17, fontWeight: "700" },
+  title: { fontSize: 18, color: navy, fontWeight: "700" },
+  sub: { color: "#50647e", lineHeight: 21 },
+  card: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "white",
+    padding: 14,
+    gap: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#dee5ee",
+  },
+  icon: {
+    backgroundColor: "#edf3ff",
+    padding: 11,
+    borderRadius: 15,
+    borderBottomWidth: 2,
+    borderBottomColor: red,
+  },
+  pill: {
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    minHeight: 44,
+    borderRadius: 22,
+  },
+});
