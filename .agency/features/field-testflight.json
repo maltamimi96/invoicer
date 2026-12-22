@@ -6,6 +6,6 @@
  "recovery":"Stop submissions and expire the specific test build. Never push an OTA.",
  "acceptance":{
  "Check branch deployment guard and audit feature specs.":["guard","specs"],
- "Validate import and navigation, run both isolated exports and scan inputs. Verify hosted compile, browser, database and combined checks.":["unit","browser","database","build","bundle","typecheck","changed-lint"]
+ "Validate read-only work order transport, import and navigation, run both isolated exports and scan inputs. Verify hosted compile, browser, database and combined checks.":["unit","browser","database","build","bundle","typecheck","changed-lint"]
  }
 }

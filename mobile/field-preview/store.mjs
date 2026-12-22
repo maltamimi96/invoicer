@@ -32,6 +32,7 @@ for (const p of [
   "src/field-preview/version.json",
   "field-preview/Import.tsx",
   "field-preview/snapshot.mjs",
+  "field-preview/reader.mjs",
   "babel.config.js",
   "tsconfig.json",
   "package-lock.json",
@@ -66,7 +67,8 @@ write(
 import {registerRootComponent} from 'expo'
 import Import from './field-preview/Import'
 import {project} from './field-preview/snapshot.mjs'
-registerRootComponent(()=>React.createElement(Import,{parse:raw=>project(JSON.parse(raw))}))`,
+import {readJobs} from './field-preview/reader.mjs'
+registerRootComponent(()=>React.createElement(Import,{readJobs,parse:raw=>project(JSON.parse(raw))}))`,
 );
 write("app.json", {
   expo: {

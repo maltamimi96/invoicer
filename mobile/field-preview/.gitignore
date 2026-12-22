@@ -9,3 +9,6 @@
 !Import.tsx
 !store-check.mjs
 !navigation-check.mjs
+
+!reader.mjs
+!reader.test.mjs

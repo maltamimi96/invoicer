@@ -12,6 +12,7 @@ import {
   View,
   StyleSheet,
   ScrollView,
+  Alert,
   BackHandler,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -42,14 +43,30 @@ const date = (j: Job) =>
       })
     : "Not scheduled";
 const filters = ["All", "Active", "Draft", "Completed"];
-export default function App({ snapshot }: { snapshot: Snapshot }) {
+type Controls = {
+  refresh?: () => void;
+  busy?: boolean;
+  failed?: boolean;
+  close?: () => void;
+};
+export default function App({
+  snapshot,
+  ...controls
+}: { snapshot: Snapshot } & Controls) {
   return (
     <SafeAreaProvider>
-      <Workspace {...snapshot} />
+      <Workspace {...snapshot} {...controls} />
     </SafeAreaProvider>
   );
 }
-function Workspace({ jobs, asOf }: Snapshot) {
+function Workspace({
+  jobs,
+  asOf,
+  refresh,
+  busy,
+  failed,
+  close,
+}: Snapshot & Controls) {
   const [job, open] = useState<Job | null>(null);
   const [details, show] = useState(false);
   const [tab, switchTab] = useState<Tab>("Chats");
@@ -199,10 +216,48 @@ function Workspace({ jobs, asOf }: Snapshot) {
                 <ChevronRight color={blue} />
               </Pressable>
             ))}
+            {refresh && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                style={s.card}
+                onPress={refresh}
+              >
+                <Text style={s.title}>
+                  {busy ? "Refreshing…" : "Refresh work orders"}
+                </Text>
+              </Pressable>
+            )}
+            {failed && (
+              <Text accessibilityRole="alert" style={{ color: red }}>
+                Refresh failed. Showing the previous records.
+              </Text>
+            )}
+            {close && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                style={s.card}
+                onPress={() =>
+                  Alert.alert(
+                    "Close workspace?",
+                    "Your private notes and connection will be cleared.",
+                    [
+                      { text: "Cancel", style: "cancel" },
+                      { text: "Close", style: "destructive", onPress: close },
+                    ],
+                  )
+                }
+              >
+                <Text style={s.title}>Close workspace</Text>
+              </Pressable>
+            )}
             <Text style={s.title}>About this test</Text>
             <Text style={s.sub}>
               Kirei Field {release.version} · {jobs.length} work orders{"\n"}
-              Snapshot from {new Date(asOf).toLocaleDateString("en-AU")}
+              {refresh ? "Last refreshed" : "Snapshot from"}{" "}
+              {new Date(asOf).toLocaleString("en-AU")}
+              {refresh && jobs.length === 200 ? " · Latest 200 only" : ""}
             </Text>
             <Text style={s.sub}>
               Job records are read only. Chats are private notes on this phone.

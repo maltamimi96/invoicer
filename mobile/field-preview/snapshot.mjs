@@ -13,7 +13,15 @@ export function project({ asOf, jobs }) {
         typeof number !== "string" ||
         !/^WO-\d+$/.test(number) ||
         seen.has(number) ||
-        !["assigned", "in_progress", "completed", "draft"].includes(status) ||
+        ![
+          "assigned",
+          "in_progress",
+          "completed",
+          "draft",
+          "submitted",
+          "reviewed",
+          "cancelled",
+        ].includes(status) ||
         (scheduled_date !== null &&
           (typeof scheduled_date !== "string" ||
             !/^\d{4}-\d\d-\d\d$/.test(scheduled_date) ||

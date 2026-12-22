@@ -31,9 +31,13 @@ for (const os of ["ios", "android"]) {
       json("dist-" + os + "/metadata.json").fileMetadata[os].bundle,
   );
   assert(bundle.length > 100000);
+  const source = bundle.toString("latin1");
+  const approved = "https://www.kireihq.com/api/mcp";
+  assert(source.includes(approved));
+  assert(!/inv_[0-9a-f]{32}/.test(source));
   assert(
     !/WO-\d{3,}|supabase\.co|kireihq\.com|\/Users\/|EXPO_PUBLIC_SUPABASE|invoicer\.crownroofers/.test(
-      bundle.toString("latin1"),
+      source.replaceAll(approved, ""),
     ),
   );
   console.log(os, "isolated bundle passed");
