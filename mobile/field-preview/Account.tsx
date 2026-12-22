@@ -16,17 +16,12 @@ import {
   View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import {
-  ArrowRight,
-  BriefcaseBusiness,
-  Eye,
-  EyeOff,
-  ScanFace,
-} from "lucide-react-native";
+import { ArrowRight, Eye, EyeOff, ScanFace } from "lucide-react-native";
 import * as SecureStore from "expo-secure-store";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { jobRoom } from "./room";
 import { uuid } from "expo-modules-core";
+import BusinessLogo from "../src/field-preview/BusinessLogo";
 import JobRoom from "../src/field-preview/JobRoom";
 import App from "../src/field-preview/App";
 import {
@@ -345,6 +340,19 @@ function Gate({ url, publicKey }: Config) {
           account={account}
           room={room?.api}
           Room={JobRoom}
+          created={(job) =>
+            display((old) =>
+              old && old.business.id === account.id
+                ? {
+                    ...old,
+                    jobs: [
+                      job,
+                      ...old.jobs.filter((j) => j.id !== job.id),
+                    ].slice(0, 200),
+                  }
+                : old,
+            )
+          }
           busy={busy}
           refresh={() => void choose(account.id)}
           close={() => void signOut()}
@@ -423,7 +431,7 @@ function Gate({ url, publicKey }: Config) {
                         style={s.business}
                         onPress={() => void choose(b.id)}
                       >
-                        <BriefcaseBusiness color={blue} />
+                        <BusinessLogo business={b} />
                         <View style={{ flex: 1 }}>
                           <Text style={s.label}>{b.name}</Text>
                           <Text style={s.hint}>{b.role}</Text>

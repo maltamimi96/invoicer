@@ -46,6 +46,8 @@ for (const p of [
   "field-preview/session.ts",
   "field-preview/room.ts",
   "src/field-preview/JobRoom.tsx",
+  "src/field-preview/QuickAdd.tsx",
+  "src/field-preview/BusinessLogo.tsx",
   "babel.config.js",
   "tsconfig.json",
   "package-lock.json",

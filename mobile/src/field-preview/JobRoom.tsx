@@ -20,7 +20,11 @@ import {
 } from "lucide-react-native";
 import type { RoomAPI, RoomData } from "../../field-preview/room";
 
-type Props = { api: RoomAPI; jobId: string; initial: "Chat" | "Overview" };
+type Props = {
+  api: RoomAPI;
+  jobId: string;
+  initial: "Chat" | "Overview" | "Task";
+};
 const C = {
   navy: "#162339",
   blue: "#2459bd",
@@ -81,7 +85,7 @@ export default function JobRoom(props: Props) {
   return <Room key={props.jobId} {...props} />;
 }
 function Room({ api, jobId, initial }: Props) {
-  const [tab, setTab] = useState(initial),
+  const [tab, setTab] = useState(initial === "Task" ? "Overview" : initial),
     [data, setData] = useState<RoomData | null>(null);
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
@@ -93,7 +97,7 @@ function Room({ api, jobId, initial }: Props) {
   const [title, setTitle] = useState(""),
     [assignee, setAssignee] = useState<string | null>(null),
     [due, setDue] = useState(""),
-    [taskOpen, setTaskOpen] = useState(false),
+    [taskOpen, setTaskOpen] = useState(initial === "Task"),
     [notice, setNotice] = useState("");
   const alive = useRef(true),
     lock = useRef(false),
@@ -165,7 +169,7 @@ function Room({ api, jobId, initial }: Props) {
       subscription.remove();
     };
   }, [api, jobId]);
-  useEffect(() => setTab(initial), [initial]);
+  useEffect(() => setTab(initial === "Task" ? "Overview" : initial), [initial]);
   async function change(
     label: string,
     action: () => Promise<void>,

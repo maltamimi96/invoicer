@@ -53,6 +53,12 @@ export type RoomAPI = {
     updatedAt: string,
     done: boolean,
   ) => Promise<void>;
+  draft: (
+    title: string,
+    address: string,
+    date: string | null,
+    key: string,
+  ) => Promise<import("./access").AccountData["jobs"][number]>;
   requestId: () => string;
 };
 
@@ -199,6 +205,66 @@ export function jobRoom(
   }
   return {
     requestId,
+    async draft(text, address, date, key) {
+      active();
+      const title = checked(text, 160);
+      const property_address = address.trim() ? checked(address, 400) : null;
+      validDate(date);
+      if (
+        !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
+          key,
+        )
+      )
+        throw Error("INVALID");
+      const verified = (await accountBusinesses(client, uid)).find(
+        (b) => b.id === bid,
+      );
+      if (
+        !verified ||
+        verified.role !== business.role ||
+        !isManager(verified.role)
+      )
+        return denied();
+      const { data: b } = await client
+        .from("businesses")
+        .select("work_order_prefix")
+        .eq("id", bid)
+        .single()
+        .throwOnError();
+      // A separate namespace avoids racing the shared sequential counter on web.
+      const number =
+        (b.work_order_prefix || "WO") +
+        "-M-" +
+        key.replaceAll("-", "").slice(0, 12).toUpperCase();
+      const job = {
+        id: key,
+        number,
+        title,
+        property_address,
+        scheduled_date: date,
+        status: "draft",
+      };
+      active();
+      const { error } = await client
+        .from("work_orders")
+        .insert({ ...job, business_id: bid, user_id: uid });
+      if (error && error.code !== "23505") throw Error("SAVE");
+      const { data: receipt } = await client
+        .from("work_orders")
+        .select("id,number,title,property_address,status,scheduled_date")
+        .eq("business_id", bid)
+        .eq("user_id", uid)
+        .eq("id", key)
+        .maybeSingle()
+        .throwOnError();
+      active();
+      if (
+        !receipt ||
+        !Object.entries(job).every(([k, v]) => Reflect.get(receipt, k) === v)
+      )
+        throw Error("CONFLICT");
+      return job;
+    },
     async load(id) {
       const { role, job, names, people, manager, currency } = await context(id);
       const tasks = client

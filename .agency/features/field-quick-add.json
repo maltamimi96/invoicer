@@ -1,0 +1,11 @@
+{
+ "owner":"web-lead",
+ "outcome":"Show business logos and native creation actions in the internal field workspace.",
+ "scope":"Field quick actions, branding, job drafts and isolated field update packaging.",
+ "risks":"Wrong business, duplicate creation, numbering races and exposing live data in bundles.",
+ "recovery":"Roll back only the field channel to the embedded build. Preserve created records.",
+ "acceptance":{
+ "Verify Vercel opt-out and reviewed scope.":["guard","specs"],
+ "Verify role-aware create menu, public project logos, creation retry and cross-role denials. Check database, browser, build and isolated bundle integrity before iOS field distribution.":["unit","browser","database","build","bundle","typecheck","changed-lint"]
+ }
+}

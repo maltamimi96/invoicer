@@ -249,6 +249,22 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     await expect(workerRoom.load(byNumber("ACCESS-UNASSIGNED").id)).rejects.toThrow("ACCESS");
     await expect(ownerRoom.load(foreignJob)).rejects.toThrow("ACCESS");
     await expect(adminRoom.post(foreignJob, "Blocked", randomUUID())).rejects.toThrow("ACCESS");
+    // Creating a job chat starts one draft in the selected business without touching its counter.
+    const keyDraft = randomUUID();
+    const draft = () => ownerRoom.draft("Roof inspection", "Synthetic Street", "2027-01-02", keyDraft);
+    const {data:before} = await admin.from("businesses").select("work_order_next_number").eq("id",businessId).single().throwOnError();
+    const newJob = await draft();
+    expect(newJob.status).toBe("draft");
+    expect(newJob.number).toMatch(/^WO-M-[A-F0-9]{12}$/);
+    expect(await draft()).toEqual(newJob);
+    expect((await ownerRoom.load(newJob.id)).job.property_address).toBe("Synthetic Street");
+    await expect(ownerRoom.draft("Wrong draft", "", null, keyDraft)).rejects.toThrow("CONFLICT");
+    await expect(viewerRoom.draft("Invalid", "", null, randomUUID())).rejects.toThrow("ACCESS");
+    await expect(workerRoom.draft("Invalid", "", null, randomUUID())).rejects.toThrow("ACCESS");
+    await expect(workerRoom.load(newJob.id)).rejects.toThrow("ACCESS");
+    await expect(adminRoom.draft("Invalid", "", "2027-02-30", randomUUID())).rejects.toThrow("INVALID");
+    const {data:after} = await admin.from("businesses").select("work_order_next_number").eq("id",businessId).single().throwOnError();
+    expect(after).toEqual(before);
     const key = randomUUID();
     await workerRoom.post(job, "On site", key);
     await workerRoom.post(job, "On site", key);
@@ -290,7 +306,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     const secondary = await accountJobs(owner.accessClient, owner.id, otherBusinessId);
     expect(secondary.business.role).toBe("viewer");
     expect(ids(secondary.jobs)).toEqual([byNumber("ACCESS-FOREIGN").id]);
-    expect(ids((await accountJobs(owner.accessClient, owner.id, businessId)).jobs)).toEqual(ids(localJobs));
+    expect(ids((await accountJobs(owner.accessClient, owner.id, businessId)).jobs)).toEqual(ids([...localJobs,newJob]));
     await admin.from("business_members").update({ role: "worker" })
       .eq("user_id", owner.id).eq("business_id", otherBusinessId).throwOnError();
     expect((await accountJobs(owner.accessClient, owner.id, otherBusinessId)).jobs).toEqual([]);

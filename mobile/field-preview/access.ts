@@ -3,6 +3,7 @@ const roles = ["admin", "editor", "viewer", "worker"] as const;
 export type Business = {
   id: string;
   name: string;
+  logo_url?: string;
   role: "owner" | (typeof roles)[number];
 };
 export type AccountData = {
@@ -18,6 +19,25 @@ export type AccountData = {
   asOf: string;
 };
 
+// Only public logos from the configured Kirei storage origin. Never contact a URL supplied by another tenant.
+function logo(row: { logo_url?: string | null }, client: SupabaseClient) {
+  if (!row.logo_url) return {};
+  try {
+    const asset = new URL(row.logo_url);
+    const folder = new URL(
+      client.storage.from("logos").getPublicUrl("asset").data.publicUrl,
+    );
+    if (
+      asset.protocol === "https:" &&
+      asset.origin === folder.origin &&
+      asset.pathname.startsWith("/storage/v1/object/public/logos/") &&
+      !asset.username &&
+      !asset.password
+    )
+      return { logo_url: asset.href };
+  } catch {}
+  return {};
+}
 async function assertUser(client: SupabaseClient, userId: string) {
   const { data, error } = await client.auth.getUser();
   if (error || !userId || data.user?.id !== userId)
@@ -38,7 +58,7 @@ export async function accountBusinesses(
   const [owned, links] = await Promise.all([
     client
       .from("businesses")
-      .select("id,name")
+      .select("id,name,logo_url")
       .eq("user_id", userId)
       .throwOnError(),
     client
@@ -51,6 +71,7 @@ export async function accountBusinesses(
   const list: Business[] = owned.data.map((b) => ({
     id: b.id,
     name: b.name,
+    ...logo(b, client),
     role: "owner",
   }));
   const members = new Map<string, Business["role"]>();
@@ -62,13 +83,13 @@ export async function accountBusinesses(
   if (members.size) {
     const { data } = await client
       .from("businesses")
-      .select("id,name")
+      .select("id,name,logo_url")
       .in("id", [...members.keys()])
       .throwOnError();
     for (const row of data) {
       const role = members.get(row.id);
       if (role && !list.some((b) => b.id === row.id))
-        list.push({ id: row.id, name: row.name, role });
+        list.push({ id: row.id, name: row.name, role, ...logo(row, client) });
     }
   }
   return list;
