@@ -29,6 +29,12 @@ import {
 import { FileText, Mic, Pause, Play, X } from "lucide-react-native";
 import { PrivateSheet, withSystemPicker } from "./ScreenSafety";
 
+import {
+  nextPlaybackRate,
+  playbackSeconds,
+  seekFromTouch,
+} from "./playbackRules";
+
 import type { LocalMedia } from "../../field-preview/messaging";
 export type { LocalMedia } from "../../field-preview/messaging";
 
@@ -253,32 +259,98 @@ function Action({
   );
 }
 const playing = new Set<object>();
+const playbackStops = new Map<object, () => void>();
 export const voicePlaying = () => playing.size > 0;
 function AudioCard({ file }: { file: LocalMedia }) {
-  const player = useAudioPlayer({ uri: file.uri }),
+  const player = useAudioPlayer({ uri: file.uri }, { updateInterval: 200 }),
     status = useAudioPlayerStatus(player);
+  const [error, setError] = useState(""),
+    [rate, setRate] = useState(1),
+    [working, setWorking] = useState(false);
+  const live = useRef(true),
+    version = useRef(0),
+    locked = useRef(false),
+    width = useRef(1);
+  const duration = status.duration || file.duration || 0;
+  const position = playbackSeconds(status.currentTime || 0, duration);
   useEffect(() => {
     if (status.playing) playing.add(player);
+    else playing.delete(player);
     return () => {
       playing.delete(player);
     };
   }, [player, status.playing]);
-  const [error, setError] = useState("");
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (state) => {
-      if (state !== "active") {
-        try {
-          player.pause();
-        } catch {}
-      }
-    });
-    return () => {
-      sub.remove();
+    live.current = true;
+    const pause = () => {
+      version.current++;
+      playing.delete(player);
       try {
         player.pause();
-      } catch {}
+      } catch {
+        /* Player may already have been released. */
+      }
+    };
+    playbackStops.set(player, pause);
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active") pause();
+    });
+    return () => {
+      live.current = false;
+      sub.remove();
+      pause();
+      playbackStops.delete(player);
     };
   }, [player]);
+  async function toggle() {
+    if (locked.current) return;
+    setError("");
+    if (player.playing) {
+      playbackStops.get(player)?.();
+      return;
+    }
+    locked.current = true;
+    setWorking(true);
+    const token = ++version.current;
+    const valid = () =>
+      live.current &&
+      token === version.current &&
+      AppState.currentState === "active";
+    try {
+      for (const [other, pause] of playbackStops) if (other !== player) pause();
+      await setAudioModeAsync({
+        allowsRecording: false,
+        shouldPlayInBackground: false,
+        playsInSilentMode: true,
+      });
+      if (!valid()) return;
+      if (status.didJustFinish || (duration > 0 && position >= duration))
+        await player.seekTo(0);
+      if (!valid()) return;
+      player.shouldCorrectPitch = true;
+      player.setPlaybackRate(rate);
+      playing.add(player);
+      player.play();
+    } catch (e) {
+      playing.delete(player);
+      if (live.current) setError(errorText(e));
+    } finally {
+      locked.current = false;
+      if (live.current) setWorking(false);
+    }
+  }
+  async function seek(seconds: number) {
+    if (locked.current || duration <= 0) return;
+    locked.current = true;
+    try {
+      await player.seekTo(playbackSeconds(seconds, duration));
+      if (live.current) setError("");
+    } catch (e) {
+      if (live.current) setError(errorText(e));
+    } finally {
+      locked.current = false;
+    }
+  }
   return (
     <View style={s.audio}>
       <Pressable
@@ -286,26 +358,14 @@ function AudioCard({ file }: { file: LocalMedia }) {
         accessibilityLabel={
           status.playing ? "Pause voice note" : "Play voice note"
         }
-        style={s.play}
-        onPress={async () => {
-          try {
-            if (status.playing) player.pause();
-            else {
-              await setAudioModeAsync({
-                allowsRecording: false,
-                shouldPlayInBackground: false,
-                playsInSilentMode: true,
-              });
-              if (status.didJustFinish || status.currentTime >= status.duration)
-                await player.seekTo(0);
-              if (AppState.currentState === "active") player.play();
-            }
-          } catch (e) {
-            setError(errorText(e));
-          }
-        }}
+        accessibilityState={{ disabled: working }}
+        disabled={working}
+        style={({ pressed }) => [s.play, pressed && { opacity: 0.7 }]}
+        onPress={() => void toggle()}
       >
-        {status.playing ? (
+        {working ? (
+          <ActivityIndicator color="white" />
+        ) : status.playing ? (
           <Pause color="white" size={21} />
         ) : (
           <Play color="white" size={21} />
@@ -315,33 +375,63 @@ function AudioCard({ file }: { file: LocalMedia }) {
         <View
           accessibilityRole="progressbar"
           accessibilityLabel="Voice note playback"
-          style={{
-            height: 20,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 3,
+          accessibilityValue={{
+            min: 0,
+            max: Math.max(1, Math.round(duration)),
+            now: Math.round(position),
+            text: `${time(position)} of ${time(duration)}`,
           }}
         >
-          {Array.from({ length: 24 }, (_, i) => (
-            <View
-              key={i}
-              style={{
-                flex: 1,
-                borderRadius: 2,
-                height: i % 4 === 0 ? 18 : 11,
-                backgroundColor:
-                  i / 24 <
-                  (status.currentTime || 0) /
-                    (status.duration || file.duration || 1)
-                    ? "#ff684e"
-                    : "#96acc9",
-              }}
-            />
-          ))}
+          <Pressable
+            accessibilityRole="adjustable"
+            accessibilityLabel="Seek voice note"
+            accessibilityHint="Tap to seek, or adjust by ten seconds"
+            accessibilityValue={{
+              min: 0,
+              max: Math.max(1, Math.round(duration)),
+              now: Math.round(position),
+            }}
+            accessibilityActions={[
+              { name: "increment", label: "Forward ten seconds" },
+              { name: "decrement", label: "Back ten seconds" },
+            ]}
+            onAccessibilityAction={(event) =>
+              void seek(
+                position +
+                  (event.nativeEvent.actionName === "increment" ? 10 : -10),
+              )
+            }
+            disabled={working || duration <= 0}
+            onLayout={(event) => {
+              width.current = event.nativeEvent.layout.width;
+            }}
+            onPress={(event) =>
+              void seek(
+                seekFromTouch(
+                  event.nativeEvent.locationX,
+                  width.current,
+                  duration,
+                ),
+              )
+            }
+            style={s.seek}
+          >
+            <View pointerEvents="none" style={s.track}>
+              <View
+                style={[
+                  s.progress,
+                  {
+                    width: `${duration > 0 ? (position / duration) * 100 : 0}%`,
+                  },
+                ]}
+              />
+            </View>
+          </Pressable>
         </View>
-        <Text style={[s.hint, { color: "#d6e2f5" }]}>
-          {time(status.currentTime || 0)} /{" "}
-          {time(status.duration || file.duration || 0)}
+        <Text
+          style={[s.hint, { color: "#d6e2f5", fontVariant: ["tabular-nums"] }]}
+        >
+          {time(position)} / {time(duration)}
         </Text>
         {!!error && (
           <Text
@@ -352,6 +442,27 @@ function AudioCard({ file }: { file: LocalMedia }) {
           </Text>
         )}
       </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Voice note playback speed"
+        accessibilityValue={{ text: `${rate} times` }}
+        accessibilityHint="Cycles through 1, 1.5 and 2 times speed"
+        disabled={working}
+        style={({ pressed }) => [s.speed, pressed && { opacity: 0.7 }]}
+        onPress={() => {
+          try {
+            const next = nextPlaybackRate(rate);
+            player.shouldCorrectPitch = true;
+            player.setPlaybackRate(next);
+            setRate(next);
+            setError("");
+          } catch (e) {
+            setError(errorText(e));
+          }
+        }}
+      >
+        <Text style={s.speedText}>{rate}×</Text>
+      </Pressable>
     </View>
   );
 }
@@ -520,6 +631,7 @@ export function MediaPicker({
     lock = useRef(false),
     prepared = useRef(false),
     handingOff = useRef(false),
+    closing = useRef(false),
     startTime = useRef(0);
   async function systemPicker<T extends { assets: { uri: string }[] | null }>(
     run: () => Promise<T>,
@@ -561,6 +673,8 @@ export function MediaPicker({
     }
   }
   function cancel() {
+    if (closing.current) return;
+    closing.current = true;
     generation.current++;
     running.current = false;
     if (current.current) cleanupMedia(current.current);
@@ -676,6 +790,7 @@ export function MediaPicker({
         AppState.currentState !== "active"
       )
         return;
+      for (const pause of playbackStops.values()) pause();
       await setAudioModeAsync({
         allowsRecording: true,
         playsInSilentMode: true,
@@ -881,15 +996,24 @@ export function MediaPicker({
               <Mic size={30} color={recording ? "#bb3019" : "#2459bd"} />
               <Text style={s.heading}>{time(state.durationMillis / 1000)}</Text>
               {recording && (
-                <Text accessibilityLiveRegion="polite" style={s.hint}>
-                  Recording…
-                </Text>
+                <>
+                  <Text accessibilityLiveRegion="polite" style={s.hint}>
+                    Recording…
+                  </Text>
+                  <Text style={s.hint}>
+                    {time(Math.max(0, 120 - state.durationMillis / 1000))}{" "}
+                    remaining · Two minute limit
+                  </Text>
+                </>
               )}
               <Action
                 label={recording ? "Stop and review" : "Start recording"}
                 disabled={busy}
                 onPress={() => void (recording ? stop() : start())}
               />
+              {recording && (
+                <Action label="Discard recording" onPress={cancel} />
+              )}
             </View>
           ) : (
             <Action
@@ -916,7 +1040,25 @@ export function MediaPicker({
   );
 }
 const s = StyleSheet.create({
-  grow: { flex: 1 },
+  grow: { flex: 1, minWidth: 0 },
+  seek: { minHeight: 44, justifyContent: "center" },
+  track: {
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: "#748ba8",
+    overflow: "hidden",
+  },
+  progress: { height: 5, borderRadius: 3, backgroundColor: "#70b1ff" },
+  speed: {
+    minWidth: 44,
+    minHeight: 44,
+    borderRadius: 22,
+    backgroundColor: "#293d59",
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 6,
+  },
+  speedText: { fontSize: 12, fontWeight: "700", color: "#fff" },
   button: {
     minHeight: 44,
     borderRadius: 10,
@@ -934,9 +1076,9 @@ const s = StyleSheet.create({
   audio: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 12,
-    borderRadius: 12,
+    gap: 9,
+    padding: 10,
+    borderRadius: 18,
     backgroundColor: "#162339",
   },
   play: {

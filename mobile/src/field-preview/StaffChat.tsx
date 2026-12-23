@@ -159,6 +159,8 @@ function Chat({
   function fail(e: unknown) {
     const code = e instanceof Error ? e.message : "";
     if (code === "ACCESS" || code === "UNAVAILABLE") {
+      if (code === "ACCESS" && selectedRef.current)
+        messaging?.purge?.({ kind: "staff", id: selectedRef.current });
       wipe();
       setError(
         code === "UNAVAILABLE"
@@ -174,14 +176,16 @@ function Chat({
   async function refresh(
     id: string | null = selectedRef.current,
     force = false,
+    silent = false,
   ) {
     if (lock.current && !force) return;
     const version = ++serial.current;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const next = await api.list();
       if (!alive.current || version !== serial.current) return;
       if (id && !next.threads.some((t) => t.id === id)) {
+        messaging?.purge?.({ kind: "staff", id });
         setDirectory(next);
         setMessages([]);
         setDrafts((old) => {
@@ -216,7 +220,8 @@ function Chat({
     alive.current = true;
     void refresh();
     const timer = setInterval(() => {
-      if (AppState.currentState === "active") void refresh();
+      if (AppState.currentState === "active")
+        void refresh(selectedRef.current, false, true);
     }, 30000);
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") void refresh();
@@ -781,7 +786,7 @@ function Chat({
               writable={api.canWrite}
               disabled={disabled || detailsOpen}
               loading={loading}
-              refresh={() => refresh()}
+              refresh={() => refresh(selectedRef.current, false, true)}
               extra={[]}
               revocation={() => fail(Error("ACCESS"))}
             />

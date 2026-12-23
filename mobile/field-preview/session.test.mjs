@@ -1,3 +1,6 @@
+import "./history.test.mjs";
+import "./conversationStore.test.mjs";
+import "./playback.test.mjs";
 import "./operations.test.mjs";
 import "./purchasing.test.mjs";
 import "./dispatch.test.mjs";

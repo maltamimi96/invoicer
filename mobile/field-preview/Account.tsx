@@ -5,6 +5,8 @@ import {
 import { portraitAPI } from "./portraits";
 import BrandLoading from "../src/field-preview/BrandLoading";
 import { systemPickerPending } from "../src/field-preview/ScreenSafety";
+import { revokeConversation } from "../src/field-preview/conversationStore";
+import { messagePage } from "./history";
 import { createMessaging } from "./messaging";
 import * as chatMedia from "../src/field-preview/ChatMedia";
 import ThreadBridge from "../src/field-preview/ThreadBridge";
@@ -479,6 +481,8 @@ function Gate({ url, publicKey }: Config) {
         () => open && connection.current === c,
       ),
       integration: {
+        purge: (t: import("./messaging").Target) =>
+          revokeConversation([c.uid, account.id, t.kind, t.id].join(".")),
         api: createMessaging(
           c.client,
           c.uid,
@@ -486,6 +490,7 @@ function Gate({ url, publicKey }: Config) {
           () => open && connection.current === c,
           uuid.v4,
           chatMedia,
+          messagePage,
         ),
         Thread: ThreadBridge,
         Notifications: MessageAlerts,

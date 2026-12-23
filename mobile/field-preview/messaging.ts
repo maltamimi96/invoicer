@@ -50,6 +50,12 @@ export type RichProps = {
   destinations: Destination[];
   choices: Choice[];
   focusId?: string;
+  history?: {
+    older: boolean;
+    reading: boolean;
+    pending: boolean;
+    move: (way: "older" | "newer" | "latest") => void;
+  };
   requestId: () => string;
   refresh: () => Promise<void>;
   send: (draft: Outgoing, key: string) => Promise<void>;
@@ -88,6 +94,7 @@ type MediaIO = {
 export type Messaging = ReturnType<typeof createMessaging>;
 export type MessagingContext = {
   api: Messaging;
+  purge?: (target: Target) => void;
   destinations: Destination[];
   choices: Choice[];
   focus?: { target: Target; id: string };
@@ -130,6 +137,7 @@ export function createMessaging(
   current: () => boolean,
   requestId: () => string,
   media: MediaIO,
+  page?: typeof import("./history").messagePage,
 ) {
   const bid = business.id;
   function active(write = false) {
@@ -263,6 +271,13 @@ export function createMessaging(
         if (file) media.cleanupMedia(file);
       }
     },
+    async history(t: Target, cursor: Message, way: "older" | "newer") {
+      active();
+      if (!page) throw Error("UNAVAILABLE");
+      const messages = await page(client, uid, bid, t, cursor, way);
+      active();
+      return messages;
+    },
     async details(t: Target, ids: string[]) {
       const rows = await rpc<Detail[]>("field_message_details", {
         ...scope(t),
@@ -336,6 +351,7 @@ export type AlertProps = {
   hidden: boolean;
 };
 export type Integration = {
+  purge?: (target: Target) => void;
   api: Messaging;
   Thread: React.ComponentType<BridgeProps>;
   Notifications: React.ComponentType<AlertProps>;

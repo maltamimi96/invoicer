@@ -32,25 +32,17 @@ export function receiptLabel(row?: Receipt) {
   if (row.delivered) return `Delivered to ${row.delivered} of ${row.total}`;
   return "Sent";
 }
-export function typingLabel(
-  ids: string[],
-  choices: { kind: string; id: string; label: string }[],
-) {
-  if (!ids.length) return "";
-  const people = ids
-    .map(
-      (id) =>
-        choices
-          .find((c) => c.kind === "person" && c.id === id)
-          ?.label?.trim()
-          .split(/\s+/)[0],
-    )
-    .filter((v): v is string => !!v && !v.includes("@"));
-  if (ids.length === 1)
-    return people.length ? `${people[0]} is typing…` : "Typing…";
-  if (ids.length === 2 && people.length === 2)
-    return people.join(" and ") + " are typing…";
-  return `${ids.length} people are typing…`;
+// Never infer a group-wide tick from a partial or malformed acknowledgement.
+export function receiptTicks(row?: Receipt) {
+  const label = receiptLabel(row);
+  if (label === "Seen") return "read";
+  if (label !== "Sent" && row && row.delivered === row.total)
+    return "delivered";
+  return "sent";
+}
+
+export function typingLabel(ids: string[]) {
+  return ids.length ? "Typing…" : "";
 }
 export function inView(
   top: number,

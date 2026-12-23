@@ -292,6 +292,7 @@ import {
   inView,
   receiptLabel,
   typingLabel,
+  receiptTicks,
 } from "../src/field-preview/activityRules.ts";
 import { createMessaging } from "./messaging.ts";
 
@@ -320,17 +321,21 @@ test("only a substantial visible portion counts, including oversized messages", 
   assert.ok(!inView(0, NaN, 0, 250));
 });
 
-test("typing uses member labels, never raw identifiers or email fallbacks", () => {
-  const contacts = [
-    { id: "a", label: "Ahmed Ali", kind: "person" },
-    { id: "b", label: "Mia Patel", kind: "person" },
-    { id: "c", label: "someone@example.invalid", kind: "person" },
-  ];
-  assert.equal(typingLabel([], contacts), "");
-  assert.equal(typingLabel(["a"], contacts), "Ahmed is typing…");
-  assert.equal(typingLabel(["a", "b"], contacts), "Ahmed and Mia are typing…");
-  assert.equal(typingLabel(["c"], contacts), "Typing…");
-  assert.equal(typingLabel(["unknown"], contacts), "Typing…");
+test("typing has one anonymous accessible label and no displayed names", () => {
+  assert.equal(typingLabel([]), "");
+  assert.equal(typingLabel(["a", "b"]), "Typing…");
+});
+test("ticks require complete valid receipts for every recipient", () => {
+  const row = { id: "m", total: 2, delivered: 1, seen: 1 };
+  assert.equal(receiptTicks(), "sent");
+  assert.equal(receiptTicks(row), "sent");
+  assert.equal(receiptTicks({ ...row, delivered: 2 }), "delivered");
+  assert.equal(receiptTicks({ ...row, delivered: 2, seen: 2 }), "read");
+  assert.equal(receiptTicks({ ...row, delivered: 2, seen: 3 }), "sent");
+  assert.equal(
+    receiptTicks({ ...row, delivered: 0, seen: 0, total: 0 }),
+    "sent",
+  );
 });
 
 test("status RPC transmits no draft, separates alert delivery and seen, rejects stale sessions and viewer typing", async () => {

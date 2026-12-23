@@ -358,6 +358,7 @@ function Workspace({
   const messaging: ThreadConfig | undefined = integration
     ? {
         api: integration.api,
+        purge: integration.purge,
         Thread: integration.Thread,
         focus,
         onRead: read,

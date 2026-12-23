@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import type { RichProps } from "../../field-preview/messaging";
 import { inView, typingLabel, type Receipt } from "./activityRules";
@@ -126,6 +126,7 @@ export function useActivity(p: RichProps, covered: boolean) {
         const next = result.latest_id;
         if (
           next &&
+          !props.current.history?.reading &&
           next !== refreshing &&
           !props.current.messages.some((m) => m.id === next)
         ) {
@@ -218,7 +219,10 @@ export function useActivity(p: RichProps, covered: boolean) {
       actions.current = { changed: () => {}, wake: () => {}, typing: () => {} };
     };
   }, [frames]);
-  const keys = p.messages.map((m) => m.id).join(",");
+  const keys = useMemo(
+    () => p.messages.map((m) => m.id).join(","),
+    [p.messages],
+  );
   useEffect(() => {
     if (covered || !p.writable) actions.current.typing(false);
     const ids = new Set(keys.split(","));
@@ -226,14 +230,21 @@ export function useActivity(p: RichProps, covered: boolean) {
     actions.current.wake();
   }, [keys, covered, p.writable, frames]);
   return {
-    label: typingLabel(who, p.choices),
+    label: typingLabel(who),
     receipts,
     edit: (active: boolean) => actions.current.typing(active),
     row: (id: string, y: number, height: number) => {
+      const old = frames.get(id);
+      if (old?.y === y && old.height === height) return;
       frames.set(id, { y, height });
       actions.current.changed();
     },
     resize: (height: number, offset = viewport.current.offset) => {
+      if (
+        viewport.current.height === height &&
+        viewport.current.offset === offset
+      )
+        return;
       viewport.current = { height, offset };
       actions.current.changed();
     },

@@ -212,6 +212,7 @@ function Room({
     chatOpen.current = tab === "Chat";
   }, [tab]);
   const revoked = () => {
+    messaging?.purge?.({ kind: "job", id: jobId });
     setData(null);
     setOrderText("");
     setSelectedMessage(null);
@@ -231,11 +232,11 @@ function Room({
       "Access to this job is unavailable. Job details and drafts have been cleared.",
     );
   };
-  async function refresh(force = false) {
+  async function refresh(force = false, silent = false) {
     if (readLock.current || (lock.current && !force)) return;
     readLock.current = true;
     const version = ++serial.current;
-    if (alive.current) setLoading(true);
+    if (alive.current && !silent) setLoading(true);
     try {
       const next = await api.load(jobId);
       if (alive.current && version === serial.current) {
@@ -266,7 +267,7 @@ function Room({
     alive.current = true;
     void refresh();
     const timer = setInterval(() => {
-      if (AppState.currentState === "active") void refresh();
+      if (AppState.currentState === "active") void refresh(false, true);
     }, 30000);
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") void refresh();
@@ -481,7 +482,7 @@ function Room({
           disabled={disabled}
           onDraft={draftChange}
           revocation={revoked}
-          refresh={() => refresh()}
+          refresh={() => refresh(false, true)}
           openJob={showSection}
           prepareOrder={
             data.canAssign && api.purchasing

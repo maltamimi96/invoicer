@@ -26,3 +26,7 @@
 !tones.mjs
 !tones.test.mjs
 !operations.test.mjs
+!history.ts
+!history.test.mjs
+!conversationStore.test.mjs
+!playback.test.mjs

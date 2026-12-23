@@ -1,7 +1,8 @@
+import { useTextOutbox } from "./useTextOutbox";
 import { useHeaderTools } from "./GlassHeader";
 import { useChatTones } from "./useChatTones";
 import { useActivity } from "./useActivity";
-import { receiptLabel } from "./activityRules";
+import { receiptTicks, receiptLabel, type Receipt } from "./activityRules";
 import { PersonAvatar } from "./Inbox";
 import Wallpaper, { WallpaperChoices } from "./Wallpaper";
 import Swipe from "./Swipe";
@@ -29,6 +30,7 @@ import {
 } from "react-native";
 import {
   AtSign,
+  Clock,
   Check,
   CheckCheck,
   Search,
@@ -72,7 +74,11 @@ const refKey = (ref: Ref) => `${ref.kind}:${ref.id}`;
 type Mode = "voice" | "photo" | "camera" | "file";
 // This transient bubble follows the newest message. It is never itself a
 // message, so it has no receipt, timestamp or message action targets.
-function TypingBubble({ label, dark }: { label: string; dark: boolean }) {
+const TypingBubble = React.memo(function TypingBubble({
+  dark,
+}: {
+  dark: boolean;
+}) {
   const reduced = useReducedMotion();
   const beat = useRef(new Motion.Value(0)).current;
   useEffect(() => {
@@ -92,19 +98,16 @@ function TypingBubble({ label, dark }: { label: string; dark: boolean }) {
       beat.setValue(0);
     };
   }, [beat, reduced]);
-  const color = dark ? "#75F2CA" : "#006451";
+  const color = dark ? "#d0dded" : "#536780";
   return (
     <Animated.View
       entering={FadeIn.duration(140).reduceMotion(ReduceMotion.System)}
       accessible
-      accessibilityLabel={label}
+      accessibilityLabel="Typing…"
       accessibilityLiveRegion="polite"
       testID="typing-bubble"
-      style={[s.typingBubble, { backgroundColor: dark ? "#243B57" : "#fff" }]}
+      style={[s.typingBubble, { backgroundColor: dark ? "#26303e" : "#fff" }]}
     >
-      <Text numberOfLines={2} style={[s.typing, { color }]}>
-        {label.split("…")[0].replace(/\.+$/, "")}
-      </Text>
       {[0, 1, 2].map((i) => {
         const start = i * 0.135;
         const range = [start, start + 0.175, start + 0.35];
@@ -114,9 +117,9 @@ function TypingBubble({ label, dark }: { label: string; dark: boolean }) {
             testID={"typing-dot-" + i}
             style={{
               backgroundColor: color,
-              width: 6,
-              height: 6,
-              borderRadius: 3,
+              width: 7,
+              height: 7,
+              borderRadius: 4,
               opacity: reduced
                 ? 1
                 : beat.interpolate({
@@ -140,6 +143,39 @@ function TypingBubble({ label, dark }: { label: string; dark: boolean }) {
         );
       })}
     </Animated.View>
+  );
+});
+
+const tickEntry = FadeIn.duration(120).reduceMotion(ReduceMotion.System);
+function Ticks({ receipt }: { receipt?: Receipt }) {
+  const state = receiptTicks(receipt);
+  const icon =
+    state === "sent" ? (
+      <Check size={17} strokeWidth={2.2} color="#d6e0ed" />
+    ) : (
+      <CheckCheck
+        size={19}
+        color={state === "read" ? "#56d6ff" : "#d6e0ed"}
+        strokeWidth={state === "read" ? 2.9 : 2.2}
+      />
+    );
+  // Only animate transitions. Reopening a long conversation should cost no entry animations.
+  const previous = useRef(state);
+  const changed = previous.current !== state;
+  useLayoutEffect(() => {
+    previous.current = state;
+  }, [state]);
+  return (
+    <View
+      accessible
+      accessibilityLabel={receiptLabel(receipt)}
+      style={s.receipt}
+      testID={"ticks-" + state}
+    >
+      <Animated.View key={state} entering={changed ? tickEntry : undefined}>
+        {icon}
+      </Animated.View>
+    </View>
   );
 }
 function Button({
@@ -286,7 +322,7 @@ function Thread(p: RichProps) {
   const muted = prefs.muted ?? Platform.OS === "android";
   const sentTone = useChatTones(
     p.messages,
-    prefs.ready && !muted,
+    prefs.ready && !muted && !p.history?.reading,
     !!(
       media ||
       preview ||
@@ -311,7 +347,17 @@ function Thread(p: RichProps) {
     notify = useRef(p.onDraft),
     reported = useRef<string | null>(null);
   notify.current = p.onDraft;
-  const dirty = !!(body.trim() || replyId || refs.length || file || forwardId);
+  const outbox = useTextOutbox(
+    p,
+    { body, replyId, refs },
+    (d) => {
+      setBody(d.body);
+      setReplyId(d.replyId);
+      setRefs(d.refs);
+    },
+    sentTone,
+  );
+  const dirty = !!((outbox.unsaved && outbox.warning) || file || forwardId);
   const pending = !!busy || !!media;
   useLayoutEffect(() => {
     const state = `${dirty}:${pending}`;
@@ -337,7 +383,7 @@ function Thread(p: RichProps) {
   }, []);
   // Fetch only small, recent previews, serially. Private originals and larger
   // attachments stay on demand. A denied preview never blocks text chat.
-  const recent = p.messages
+  const recent = (p.history?.reading ? [] : p.messages)
     .slice(-10)
     .filter(
       (m) =>
@@ -381,7 +427,7 @@ function Thread(p: RichProps) {
     };
   }, [previewKey, p.disabled, p.loading]);
   const blocked = p.disabled || p.loading || !!busy,
-    writeBlocked = blocked || !p.writable;
+    writeBlocked = blocked || !p.writable || !outbox.ready;
   function replyTo(id: string) {
     if (writeBlocked || !p.messages.some((m) => m.id === id)) return;
     setReplyId(id);
@@ -411,21 +457,29 @@ function Thread(p: RichProps) {
     expand(false);
   }, [actionId]);
   const limit = p.target.kind === "job" ? 2000 : 10000;
-  const message = p.messages.find((item) => item.id === actionId),
-    forwardMessage = p.messages.find((item) => item.id === forwardId),
-    quoted = p.messages.find((item) => item.id === replyId);
-  const choices = p.choices.filter((choice) =>
-    `${choice.label} ${choice.hint}`
-      .toLowerCase()
-      .includes(search.toLowerCase().trim()),
+  const byId = React.useMemo(
+    () => new Map(p.messages.map((m) => [m.id, m])),
+    [p.messages],
   );
-  const destinations = p.destinations.filter(
-    (item) =>
-      !(item.id === p.target.id && item.kind === p.target.kind) &&
-      `${item.label} ${item.hint}`
-        .toLowerCase()
-        .includes(search.toLowerCase().trim()),
-  );
+  const message = actionId ? byId.get(actionId) : undefined,
+    forwardMessage = forwardId ? byId.get(forwardId) : undefined,
+    quoted = replyId ? byId.get(replyId) : undefined;
+  const choices = !reference
+    ? []
+    : p.choices.filter((choice) =>
+        `${choice.label} ${choice.hint}`
+          .toLowerCase()
+          .includes(search.toLowerCase().trim()),
+      );
+  const destinations = !forwardId
+    ? []
+    : p.destinations.filter(
+        (item) =>
+          !(item.id === p.target.id && item.kind === p.target.kind) &&
+          `${item.label} ${item.hint}`
+            .toLowerCase()
+            .includes(search.toLowerCase().trim()),
+      );
   function jump(id: string) {
     const y = positions.current.get(id);
     if (y === undefined) {
@@ -514,6 +568,11 @@ function Thread(p: RichProps) {
   }
   function pickRef(choice: Choice) {
     if (writeBlocked) return;
+    if (refs.length >= 10) {
+      setNotice("Up to 10 references per message.");
+      setReference(false);
+      return;
+    }
     if (!refs.some((ref) => refKey(ref) === refKey(choice)))
       setRefs((old) => [...old, { kind: choice.kind, id: choice.id }]);
     if (typedMention)
@@ -547,9 +606,29 @@ function Thread(p: RichProps) {
       sendKey.current = { signature, key: p.requestId() };
     const key = sendKey.current.key;
     await run("Sending", async () => {
-      await p.send(draft, key);
+      if (!file) {
+        if (outbox.queue.length >= 10) {
+          setError("Send or remove a waiting message first.");
+          return;
+        }
+        if (
+          !(await outbox.enqueue(
+            { body: draft.body, replyId: draft.replyId, refs: draft.refs },
+            key,
+          ))
+        )
+          return;
+      } else {
+        if (outbox.queue.length) {
+          setError(
+            "Send the waiting text messages before adding an attachment.",
+          );
+          return;
+        }
+        await p.send(draft, key);
+        sentTone();
+      }
       if (!mounted.current) return;
-      sentTone();
       if (file) dispose(file);
       setBody("");
       setFile(undefined);
@@ -557,6 +636,7 @@ function Thread(p: RichProps) {
       setRefs([]);
       sendKey.current = null;
       follow.current = true;
+      if (p.history?.reading) p.history.move("latest");
     });
   }
   async function forward() {
@@ -650,11 +730,314 @@ function Thread(p: RichProps) {
       </View>
     );
   }
+  // Keystrokes, typing presence and draft saves never rebuild the transcript.
+
+  function goPage(way: "older" | "newer" | "latest") {
+    follow.current = way !== "newer";
+    lastFocus.current = p.focusId || "";
+    p.history?.move(way);
+  }
+  const rows = React.useMemo(
+    () =>
+      p.messages.map((item, index) => {
+        const date = new Date(item.created_at);
+        const heading =
+          date.toDateString() === new Date().toDateString()
+            ? "Today"
+            : date.toLocaleDateString(undefined, {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              });
+        const first =
+          index === 0 ||
+          new Date(p.messages[index - 1].created_at).toDateString() !==
+            date.toDateString();
+        const previous = p.messages[index - 1];
+        const grouped =
+          !first &&
+          item.mine === previous.mine &&
+          (item.mine ||
+            (item.authorId && item.authorId === previous.authorId)) &&
+          date.getTime() - Date.parse(previous.created_at) < 300000;
+        const audio = item.file?.mime === "audio/mp4" && !!downloads[item.id];
+        const ink = item.mine ? "#ffffff" : dark ? "#b8cce8" : C.muted;
+        const receipt = activity.receipts.get(item.id);
+
+        const original = item.reply_id ? byId.get(item.reply_id) : undefined;
+        // Older jobs stored their quoted excerpts as text. Keep them inert.
+        const legacy =
+          !item.reply_id && item.content.startsWith("> ")
+            ? item.content.match(/^> ([^:\n]{1,100}): ([\s\S]*?)\n\n([\s\S]+)$/)
+            : null;
+        const caption = legacy ? legacy[3] : item.content;
+        return (
+          <View
+            key={item.id}
+            onLayout={(event) => {
+              positions.current.set(item.id, event.nativeEvent.layout.y);
+              activity.row(
+                item.id,
+                event.nativeEvent.layout.y,
+                event.nativeEvent.layout.height,
+              );
+              if (p.focusId === item.id && lastFocus.current !== item.id) {
+                lastFocus.current = item.id;
+                jump(item.id);
+              }
+            }}
+          >
+            <Swipe
+              right={
+                writeBlocked
+                  ? undefined
+                  : {
+                      label: "Reply",
+                      icon: "reply",
+                      action: () => replyTo(item.id),
+                    }
+              }
+              left={
+                writeBlocked || !p.destinations.length
+                  ? undefined
+                  : {
+                      label: "Forward",
+                      icon: "forward",
+                      action: () => forwardTo(item.id),
+                    }
+              }
+            >
+              <View
+                style={[
+                  s.messageRow,
+                  item.mine && s.ownRow,
+                  grouped && { marginTop: -4 },
+                ]}
+              >
+                {first && (
+                  <Text
+                    style={[
+                      s.day,
+                      dark && { backgroundColor: "#202b39", color: "#e0e7ef" },
+                    ]}
+                  >
+                    {heading}
+                  </Text>
+                )}
+                <Pressable
+                  onLongPress={() => !blocked && setActionId(item.id)}
+                  delayLongPress={400}
+                  accessibilityLabel={`Message from ${item.author}`}
+                  style={[
+                    s.bubble,
+                    dark && !item.mine && s.incomingDark,
+                    item.mine && s.own,
+                    item.file && s.hasFile,
+                    highlight === item.id && s.highlight,
+                  ]}
+                >
+                  {!!item.forwarded && (
+                    <Text style={[s.forwarded, { color: ink }]}>Forwarded</Text>
+                  )}
+                  {!item.mine && !grouped && (
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
+                    >
+                      {(item.portrait || item.authorId) && (
+                        <PersonAvatar
+                          person={{
+                            id: item.authorId,
+                            name: item.author,
+                            portrait: item.portrait,
+                          }}
+                          size={24}
+                        />
+                      )}
+                      <Text style={[s.author, dark && { color: "#82deff" }]}>
+                        {item.author}
+                      </Text>
+                    </View>
+                  )}
+                  {legacy && (
+                    <View
+                      style={[
+                        s.quote,
+                        dark && {
+                          backgroundColor: item.mine ? "#104eae" : "#152b46",
+                        },
+                      ]}
+                    >
+                      <Text style={[s.quoteAuthor, dark && s.nightLabel]}>
+                        {legacy[1]}
+                      </Text>
+                      <Text
+                        numberOfLines={3}
+                        style={[s.quoteText, dark && { color: "#e1eeff" }]}
+                      >
+                        {legacy[2]}
+                      </Text>
+                    </View>
+                  )}
+                  {!!item.reply_id && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Jump to original message"
+                      onPress={() => jump(item.reply_id!)}
+                      style={[
+                        s.quote,
+                        dark && {
+                          backgroundColor: item.mine ? "#104eae" : "#152b46",
+                        },
+                      ]}
+                    >
+                      <Text style={[s.quoteAuthor, dark && s.nightLabel]}>
+                        {original?.author || "Earlier message"}
+                      </Text>
+                      <Text
+                        numberOfLines={2}
+                        style={[s.quoteText, dark && { color: "#e1eeff" }]}
+                      >
+                        {original?.content ||
+                          "Original message is outside the loaded history"}
+                      </Text>
+                    </Pressable>
+                  )}
+                  {!!item.file &&
+                    (downloads[item.id] &&
+                    item.file.mime !== "application/pdf" ? (
+                      <MediaCard file={downloads[item.id]} compact />
+                    ) : (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open attachment ${item.file.name}`}
+                        disabled={blocked}
+                        onPress={() => void download(item)}
+                        style={s.attachment}
+                      >
+                        <FileText color={C.blue} size={23} />
+                        <View style={s.grow}>
+                          <Text style={s.attachmentTitle}>
+                            {item.file.name}
+                          </Text>
+                          <Text style={s.hint}>Tap to open attachment</Text>
+                        </View>
+                      </Pressable>
+                    ))}
+                  {!!item.content && item.content !== item.file?.name && (
+                    <>
+                      {audio && (
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: "600",
+                            color: ink,
+                          }}
+                        >
+                          Transcript
+                        </Text>
+                      )}
+                      <Text style={[s.body, (item.mine || dark) && s.white]}>
+                        {caption}
+                      </Text>
+                    </>
+                  )}
+                  {!!item.refs?.length && referenceChips(item.refs)}
+                  <View style={s.meta}>
+                    {prefs.stars.includes(item.id) && (
+                      <Star
+                        accessibilityLabel="Starred"
+                        size={13}
+                        fill="#ffcb1c"
+                        color={ink}
+                      />
+                    )}
+                    <Text style={[s.time, { color: ink }]}>
+                      {date.toLocaleTimeString(undefined, {
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </Text>
+                    {item.mine && <Ticks receipt={receipt} />}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Message actions ${item.id}`}
+                      disabled={blocked}
+                      onPress={() => setActionId(item.id)}
+                      hitSlop={8}
+                      style={s.menu}
+                    >
+                      <MoreHorizontal size={19} color={ink} />
+                    </Pressable>
+                  </View>
+                </Pressable>
+                {!!item.reactions?.length && (
+                  <View style={s.reactions}>
+                    {item.reactions
+                      .filter((r) => r.count > 0)
+                      .map((reaction) => (
+                        <Pressable
+                          key={reaction.emoji}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${reaction.emoji} reaction, ${reaction.count}${reaction.mine ? ", selected" : ""}`}
+                          accessibilityState={{
+                            selected: reaction.mine,
+                            disabled: writeBlocked,
+                          }}
+                          disabled={writeBlocked}
+                          onPress={() =>
+                            void run("Updating reaction", () =>
+                              p.react(
+                                item.id,
+                                reaction.mine ? null : reaction.emoji,
+                              ),
+                            )
+                          }
+                          style={[s.reaction, reaction.mine && s.reactionMine]}
+                        >
+                          <Text>
+                            {reaction.emoji} {reaction.count}
+                          </Text>
+                        </Pressable>
+                      ))}
+                  </View>
+                )}
+              </View>
+            </Swipe>
+          </View>
+        );
+      }),
+    [
+      p.messages,
+      p.choices,
+      p.destinations,
+      p.focusId,
+      p.openRef,
+      p.react,
+      p.download,
+      byId,
+      blocked,
+      writeBlocked,
+      dark,
+      downloads,
+      highlight,
+      prefs.stars,
+      activity.receipts,
+    ],
+  );
   const selectedReceipt = message?.mine
     ? activity.receipts.get(message.id)
     : undefined;
   const feedback = (
     <>
+      {!!outbox.warning && (
+        <Pressable accessibilityRole="button" onPress={outbox.recover}>
+          <Text style={s.error}>{outbox.warning}</Text>
+        </Pressable>
+      )}
       {!!prefs.warning && <Text style={s.error}>{prefs.warning}</Text>}
       {!!error && (
         <Text accessibilityRole="alert" style={s.error}>
@@ -678,7 +1061,7 @@ function Thread(p: RichProps) {
               {p.target.kind === "job"
                 ? "Company · Job chat"
                 : "Participants only"}
-              {p.messages.length === 100 ? " · Latest 100" : ""}
+              {p.history?.reading ? " · History" : ""}
             </Text>
           </View>
           <Pressable
@@ -711,7 +1094,20 @@ function Thread(p: RichProps) {
         </View>
       )}
       {feedback}
+      {p.history?.reading && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Latest messages"
+          style={{ alignSelf: "center", padding: 12 }}
+          onPress={() => goPage("latest")}
+        >
+          <Text style={[s.hint, dark && s.white]}>
+            Reading earlier messages · Jump to latest ↓
+          </Text>
+        </Pressable>
+      )}
       <ScrollView
+        key={p.history?.reading ? "past:" + p.messages[0]?.id : "latest"}
         ref={log}
         style={s.flex}
         keyboardShouldPersistTaps="handled"
@@ -748,299 +1144,70 @@ function Thread(p: RichProps) {
             log.current?.scrollToEnd({ animated: false });
         }}
       >
+        {p.history?.older && (
+          <Button
+            label="Earlier messages"
+            disabled={!!p.history.pending || blocked}
+            onPress={() => goPage("older")}
+          />
+        )}
         {!p.messages.length && !p.loading && (
           <Text style={[s.empty, dark && s.white]}>No messages yet.</Text>
         )}
-        {p.messages.map((item, index) => {
-          const date = new Date(item.created_at);
-          const heading =
-            date.toDateString() === new Date().toDateString()
-              ? "Today"
-              : date.toLocaleDateString(undefined, {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                });
-          const first =
-            index === 0 ||
-            new Date(p.messages[index - 1].created_at).toDateString() !==
-              date.toDateString();
-          const audio = item.file?.mime === "audio/mp4" && !!downloads[item.id];
-          const ink = item.mine ? "#ffffff" : dark ? "#b8cce8" : C.muted;
-          const receipt = activity.receipts.get(item.id);
-          const state = receiptLabel(receipt);
-          const original = p.messages.find((m) => m.id === item.reply_id);
-          // Older jobs stored their quoted excerpts as text. Keep them inert.
-          const legacy =
-            !item.reply_id && item.content.startsWith("> ")
-              ? item.content.match(
-                  /^> ([^:\n]{1,100}): ([\s\S]*?)\n\n([\s\S]+)$/,
-                )
-              : null;
-          const caption = legacy ? legacy[3] : item.content;
-          return (
-            <View
-              key={item.id}
-              onLayout={(event) => {
-                positions.current.set(item.id, event.nativeEvent.layout.y);
-                activity.row(
-                  item.id,
-                  event.nativeEvent.layout.y,
-                  event.nativeEvent.layout.height,
-                );
-                if (p.focusId === item.id && lastFocus.current !== item.id) {
-                  lastFocus.current = item.id;
-                  jump(item.id);
-                }
-              }}
-            >
-              <Swipe
-                right={
-                  writeBlocked
-                    ? undefined
-                    : {
-                        label: "Reply",
-                        icon: "reply",
-                        action: () => replyTo(item.id),
-                      }
-                }
-                left={
-                  writeBlocked || !p.destinations.length
-                    ? undefined
-                    : {
-                        label: "Forward",
-                        icon: "forward",
-                        action: () => forwardTo(item.id),
-                      }
-                }
-              >
-                <View style={[s.messageRow, item.mine && s.ownRow]}>
-                  {first && <Text style={s.day}>{heading}</Text>}
-                  <Pressable
-                    onLongPress={() => !blocked && setActionId(item.id)}
-                    delayLongPress={400}
-                    accessibilityLabel={`Message from ${item.author}`}
-                    style={[
-                      s.bubble,
-                      dark && !item.mine && s.incomingDark,
-                      item.mine && s.own,
-                      item.file && s.hasFile,
-                      highlight === item.id && s.highlight,
-                    ]}
-                  >
-                    {!!item.forwarded && (
-                      <Text style={[s.forwarded, { color: ink }]}>
-                        Forwarded
-                      </Text>
-                    )}
-                    {!item.mine && (
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 6,
-                        }}
-                      >
-                        {(item.portrait || item.authorId) && (
-                          <PersonAvatar
-                            person={{
-                              id: item.authorId,
-                              name: item.author,
-                              portrait: item.portrait,
-                            }}
-                            size={24}
-                          />
-                        )}
-                        <Text style={[s.author, dark && { color: "#82deff" }]}>
-                          {item.author}
-                        </Text>
-                      </View>
-                    )}
-                    {legacy && (
-                      <View
-                        style={[
-                          s.quote,
-                          dark && {
-                            backgroundColor: item.mine ? "#104eae" : "#152b46",
-                          },
-                        ]}
-                      >
-                        <Text style={[s.quoteAuthor, dark && s.nightLabel]}>
-                          {legacy[1]}
-                        </Text>
-                        <Text
-                          numberOfLines={3}
-                          style={[s.quoteText, dark && { color: "#e1eeff" }]}
-                        >
-                          {legacy[2]}
-                        </Text>
-                      </View>
-                    )}
-                    {!!item.reply_id && (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Jump to original message"
-                        onPress={() => jump(item.reply_id!)}
-                        style={[
-                          s.quote,
-                          dark && {
-                            backgroundColor: item.mine ? "#104eae" : "#152b46",
-                          },
-                        ]}
-                      >
-                        <Text style={[s.quoteAuthor, dark && s.nightLabel]}>
-                          {original?.author || "Earlier message"}
-                        </Text>
-                        <Text
-                          numberOfLines={2}
-                          style={[s.quoteText, dark && { color: "#e1eeff" }]}
-                        >
-                          {original?.content ||
-                            "Original message is outside the loaded history"}
-                        </Text>
-                      </Pressable>
-                    )}
-                    {!!item.file &&
-                      (downloads[item.id] &&
-                      item.file.mime !== "application/pdf" ? (
-                        <MediaCard file={downloads[item.id]} compact />
-                      ) : (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`Open attachment ${item.file.name}`}
-                          disabled={blocked}
-                          onPress={() => void download(item)}
-                          style={s.attachment}
-                        >
-                          <FileText color={C.blue} size={23} />
-                          <View style={s.grow}>
-                            <Text style={s.attachmentTitle}>
-                              {item.file.name}
-                            </Text>
-                            <Text style={s.hint}>Tap to open attachment</Text>
-                          </View>
-                        </Pressable>
-                      ))}
-                    {!!item.content && item.content !== item.file?.name && (
-                      <>
-                        {audio && (
-                          <Text
-                            style={{
-                              fontSize: 12,
-                              fontWeight: "600",
-                              color: ink,
-                            }}
-                          >
-                            Transcript
-                          </Text>
-                        )}
-                        <Text style={[s.body, (item.mine || dark) && s.white]}>
-                          {caption}
-                        </Text>
-                      </>
-                    )}
-                    {!!item.refs?.length && referenceChips(item.refs)}
-                    <View style={s.meta}>
-                      {prefs.stars.includes(item.id) && (
-                        <Star
-                          accessibilityLabel="Starred"
-                          size={13}
-                          fill="#ffcb1c"
-                          color={ink}
-                        />
-                      )}
-                      <Text style={[s.time, { color: ink }]}>
-                        {date.toLocaleTimeString(undefined, {
-                          hour: "numeric",
-                          minute: "2-digit",
-                        })}
-                      </Text>
-                      {item.mine && (
-                        <View
-                          accessible
-                          accessibilityLabel={state}
-                          style={s.receipt}
-                        >
-                          {receipt &&
-                          receipt.total > 0 &&
-                          receipt.delivered === receipt.total ? (
-                            <CheckCheck
-                              size={17}
-                              color={
-                                receipt.seen === receipt.total
-                                  ? "#80FFCE"
-                                  : "#E5F0FF"
-                              }
-                              strokeWidth={2.7}
-                            />
-                          ) : (
-                            <Check size={15} color="#E5F0FF" />
-                          )}
-                          {state === "Seen" ? (
-                            <Text style={s.count}>Seen</Text>
-                          ) : receipt &&
-                            receipt.total > 1 &&
-                            receipt.seen > 0 &&
-                            receipt.seen < receipt.total ? (
-                            <Text style={s.count}>
-                              Seen {receipt.seen}/{receipt.total}
-                            </Text>
-                          ) : null}
-                        </View>
-                      )}
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Message actions ${item.id}`}
-                        disabled={blocked}
-                        onPress={() => setActionId(item.id)}
-                        hitSlop={6}
-                        style={s.menu}
-                      >
-                        <MoreHorizontal size={19} color={ink} />
-                      </Pressable>
-                    </View>
-                  </Pressable>
-                  {!!item.reactions?.length && (
-                    <View style={s.reactions}>
-                      {item.reactions
-                        .filter((r) => r.count > 0)
-                        .map((reaction) => (
-                          <Pressable
-                            key={reaction.emoji}
-                            accessibilityRole="button"
-                            accessibilityLabel={`${reaction.emoji} reaction, ${reaction.count}${reaction.mine ? ", selected" : ""}`}
-                            accessibilityState={{
-                              selected: reaction.mine,
-                              disabled: writeBlocked,
-                            }}
-                            disabled={writeBlocked}
-                            onPress={() =>
-                              void run("Updating reaction", () =>
-                                p.react(
-                                  item.id,
-                                  reaction.mine ? null : reaction.emoji,
-                                ),
-                              )
-                            }
-                            style={[
-                              s.reaction,
-                              reaction.mine && s.reactionMine,
-                            ]}
-                          >
-                            <Text>
-                              {reaction.emoji} {reaction.count}
-                            </Text>
-                          </Pressable>
-                        ))}
-                    </View>
-                  )}
+        {rows}
+        {p.history?.reading && (
+          <Button
+            label="Newer messages"
+            disabled={!!p.history.pending || blocked}
+            onPress={() => goPage("newer")}
+          />
+        )}
+        {!p.history?.reading &&
+          outbox.queue.map((q, i) => (
+            <View key={q.key} style={s.ownRow}>
+              <View style={[s.bubble, s.own]}>
+                <Text style={[s.body, s.white]}>{q.draft.body}</Text>
+                <View
+                  style={s.meta}
+                  accessible
+                  accessibilityLabel={
+                    q.failed ? "Send unconfirmed" : "Waiting to send"
+                  }
+                  testID="pending-text"
+                >
+                  <Text style={[s.time, s.white]}>
+                    {new Date(q.created_at).toLocaleTimeString(undefined, {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                  </Text>
+                  <Clock color="#d6e0ed" size={14} />
                 </View>
-              </Swipe>
+              </View>
+              {q.failed && i === 0 && (
+                <View style={{ alignItems: "flex-end", gap: 4 }}>
+                  <Text style={[s.hint, dark && s.white]}>
+                    Send unconfirmed. Check this chat before retrying.
+                  </Text>
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    <Button
+                      label="Remove from queue"
+                      disabled={blocked || outbox.network}
+                      onPress={() => outbox.resolve(q.key, false)}
+                    />
+                    <Button
+                      label="Retry send"
+                      primary
+                      disabled={writeBlocked || outbox.network}
+                      onPress={() => outbox.resolve(q.key, true)}
+                    />
+                  </View>
+                </View>
+              )}
             </View>
-          );
-        })}
-        {!!activity.label && (
-          <TypingBubble label={activity.label} dark={dark} />
+          ))}
+        {!p.history?.reading && !!activity.label && (
+          <TypingBubble dark={dark} />
         )}
       </ScrollView>
       {p.writable ? (
@@ -1226,7 +1393,7 @@ function Thread(p: RichProps) {
           ) : (
             <>
               {p.messages.length === 100 && (
-                <Text style={s.hint}>Latest 100 messages</Text>
+                <Text style={s.hint}>Searching this page of messages</Text>
               )}
               <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
                 {(["Search", "Starred", "Media"] as const).map((mode) => (
@@ -1656,7 +1823,7 @@ const s = StyleSheet.create({
     gap: 2,
     marginLeft: 3,
   },
-  count: { fontSize: 10, color: "#CBFFEC", fontWeight: "600" },
+
   status: { fontSize: 13, fontWeight: "600", color: "#0759c5" },
   toolbar: {
     backgroundColor: "#12233F",
@@ -1682,22 +1849,15 @@ const s = StyleSheet.create({
     borderBottomLeftRadius: 5,
     maxWidth: "94%",
   },
-  typing: {
-    flexShrink: 1,
-    marginRight: 4,
-    fontWeight: "600",
-    fontSize: 13,
-    lineHeight: 18,
-  },
   root: { flex: 1, backgroundColor: "#f5f7fa" },
   flex: { flex: 1 },
   grow: { flex: 1, minWidth: 0 },
   hint: { fontSize: 12, lineHeight: 18, color: C.muted },
   messages: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
     paddingTop: 12,
-    paddingBottom: 12,
-    gap: 10,
+    paddingBottom: 10,
+    gap: 9,
   },
   empty: { textAlign: "center", padding: 24, fontSize: 13, color: C.muted },
   day: {
@@ -1717,24 +1877,24 @@ const s = StyleSheet.create({
   messageRow: { alignItems: "flex-start" },
   hasFile: { width: "90%" },
   menu: {
-    width: 44,
-    height: 44,
+    width: 28,
+    height: 28,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 22,
   },
   ownRow: { alignItems: "flex-end" },
   bubble: {
-    maxWidth: "90%",
-    paddingHorizontal: 14,
-    paddingTop: 12,
-    paddingBottom: 0,
+    maxWidth: "87%",
+    paddingHorizontal: 12,
+    paddingTop: 9,
+    paddingBottom: 2,
     backgroundColor: "#f1f6ff",
-    borderRadius: 22,
-    borderBottomLeftRadius: 8,
+    borderRadius: 18,
+    borderBottomLeftRadius: 6,
     borderWidth: 1,
     borderColor: "#e8edf3",
-    gap: 7,
+    gap: 4,
     shadowColor: "#24364f",
     shadowOffset: { width: 0, height: 1 },
     shadowRadius: 3,
@@ -1742,16 +1902,16 @@ const s = StyleSheet.create({
     elevation: 1,
   },
   own: {
-    backgroundColor: "#075be3",
-    borderColor: "#075be3",
-    borderBottomLeftRadius: 22,
-    borderBottomRightRadius: 8,
+    backgroundColor: "#134789",
+    borderColor: "#134789",
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 6,
     shadowOpacity: 0,
     elevation: 0,
   },
   highlight: { borderWidth: 2, borderColor: C.blue },
   author: { fontSize: 12, lineHeight: 17, fontWeight: "600", color: "#3e668e" },
-  body: { fontSize: 15, lineHeight: 23, color: C.navy },
+  body: { fontSize: 16, lineHeight: 22, color: C.navy },
   forwarded: { fontSize: 11, fontStyle: "italic", color: C.muted },
   quote: {
     borderColor: "#8eb7e4",
@@ -1776,11 +1936,11 @@ const s = StyleSheet.create({
     alignItems: "center",
     gap: 2,
     justifyContent: "flex-end",
-    marginTop: -12,
-    marginBottom: -6,
+    marginTop: -5,
+    marginBottom: -2,
     marginRight: -7,
   },
-  time: { fontSize: 10, lineHeight: 14, fontWeight: "400", color: C.muted },
+  time: { fontSize: 11, lineHeight: 14, fontWeight: "400", color: C.muted },
   icon: {
     width: 44,
     minHeight: 44,

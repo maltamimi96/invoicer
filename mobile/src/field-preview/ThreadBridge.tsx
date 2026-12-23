@@ -5,11 +5,22 @@ import type {
   Choice,
   Message,
 } from "../../field-preview/messaging";
+import { revokeConversation } from "./conversationStore";
 import RichThread from "./RichThread";
 
 export default function ThreadBridge(props: BridgeProps) {
-  const { target, context, extra, revocation, messages, refresh, openJob } =
-    props;
+  const { api } = props.context;
+  return (
+    <BoundThread
+      key={[api.uid, api.businessId, props.target.kind, props.target.id].join(
+        ".",
+      )}
+      {...props}
+    />
+  );
+}
+function BoundThread(props: BridgeProps) {
+  const { target, context, extra, messages: live, refresh, openJob } = props;
   const { api, focus } = context;
   const [details, set] = useState<Map<string, Partial<Message>> | null>(null);
   const [failed, fail] = useState("");
@@ -23,6 +34,88 @@ export default function ThreadBridge(props: BridgeProps) {
   const serial = useRef(0);
   const latest = useRef(props);
   latest.current = props;
+  const [past, page] = useState<Message[] | null>(null);
+  const messages = past || live;
+  const [paging, setPaging] = useState(false);
+  const [atStart, noEarlier] = useState(false);
+  const [pageError, setPageError] = useState("");
+  const ticket = useRef(0);
+  useEffect(
+    () => () => {
+      ticket.current++;
+    },
+    [],
+  );
+  function lost() {
+    ticket.current++;
+    revokeConversation(
+      [api.uid, api.businessId, target.kind, target.id].join("."),
+    );
+    latest.current.revocation();
+  }
+  function toLatest() {
+    ticket.current++;
+    page(null);
+    setPaging(false);
+    noEarlier(false);
+    setPageError("");
+  }
+  async function move(way: "older" | "newer" | "latest") {
+    if (way === "latest") {
+      toLatest();
+      return;
+    }
+    if (paging || !messages.length || props.disabled || props.loading) return;
+    setPaging(true);
+    setPageError("");
+    const n = ++ticket.current;
+    const older = way === "older",
+      anchor = messages[older ? 0 : messages.length - 1];
+    try {
+      const batch = await api.history(target, anchor, way);
+      if (n !== ticket.current || latest.current.disabled) return;
+      if (!batch.length) {
+        if (older) noEarlier(true);
+        else toLatest();
+        return;
+      }
+      // Keep one boundary row for an unambiguous handoff between pages.
+      const rows = older
+        ? [...batch.slice(-99), anchor]
+        : [anchor, ...batch.slice(0, 99)];
+      const metadata = await api.details(
+        target,
+        rows.map((m) => m.id),
+      );
+      if (n !== ticket.current || latest.current.disabled) return;
+      const people = new Map(
+        latest.current.context.choices
+          .filter((c) => c.kind === "person")
+          .map((c) => [c.id, c.label]),
+      );
+      if (!older && rows.at(-1)?.id === latest.current.messages.at(-1)?.id) {
+        toLatest();
+        return;
+      }
+      set(new Map(metadata.map((m) => [m.id, m])));
+      noEarlier(older && batch.length < 100);
+      page(
+        rows.map((m) => ({
+          ...m,
+          author: (m.authorId && people.get(m.authorId)) || m.author,
+        })),
+      );
+    } catch (e) {
+      if (n !== ticket.current) return;
+      if (e instanceof Error && e.message === "ACCESS") {
+        lost();
+        return;
+      }
+      setPageError("Couldn’t load that page. Try again.");
+    } finally {
+      if (n === ticket.current) setPaging(false);
+    }
+  }
   const ids = messages.map((m) => m.id).join(",");
   useEffect(() => {
     const seq = ++serial.current;
@@ -38,7 +131,7 @@ export default function ThreadBridge(props: BridgeProps) {
         if (seq !== serial.current) return;
         if (e instanceof Error && e.message === "ACCESS") {
           set(null);
-          latest.current.revocation();
+          lost();
           return;
         }
         fail(
@@ -61,9 +154,14 @@ export default function ThreadBridge(props: BridgeProps) {
       throw e;
     }
   }
-  const choices = [...context.choices, ...extra].filter(
-    (a, i, arr) =>
-      arr.findIndex((b) => b.kind === a.kind && b.id === a.id) === i,
+  const choices = Array.from(
+    new Map(
+      [...extra, ...context.choices].map((c) => [c.kind + ":" + c.id, c]),
+    ).values(),
+  );
+  const rich = React.useMemo(
+    () => messages.map((m) => ({ ...m, ...details?.get(m.id) })),
+    [messages, details],
   );
   function openRef(c: Choice) {
     if (c.kind === "person") {
@@ -96,11 +194,15 @@ export default function ThreadBridge(props: BridgeProps) {
           </Text>
         </Pressable>
       )}
-      {focused && count === 100 && !messages.some((m) => m.id === focused) && (
-        <Text style={{ color: "#754521", padding: 8 }}>
-          That message is outside the latest 100 messages.
-        </Text>
-      )}
+      {!!pageError && <Text accessibilityRole="alert">{pageError}</Text>}
+      {!past &&
+        focused &&
+        count === 100 &&
+        !messages.some((m) => m.id === focused) && (
+          <Text style={{ color: "#754521", padding: 8 }}>
+            That message is outside the latest 100 messages.
+          </Text>
+        )}
       {!!failed && (
         <Pressable
           accessibilityRole="button"
@@ -113,7 +215,13 @@ export default function ThreadBridge(props: BridgeProps) {
       {details ? (
         <RichThread
           status={(request) => api.status(target, request)}
-          lostAccess={props.revocation}
+          history={{
+            reading: !!past,
+            older: !atStart && messages.length === 100,
+            pending: paging,
+            move,
+          }}
+          lostAccess={lost}
           markVisible={async (ids) => {
             await api.read(target, ids);
             if (
@@ -124,7 +232,7 @@ export default function ThreadBridge(props: BridgeProps) {
           }}
           scope={api.uid + "." + api.businessId}
           target={target}
-          messages={messages.map((m) => ({ ...m, ...details.get(m.id) }))}
+          messages={rich}
           writable={props.writable}
           disabled={props.disabled || !!failed}
           loading={props.loading}
@@ -138,6 +246,7 @@ export default function ThreadBridge(props: BridgeProps) {
           onDraft={props.onDraft}
           send={async (d, key) => {
             await run(() => api.send(target, d, key));
+            if (past) toLatest();
             await refresh();
           }}
           react={async (id, emoji) => {

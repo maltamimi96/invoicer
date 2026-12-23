@@ -42,3 +42,7 @@ Compact navy headers keep job navigation and collapsible member details. Darken 
 ### Conversation and job actions
 
 Use a compact translucent header, inline typing and optional original foreground cues. Default sounds off on Android because media volume can differ from ringer settings. Keep message visibility separate from business consent. A message may prefill a draft. Review, approval, recording a placed order, receiving goods and consuming stock are distinct actions. No external supplier send. Keep private files and purchasing data behind scoped server checks. Simulated browser walkthroughs demonstrate interaction only. Require disposable hosted database tests, inventory concurrency review across other writers, independent review and physical device coverage before release.
+
+### Phase 1, conversation reliability
+
+Dots only, a generic accessibility announcement, full-recipient ticks and message details. Open one 100-row history page at a time, carry one boundary row and preserve database timestamps. Keep a bounded text queue and draft per authenticated business and thread using device-only secure storage. Only retry active-session transient failures. Require a deliberate retry after reopening, always with the original request ID. Never background-upload attachments or silently replay a recorded clip. Validate on devices and through isolated hosted checks before release.

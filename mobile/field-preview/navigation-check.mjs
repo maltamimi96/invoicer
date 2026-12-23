@@ -287,7 +287,7 @@ try {
   assert.equal(await p.evaluate(() => window.listenerMounts), 1);
   // The real visibility controller receives synthetic row positions.
   await p.evaluate(() => window.probe(false));
-  await p.getByText("Ahmed is typing…").waitFor();
+  await p.getByText("Typing…").waitFor();
   await p.waitForFunction(() =>
     window.calls.some((c) => c.seen?.includes("new")),
   );
@@ -305,7 +305,7 @@ try {
     window.activity.resize(250, 0);
     window.probe(true);
   });
-  await p.getByText("Ahmed is typing…").waitFor({ state: "hidden" });
+  await p.getByText("Typing…").waitFor({ state: "hidden" });
   await p.evaluate(() => window.setState("active"));
   await p.waitForTimeout(700);
   assert.equal(
