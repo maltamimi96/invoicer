@@ -64,7 +64,7 @@ export type RoomAPI = {
   purchasing?: Operation<PurchaseSnapshot>;
   dispatch?: Operation<DispatchSnapshot | true>;
   files?: Operation<FileSnapshot | { id: string } | true>;
-  load: (jobId: string) => Promise<RoomData>;
+  load: (jobId: string, onChat?: (chat: RoomData) => void) => Promise<RoomData>;
   post: (jobId: string, text: string, requestId: string) => Promise<void>;
   createTask: (
     jobId: string,
@@ -89,7 +89,12 @@ export type RoomAPI = {
 };
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { accountBusinesses, publicArtwork, type Business } from "./access";
+import {
+  accountBusinesses,
+  chatBusiness,
+  publicArtwork,
+  type Business,
+} from "./access";
 
 const denied = (): never => {
   throw new Error("ACCESS");
@@ -123,35 +128,51 @@ export function jobRoom(
   }
   async function context(id: string) {
     active();
-    const role = (await accountBusinesses(client, uid)).find(
-      (b) => b.id === bid,
-    )?.role;
-    if (!role || role !== business.role) return denied();
-    const { data: row } = await client
-      .from("work_orders")
-      .select(
-        "number,title,status,description,property_address,scheduled_date,worker_notes,assigned_to_profile_id",
-      )
-      .eq("id", id)
-      .eq("business_id", bid)
-      .maybeSingle()
-      .throwOnError();
+    const company = await chatBusiness(client, uid, business);
+    active();
+    const role = business.role;
+    const manager = isManager(role);
+    const [
+      { data: row },
+      { data: links },
+      { data: profiles },
+      { data: members },
+    ] = await Promise.all([
+      client
+        .from("work_orders")
+        .select(
+          "number,title,status,description,property_address,scheduled_date,worker_notes,assigned_to_profile_id",
+        )
+        .eq("id", id)
+        .eq("business_id", bid)
+        .maybeSingle()
+        .throwOnError(),
+      client
+        .from("work_order_assignments")
+        .select("member_profile_id")
+        .eq("work_order_id", id)
+        .eq("business_id", bid)
+        .throwOnError(),
+      client
+        .from("member_profiles")
+        .select("id,user_id,name,avatar_url")
+        .eq("business_id", bid)
+        .eq("is_active", true)
+        .throwOnError(),
+      manager
+        ? client
+            .from("business_members")
+            .select("user_id,email,role")
+            .eq("business_id", bid)
+            .eq("status", "active")
+            .throwOnError()
+        : { data: [] },
+    ]);
+    active();
     if (!row) return denied();
     const { assigned_to_profile_id, ...job } = row;
-    const { data: links } = await client
-      .from("work_order_assignments")
-      .select("member_profile_id")
-      .eq("work_order_id", id)
-      .eq("business_id", bid)
-      .throwOnError();
     const assigned = new Set(links.map((l) => l.member_profile_id));
     if (assigned_to_profile_id) assigned.add(assigned_to_profile_id);
-    const { data: profiles } = await client
-      .from("member_profiles")
-      .select("id,user_id,name,avatar_url")
-      .eq("business_id", bid)
-      .eq("is_active", true)
-      .throwOnError();
     const workers = new Set(
       profiles
         .filter((p) => p.user_id && assigned.has(p.id))
@@ -168,25 +189,12 @@ export function jobRoom(
       const uri = publicArtwork(client, profile.avatar_url, "logos");
       if (profile.user_id && uri) portraits.set(profile.user_id, uri);
     }
-    const manager = isManager(role);
-    const { data: company } = await client
-      .from("businesses")
-      .select("user_id,currency")
-      .eq("id", bid)
-      .single()
-      .throwOnError();
     const people = new Map<string, string>();
     if (manager) {
       people.set(
         company.user_id,
         names.get(company.user_id) || "Business owner",
       );
-      const { data: members } = await client
-        .from("business_members")
-        .select("user_id,email,role")
-        .eq("business_id", bid)
-        .eq("status", "active")
-        .throwOnError();
       for (const m of members) {
         if (
           m.user_id &&
@@ -393,18 +401,15 @@ export function jobRoom(
         throw Error("CONFLICT");
       return job;
     },
-    async load(id) {
-      const { role, job, names, portraits, people, manager, currency } =
-        await context(id);
-      const tasks = client
-        .from("tasks")
-        .select("id,title,status,due_date,assignee_user_id,updated_at")
-        .eq("business_id", bid)
-        .eq("related_work_order_id", id)
-        .order("due_date", { nullsFirst: false })
-        .order("id");
-      if (role === "worker") tasks.eq("assignee_user_id", uid);
-      const [updates, todo, materials] = await Promise.all([
+    async load(id, onChat) {
+      active();
+      // Fetch only the selected job’s RLS-scoped messages alongside access
+      // checks. Never expose a row before identity, role and assignment agree.
+      const [
+        { role, job, names, portraits, people, manager, currency },
+        updates,
+      ] = await Promise.all([
+        context(id),
         client
           .from("work_order_updates")
           .select("id,author_user_id,content,created_at")
@@ -414,6 +419,35 @@ export function jobRoom(
           .order("id")
           .limit(100)
           .throwOnError(),
+      ]);
+      active();
+      const chat = {
+        role,
+        job,
+        canPost: role !== "viewer",
+        canAssign: manager,
+        currency,
+        people: Array.from(people, ([id, name]) => ({ id, name })),
+        messages: updates.data.reverse().map((m) => ({
+          id: m.id,
+          authorId: m.author_user_id,
+          portrait: portraits.get(m.author_user_id),
+          author: names.get(m.author_user_id) || "Team member",
+          mine: m.author_user_id === uid,
+          content: m.content,
+          created_at: m.created_at,
+        })),
+      };
+      onChat?.({ ...chat, tasks: [], materials: [] });
+      const tasks = client
+        .from("tasks")
+        .select("id,title,status,due_date,assignee_user_id,updated_at")
+        .eq("business_id", bid)
+        .eq("related_work_order_id", id)
+        .order("due_date", { nullsFirst: false })
+        .order("id");
+      if (role === "worker") tasks.eq("assignee_user_id", uid);
+      const [todo, materials] = await Promise.all([
         tasks.throwOnError(),
         client
           .from("job_materials")
@@ -431,21 +465,7 @@ export function jobRoom(
       active();
       if (!materials.data) throw Error("LOAD");
       return {
-        role,
-        job,
-        canPost: role !== "viewer",
-        canAssign: manager,
-        currency,
-        people: Array.from(people, ([id, name]) => ({ id, name })),
-        messages: updates.data.reverse().map((m) => ({
-          id: m.id,
-          authorId: m.author_user_id,
-          portrait: portraits.get(m.author_user_id),
-          author: names.get(m.author_user_id) || "Team member",
-          mine: m.author_user_id === uid,
-          content: m.content,
-          created_at: m.created_at,
-        })),
+        ...chat,
         tasks: todo.data.map(({ assignee_user_id, ...task }) => ({
           ...task,
           assignee:

@@ -1,3 +1,4 @@
+import "./chatOpening.test.mjs";
 import "./history.test.mjs";
 import "./conversationStore.test.mjs";
 import "./playback.test.mjs";

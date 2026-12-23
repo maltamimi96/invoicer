@@ -19,7 +19,7 @@ window.setState=state=>{AppState.currentState=state;listeners.forEach(fn=>fn(sta
 export const Alert={alert(a,b,actions){window.dismiss=actions}},StyleSheet={create:s=>s},Platform={OS:"android"},useWindowDimensions=()=>({width:innerWidth,fontScale:1})
 const sub=()=>({remove(){}})
 export const BackHandler={addEventListener:(_,cb)=>{window.backKey=cb;return sub()}},Keyboard={isVisible:()=>false,addListener:sub},AccessibilityInfo={isReduceTransparencyEnabled:async()=>false,addEventListener:sub}
-export const View=({children})=>React.createElement('div',null,children),Text=({children})=>React.createElement('span',null,children)
+export const View=({children,testID})=>React.createElement('div',{'data-testid':testID},children),Text=({children})=>React.createElement('span',null,children)
 export const ScrollView=View,KeyboardAvoidingView=View,SafeAreaProvider=View,SafeAreaView=View,StatusBar=()=>null
 export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibilityRole,accessibilityState})=>React.createElement('button',{onClick:onPress,disabled,role:accessibilityRole,'aria-label':accessibilityLabel,'aria-selected':accessibilityState?.selected},children)
 export const TextInput=({value,onChangeText,placeholder})=>React.createElement('input',{value,onChange:e=>onChangeText(e.target.value),placeholder})
@@ -53,7 +53,7 @@ const result = await build({
         if (id.endsWith("/mock-native-media.js"))
           return "export const MediaCard=()=>null,cleanupMedia=()=>{}";
         if (id.endsWith("/mock-svg.js"))
-          return 'export const SvgCss=()=>null,Path="path",Rect="rect";export default "svg"';
+          return 'export const SvgCss=()=>null,Path="path",Rect="rect",Defs="defs",LinearGradient="linearGradient",Stop="stop";export default "svg"';
         if (id.endsWith("/mock-swipe.js"))
           return "export const GestureHandlerRootView=({children})=>children; export default GestureHandlerRootView";
         if (id.endsWith("/mock-field.js")) return mock;
@@ -85,18 +85,32 @@ window.signedIn=(role,staffReady=true,rich=false)=>{
 const job={id:'local',number:'WO-9',title:'Test site',scheduled_date:null,status:'assigned',latest:{content:'Check sheets',created_at:new Date().toISOString()}};
 const canAssign=role==='owner',canPost=role!=='viewer';
 const room={load:async()=>({job,role,canAssign,canPost,messages:[{id:'x',content:'Check sheets',author:'Team',created_at:job.latest.created_at}],tasks:[],materials:[{id:'y',name:'Metal sheets',qty:12}],people:[]})};
+const load=room.load;
+room.load=async (id,early)=>{
+ const data=await load();
+ if(window.delayWorkspace && early){
+   early({...data,tasks:[],materials:[]});
+   await new Promise(done=>{window.finishWorkspace=done});
+ }
+ return data;
+};
 const staff={userId:'staff',canWrite:canPost,list:async()=>{
  if(!staffReady)throw Error('UNAVAILABLE');
  const extra=rich?[{id:'next',kind:'group',title:'Next team',participants:[],updated_at:job.latest.created_at}]:[];
  return {threads:[...extra,{id:'chat',kind:'group',title:'Test team',participants:[],updated_at:job.latest.created_at,latest:{body:'Private message'}}],people:[]}
-},messages:async()=>[]};
+},messages:async()=>{
+ if(window.delayStaff)await new Promise(done=>{window.resumeStaff=done});
+ return [];
+}};
 const integration=rich ? {
  Notifications:(props)=>{
   React.useEffect(()=>{window.listenerMounts=(window.listenerMounts||0)+1},[]);
   React.useEffect(()=>{window.tapAlert=props.open;return ()=>{delete window.tapAlert}},[props.open]);
   return null;
  },
- Thread:({target,context,onDraft})=>{
+ Thread:({target,context,onDraft,revocation,disabled})=>{
+  window.revokeThread=revocation;
+  window.blockedThread=disabled;
   const [draft,edit]=React.useState('');
   React.useEffect(()=>{onDraft(Boolean(draft),false)},[draft]);
   return React.createElement('div',null,
@@ -269,7 +283,13 @@ try {
   assert.equal(await button("Send update").count(), 0);
   // A staff link must change the conversation even though the user stays the same.
   await p.evaluate(() => window.signedIn("owner", true, true));
+  await p.evaluate(() => { window.delayStaff = true; });
   await p.getByText("Private message", { exact: true }).click();
+  await p.getByTestId("chat-opening").waitFor();
+  await p.getByText("Test team", { exact: true }).waitFor();
+  assert.equal(await p.getByPlaceholder("Rich draft").count(), 0);
+  await p.waitForFunction(() => !!window.resumeStaff);
+  await p.evaluate(() => { window.delayStaff = false; window.resumeStaff(); });
   await p.getByText("Thread chat", { exact: true }).waitFor();
   const richDraft = p.getByPlaceholder("Rich draft");
   await richDraft.fill("Private draft");
@@ -285,6 +305,21 @@ try {
   await p.evaluate(() => window.tapAlert({ kind: "staff", id: "chat" }, "s1"));
   await p.getByText("Thread chat", { exact: true }).waitFor();
   assert.equal(await p.evaluate(() => window.listenerMounts), 1);
+  // A late workspace response must never resurrect a revoked conversation.
+  await p.evaluate(() => {
+    window.delayWorkspace = true;
+    window.tapAlert({ kind: "job", id: "local" }, "x");
+  });
+  await p.getByText("Thread local", { exact: true }).waitFor();
+  assert.equal(await p.evaluate(() => window.blockedThread), true);
+  await p.evaluate(() => window.revokeThread());
+  await button("Retry job").waitFor();
+  await p.evaluate(async () => {
+    window.finishWorkspace();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  assert.equal(await richDraft.count(), 0);
+  assert.equal(await p.getByText("Thread local", { exact: true }).count(), 0);
   // The real visibility controller receives synthetic row positions.
   await p.evaluate(() => window.probe(false));
   await p.getByText("Typing…").waitFor();

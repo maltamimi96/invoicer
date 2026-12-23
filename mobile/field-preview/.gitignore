@@ -32,3 +32,4 @@
 !playback.test.mjs
 !materialIntent.test.mjs
 !orderExtraction.test.mjs
+!chatOpening.test.mjs

@@ -33,6 +33,7 @@ import {
   Reply,
   X,
 } from "lucide-react-native";
+import ChatOpening from "./ChatOpening";
 import type { RoomAPI, RoomData } from "../../field-preview/room";
 
 type Props = {
@@ -154,6 +155,7 @@ function Room({
       initial === "Task" ? "Tasks" : initial,
     ),
     [data, setData] = useState<RoomData | null>(null);
+  const [openingChat, setOpeningChat] = useState(false);
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
     [stale, setStale] = useState(false),
@@ -214,6 +216,11 @@ function Room({
     chatOpen.current = tab === "Chat";
   }, [tab]);
   const revoked = () => {
+    // A denied details request must also invalidate any pending workspace load.
+    serial.current++;
+    readLock.current = false;
+    setOpeningChat(false);
+    setLoading(false);
     messaging?.purge?.({ kind: "job", id: jobId });
     setData(null);
     setOrderText("");
@@ -240,7 +247,16 @@ function Room({
     const version = ++serial.current;
     if (alive.current && !silent) setLoading(true);
     try {
-      const next = await api.load(jobId);
+      const next = await api.load(
+        jobId,
+        !data && messaging && tab === "Chat" && !initialOrder
+          ? (chat) => {
+              if (!alive.current || version !== serial.current) return;
+              setOpeningChat(true);
+              setData(chat);
+            }
+          : undefined,
+      );
       if (alive.current && version === serial.current) {
         setData(next);
         onJobChange?.(next.job);
@@ -261,8 +277,11 @@ function Room({
         }
       }
     } finally {
-      readLock.current = false;
-      if (alive.current && version === serial.current) setLoading(false);
+      if (alive.current && version === serial.current) {
+        readLock.current = false;
+        setOpeningChat(false);
+        setLoading(false);
+      }
     }
   }
   useEffect(() => {
@@ -277,6 +296,7 @@ function Room({
     return () => {
       alive.current = false;
       serial.current++;
+      readLock.current = false;
       clearInterval(timer);
       subscription.remove();
     };
@@ -391,21 +411,25 @@ function Room({
     return (
       <View style={s.root}>
         {header}
-        <View style={s.empty}>
-          {loading ? (
-            <>
-              <ActivityIndicator color={C.blue} />
-              <Text style={s.muted}>Loading job…</Text>
-            </>
-          ) : (
-            <>
-              <Text accessibilityRole="alert" style={s.error}>
-                {error || "Job unavailable."}
-              </Text>
-              <Button label="Retry job" onPress={() => void refresh()} />
-            </>
-          )}
-        </View>
+        {loading && tab === "Chat" ? (
+          <ChatOpening />
+        ) : (
+          <View style={s.empty}>
+            {loading ? (
+              <>
+                <ActivityIndicator color={C.blue} />
+                <Text style={s.muted}>Loading job…</Text>
+              </>
+            ) : (
+              <>
+                <Text accessibilityRole="alert" style={s.error}>
+                  {error || "Job unavailable."}
+                </Text>
+                <Button label="Retry job" onPress={() => void refresh()} />
+              </>
+            )}
+          </View>
+        )}
       </View>
     );
   const sections: Section[] = ["Chat", "Overview", "Tasks", "Materials"];
@@ -490,7 +514,7 @@ function Room({
           target={{ kind: "job", id: jobId }}
           messages={data.messages}
           writable={data.canPost}
-          loading={loading}
+          loading={loading && !openingChat}
           disabled={disabled}
           onDraft={draftChange}
           revocation={revoked}

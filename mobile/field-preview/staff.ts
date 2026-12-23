@@ -23,6 +23,11 @@ export type StaffAPI = {
   canWrite: boolean;
   requestId: () => string;
   list: () => Promise<{ threads: StaffThread[]; people: StaffPerson[] }>;
+  open?: (
+    id: string,
+  ) => Promise<
+    [{ threads: StaffThread[]; people: StaffPerson[] }, StaffMessage[]]
+  >;
   messages: (id: string) => Promise<StaffMessage[]>;
   start: (
     kind: "direct" | "group",
@@ -40,7 +45,12 @@ export type StaffAPI = {
 };
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { accountBusinesses, publicArtwork, type Business } from "./access";
+import {
+  accountBusinesses,
+  chatBusiness,
+  publicArtwork,
+  type Business,
+} from "./access";
 function check(error: { code?: string } | null) {
   if (!error) return;
   if (["PGRST205", "PGRST200", "PGRST202", "42P01"].includes(error.code || ""))
@@ -80,13 +90,14 @@ export function staffAPI(
     active();
     if (!data) throw Error("ACCESS");
   }
-  return {
-    userId,
-    canWrite,
-    requestId,
-    async list() {
-      await verify();
-      const { data: chats, error } = await client
+  async function directory(ownerId: string) {
+    const [
+      { data: chats, error },
+      { data: roster },
+      { data: participants },
+      { data: links },
+    ] = await Promise.all([
+      client
         .from("staff_conversations")
         .select(
           "id,kind,title,created_by,updated_at,created_at,staff_conversation_messages(body,created_at)",
@@ -100,96 +111,107 @@ export function staffAPI(
         .limit(1, { referencedTable: "staff_conversation_messages" })
         .eq("business_id", bid)
         .order("updated_at", { ascending: false })
-        .limit(100);
-      check(error);
+        .limit(100),
+      client
+        .from("member_profiles")
+        .select("user_id,name,avatar_url")
+        .eq("business_id", bid)
+        .eq("is_active", true)
+        .throwOnError(),
+      client
+        .from("staff_conversation_participants")
+        .select("user_id,conversation_id")
+        .eq("business_id", bid)
+        .is("revoked_at", null)
+        .throwOnError(),
+      client
+        .from("business_members")
+        .select("user_id,email,role")
+        .eq("business_id", bid)
+        .eq("status", "active")
+        .throwOnError(),
+    ]);
+    check(error);
+    active();
+    if (!chats) throw Error("REQUEST");
+    const names = new Map<string, string>();
+    names.set(ownerId, "Business owner");
+    for (const m of links) if (m.user_id) names.set(m.user_id, m.email);
+    for (const p of roster)
+      if (p.user_id && p.name) names.set(p.user_id, p.name);
+    names.set(userId, "You");
+    const portraits = new Map<string, string>();
+    for (const p of roster) {
+      const uri = publicArtwork(client, p.avatar_url, "logos");
+      if (p.user_id && uri) portraits.set(p.user_id, uri);
+    }
+    const person = (id: string) => ({
+      id,
+      name: names.get(id) || "Team member",
+      ...(portraits.has(id) ? { portrait: portraits.get(id) } : {}),
+    });
+    const people = [...names.keys()].filter((id) => id !== userId).map(person);
+    const threads: StaffThread[] = chats.map((c) => {
+      const members = participants
+        .filter((p) => p.conversation_id === c.id)
+        .map((p) => person(p.user_id));
+      const peer = members.find((p) => p.id !== userId);
+      return {
+        ...(c.kind === "direct" && peer ? { peerId: peer.id } : {}),
+        ...(c.kind === "direct" && peer && portraits.has(peer.id)
+          ? { portrait: portraits.get(peer.id) }
+          : {}),
+        id: c.id,
+        kind: c.kind,
+        created_by: c.created_by,
+        created_at: c.created_at,
+        updated_at: c.updated_at,
+        latest: c.staff_conversation_messages[0],
+        participants: members,
+        title: c.kind === "group" ? c.title : peer?.name || "Direct chat",
+      };
+    });
+    return { threads, people };
+  }
+  async function history(id: string) {
+    const { data, error } = await client
+      .from("staff_conversation_messages")
+      .select("id,body,sender_id,created_at,reply_to_id")
+      .eq("business_id", bid)
+      .eq("conversation_id", id)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .limit(100);
+    check(error);
+    await visible(id);
+    return (data || []).reverse();
+  }
+  return {
+    userId,
+    canWrite,
+    requestId,
+    async list() {
       active();
-      if (!chats) throw Error("REQUEST");
-      const [
-        { data: roster },
-        { data: participants },
-        { data: company },
-        { data: links },
-      ] = await Promise.all([
-        client
-          .from("member_profiles")
-          .select("user_id,name,avatar_url")
-          .eq("business_id", bid)
-          .eq("is_active", true)
-          .throwOnError(),
-        client
-          .from("staff_conversation_participants")
-          .select("user_id,conversation_id")
-          .eq("business_id", bid)
-          .is("revoked_at", null)
-          .throwOnError(),
-        client
-          .from("businesses")
-          .select("user_id")
-          .eq("id", bid)
-          .single()
-          .throwOnError(),
-        client
-          .from("business_members")
-          .select("user_id,email,role")
-          .eq("business_id", bid)
-          .eq("status", "active")
-          .throwOnError(),
-      ]);
+      const company = await chatBusiness(client, userId, business);
       active();
-      const names = new Map<string, string>();
-      names.set(company.user_id, "Business owner");
-      for (const m of links) if (m.user_id) names.set(m.user_id, m.email);
-      for (const p of roster)
-        if (p.user_id && p.name) names.set(p.user_id, p.name);
-      names.set(userId, "You");
-      const portraits = new Map<string, string>();
-      for (const p of roster) {
-        const uri = publicArtwork(client, p.avatar_url, "logos");
-        if (p.user_id && uri) portraits.set(p.user_id, uri);
-      }
-      const person = (id: string) => ({
-        id,
-        name: names.get(id) || "Team member",
-        ...(portraits.has(id) ? { portrait: portraits.get(id) } : {}),
-      });
-      const people = [...names.keys()]
-        .filter((id) => id !== userId)
-        .map(person);
-      const threads: StaffThread[] = chats.map((c) => {
-        const members = participants
-          .filter((p) => p.conversation_id === c.id)
-          .map((p) => person(p.user_id));
-        const peer = members.find((p) => p.id !== userId);
-        return {
-          ...(c.kind === "direct" && peer ? { peerId: peer.id } : {}),
-          ...(c.kind === "direct" && peer && portraits.has(peer.id)
-            ? { portrait: portraits.get(peer.id) }
-            : {}),
-          id: c.id,
-          kind: c.kind,
-          created_by: c.created_by,
-          created_at: c.created_at,
-          updated_at: c.updated_at,
-          latest: c.staff_conversation_messages[0],
-          participants: members,
-          title: c.kind === "group" ? c.title : peer?.name || "Direct chat",
-        };
-      });
-      return { threads, people };
+      return directory(company.user_id);
     },
     async messages(id) {
       await verify();
-      const { data, error } = await client
-        .from("staff_conversation_messages")
-        .select("id,body,sender_id,created_at,reply_to_id")
-        .eq("business_id", bid)
-        .eq("conversation_id", id)
-        .order("created_at", { ascending: false })
-        .order("id")
-        .limit(100);
-      check(error);
-      await visible(id);
-      return (data || []).reverse();
+      return history(id);
+    },
+    async open(id) {
+      // One fresh identity/role check per opening. History still rechecks
+      // conversation visibility after fetching the participant-scoped rows.
+      active();
+      const company = await chatBusiness(client, userId, business);
+      active();
+      const result = await Promise.all([
+        directory(company.user_id),
+        history(id),
+      ]);
+      active();
+      return result;
     },
     async start(kind, participants, title, key) {
       await verify(true);

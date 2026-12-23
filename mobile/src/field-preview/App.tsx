@@ -188,7 +188,10 @@ function Workspace({
   const [more, find] = useState("");
   const [reload, invalidate] = useState(0);
   React.useEffect(() => {
-    if (!staff || (staffMode && !integration)) {
+    // The conversation refresh owns the directory while a staff chat is open.
+    // Retain the selected inbox identity for its header, never its history.
+    if (staff && staffMode && integration) return;
+    if (!staff || staffMode) {
       setDirectory([]);
       return;
     }
@@ -441,6 +444,7 @@ function Workspace({
             onClose={() => guarded(() => staffOpen(null))}
             composing={staffMode.create}
             initialId={staffMode.id}
+            inboxThread={directory.find((t) => t.id === staffMode.id)}
           />
         </View>
       </SafeAreaView>

@@ -1,0 +1,13 @@
+{
+  "outcome": "Open a tapped job, direct or group chat immediately while current access and messages load.",
+  "scope": "Kirei field app. No data migration, extra storage or release.",
+  "owner": "web-lead",
+  "risks": "Private drafts, obsolete permissions, stale responses, delayed actions or a blocked back button.",
+  "recovery": "Keep build 13 available. Revert the mobile change on the feature branch if validation fails.",
+  "acceptance": {
+    "Render the selected title, back action and chat surface without awaiting a network response. Target 100 ms to surface in delayed component tests.": ["browser", "typecheck"],
+    "Overlap scoped reads. Avoid a second staff directory request on entry. Show authorised messages without waiting for tasks or materials.": ["unit", "database"],
+    "Preserve identity, role, job assignment and participant checks. Do not mount the draft, message actions, media or receipts until access and details succeed. Reject stale work on navigation and revocation.": ["unit", "database", "browser"],
+    "Verify handset and desktop journeys, mobile packages, compile checks and isolation before release.": ["specs", "guard", "changed-lint", "build", "bundle"]
+  }
+}

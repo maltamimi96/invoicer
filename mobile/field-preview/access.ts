@@ -61,6 +61,42 @@ async function assertUser(client: SupabaseClient, userId: string) {
   }
 }
 
+// A chat only needs its selected business. Check identity (including MFA),
+// ownership and membership together instead of enumerating every workspace.
+// Never take the selected role on trust or reuse a previous check.
+export async function chatBusiness(
+  client: SupabaseClient,
+  uid: string,
+  selected: Business,
+) {
+  const [, { data: company }, { data: links }] = await Promise.all([
+    assertUser(client, uid),
+    client
+      .from("businesses")
+      .select("id,user_id,currency")
+      .eq("id", selected.id)
+      .maybeSingle()
+      .throwOnError(),
+    client
+      .from("business_members")
+      .select("role")
+      .eq("business_id", selected.id)
+      .eq("user_id", uid)
+      .eq("status", "active")
+      .throwOnError(),
+  ]);
+  if (
+    !company ||
+    company.id !== selected.id ||
+    links.length > 1 ||
+    links.some((link) => !roles.includes(link.role))
+  )
+    throw Error("ACCESS");
+  const role = company.user_id === uid ? "owner" : links[0]?.role;
+  if (!role || role !== selected.role) throw Error("ACCESS");
+  return company;
+}
+
 // Never accept a role or a business supplied by the login form.
 export async function accountBusinesses(
   client: SupabaseClient,

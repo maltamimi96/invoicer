@@ -66,6 +66,7 @@ for (const p of [
   "src/field-preview/conversationStoreRules.ts",
   "src/field-preview/useTextOutbox.ts",
   "src/field-preview/playbackRules.ts",
+  "src/field-preview/ChatOpening.tsx",
   "src/field-preview/ThreadBridge.tsx",
   "src/field-preview/RichThread.tsx",
   "src/field-preview/StaffChat.tsx",

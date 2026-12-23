@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import ChatOpening from "./ChatOpening";
+import { Pressable, Text, View } from "react-native";
 import type {
   BridgeProps,
   Choice,
@@ -263,9 +264,7 @@ function BoundThread(props: BridgeProps) {
           openJob={openJob}
         />
       ) : (
-        !failed && (
-          <ActivityIndicator style={{ marginTop: 30 }} color="#1749c7" />
-        )
+        !failed && <ChatOpening />
       )}
     </View>
   );

@@ -252,7 +252,13 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     expect((await workerRoom.load(otherJob)).canPost).toBe(true);
     expect((await viewerRoom.load(job)).canPost).toBe(false);
     await expect(viewerRoom.post(job, "Blocked", randomUUID())).rejects.toThrow("ACCESS");
-    await expect(workerRoom.load(byNumber("ACCESS-UNASSIGNED").id)).rejects.toThrow("ACCESS");
+    const earlyChat = vi.fn();
+    await expect(workerRoom.load(byNumber("ACCESS-UNASSIGNED").id, earlyChat)).rejects.toThrow("ACCESS");
+    expect(earlyChat).not.toHaveBeenCalled();
+    const opened = await workerRoom.load(job, earlyChat);
+    expect(earlyChat).toHaveBeenCalledWith(expect.objectContaining({
+      messages: opened.messages, tasks: [], materials: [], canAssign: false,
+    }));
     await expect(ownerRoom.load(foreignJob)).rejects.toThrow("ACCESS");
     await expect(adminRoom.post(foreignJob, "Blocked", randomUUID())).rejects.toThrow("ACCESS");
     // Creating a job chat starts one draft in the selected business without touching its counter.
@@ -354,7 +360,10 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     expect(dmA).toBe(dmB);
     const sendKey = randomUUID();
     await Promise.all([crew.send(dmA,"Received",sendKey,null),crew.send(dmA,"Received",sendKey,null)]);
+    const [directInbox, directHistory] = await boss.open!(dmA);
+    expect(directInbox.threads.some(t => t.id === dmA)).toBe(true);
     const first = await boss.messages(dmA);
+    expect(directHistory).toEqual(first);
     expect(first).toHaveLength(1);
     expect(first[0].sender_id).toBe(worker.id);
     await boss.send(dmA,"Thanks",randomUUID(),first[0].id);
@@ -363,10 +372,14 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     checkpoint("direct messages");
     const group = await boss.start("group",[worker.id,office[0].id],"Test group",randomUUID());
     expect((await crew.list()).threads.find(t=>t.id===group)?.participants).toHaveLength(3);
+    const [groupInbox, groupHistory] = await crew.open!(group);
+    expect(groupInbox.threads.some(t => t.id === group)).toBe(true);
+    expect(groupHistory).toEqual([]);
     const overlapping = await Promise.allSettled([boss.revoke(group,worker.id),crew.send(group,"Final update",randomUUID(),null)]);
     expect(overlapping[0].status).toBe("fulfilled");
     expect((await crew.list()).threads.some(t=>t.id===group)).toBe(false);
     expect(await boss.messages(group)).toHaveLength(overlapping[1].status==="fulfilled"?1:0);
+    await expect(crew.open!(group)).rejects.toThrow("ACCESS");
     await expect(crew.messages(group)).rejects.toThrow("ACCESS");
     await expect(crew.send(group,"Late update",randomUUID(),null)).rejects.toThrow("ACCESS");
 

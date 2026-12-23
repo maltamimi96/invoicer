@@ -1,4 +1,5 @@
 import { Avatar, PersonAvatar, teamItem } from "./Inbox";
+import ChatOpening from "./ChatOpening";
 import GlassHeader from "./GlassHeader";
 import type { ThreadConfig } from "../../field-preview/messaging";
 import { PrivateSheet, useExitGuard, type ExitGuard } from "./ScreenSafety";
@@ -38,6 +39,7 @@ type Props = {
   api: StaffAPI;
   onClose: () => void;
   initialId?: string;
+  inboxThread?: StaffThread;
   composing?: boolean;
 };
 type Draft = { text: string; reply: string | null; key: string | null };
@@ -92,6 +94,7 @@ function Chat({
   api,
   onClose,
   initialId,
+  inboxThread,
   exitGuard,
   composing = false,
 }: Props) {
@@ -162,6 +165,8 @@ function Chat({
   function fail(e: unknown) {
     const code = e instanceof Error ? e.message : "";
     if (code === "ACCESS" || code === "UNAVAILABLE") {
+      serial.current++;
+      setLoading(false);
       if (code === "ACCESS" && selectedRef.current)
         messaging?.purge?.({ kind: "staff", id: selectedRef.current });
       wipe();
@@ -185,7 +190,10 @@ function Chat({
     const version = ++serial.current;
     if (!silent) setLoading(true);
     try {
-      const next = await api.list();
+      const [next, rows] =
+        id && api.open
+          ? await api.open(id)
+          : await Promise.all([api.list(), id ? api.messages(id) : []]);
       if (!alive.current || version !== serial.current) return;
       if (id && !next.threads.some((t) => t.id === id)) {
         messaging?.purge?.({ kind: "staff", id });
@@ -208,8 +216,6 @@ function Chat({
         setStale(false);
         return;
       }
-      const rows = id ? await api.messages(id) : [];
-      if (!alive.current || version !== serial.current) return;
       setDirectory(next);
       setMessages(rows);
       setStale(false);
@@ -365,6 +371,12 @@ function Chat({
       name: "Former participant",
     };
   const personName = (id: string) => personFor(id).name;
+  // Header identity only. Never reuse directory permissions or a previous chat.
+  const headerThread =
+    thread ||
+    (loading && !directory && selected && inboxThread?.id === selected
+      ? inboxThread
+      : undefined);
   const directPerson =
     thread?.kind === "direct"
       ? thread.participants.find((p) => p.id !== api.userId)
@@ -458,14 +470,14 @@ function Chat({
       ) : null}
       {selected && !creating ? (
         <GlassHeader
-          title={thread?.title || "Conversation"}
+          title={headerThread?.title || "Conversation"}
           audience="Participants only"
           avatar={
-            thread ? (
+            headerThread ? (
               directPerson ? (
                 <PersonAvatar person={personFor(directPerson.id)} size={34} />
               ) : (
-                <Avatar item={teamItem(thread)} size={34} />
+                <Avatar item={teamItem(headerThread)} size={34} />
               )
             ) : undefined
           }
@@ -597,7 +609,9 @@ function Chat({
           />
         </View>
       )}
-      {!directory ? (
+      {!directory && selected && loading && !creating ? (
+        <ChatOpening />
+      ) : !directory ? (
         <View style={s.empty}>
           {loading ? (
             <ActivityIndicator color={C.blue} />

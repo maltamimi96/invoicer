@@ -54,3 +54,7 @@ Use the local, English-focused intent classifier and deterministic quantity extr
 ### Internal iOS candidate 1.0.2 (13)
 
 Prepare only the isolated fieldtest package. No automatic submission, OTA, schema or production rollout. On a server without the purchasing RPC, a missing-function response to the initial load can open a draft-only worksheet after fresh business role and job checks. No product, inventory, supplier, approval or placement actions are implied by the local worksheet. Access errors, writes, network errors and internal SQL errors cannot select that mode. Verify both server capabilities with synthetic records. Status support requires the separate server migration. Require isolated hosted CI and review of this exact source before signing or submission.
+
+### Instant chat opening
+
+Render only the tapped inbox identity and a noninteractive conversation shell before access is verified. Check the selected business, role and identity on every open. Read independent data concurrently and start the verified job conversation before tasks and materials finish. Keep the full composer gated on current access and message details, and writes disabled during workspace loading. Invalidate pending reads on revocation. No history cache, database change or distribution is part of this change.
