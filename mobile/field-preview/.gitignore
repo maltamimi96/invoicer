@@ -21,3 +21,8 @@
 !logo.ts
 !field-ui.test.mjs
 !portraits.ts
+!purchasing.test.mjs
+!dispatch.test.mjs
+!tones.mjs
+!tones.test.mjs
+!operations.test.mjs

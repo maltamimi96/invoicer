@@ -57,6 +57,7 @@ export type RichProps = {
   react: (id: string, emoji: string | null) => Promise<void>;
   download: (file: Attachment) => Promise<LocalMedia>;
   openRef: (choice: Choice) => void;
+  prepareOrder?: (text: string) => void;
   createTask?: (text: string) => void;
   openJob?: (section: "Overview" | "Tasks" | "Materials") => void;
   onDraft: (dirty: boolean, busy: boolean) => void;
@@ -314,6 +315,7 @@ export type BridgeProps = Pick<
   | "loading"
   | "refresh"
   | "onDraft"
+  | "prepareOrder"
   | "createTask"
   | "openJob"
 > & {

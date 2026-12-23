@@ -150,6 +150,7 @@ export default function ThreadBridge(props: BridgeProps) {
           download={(file) => run(() => api.download(target, file))}
           openRef={openRef}
           createTask={props.createTask}
+          prepareOrder={props.prepareOrder}
           openJob={openJob}
         />
       ) : (

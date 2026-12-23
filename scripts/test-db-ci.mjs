@@ -177,6 +177,8 @@ try {
     NEXT_PUBLIC_SUPABASE_ANON_KEY: local.ANON_KEY,
     SUPABASE_SERVICE_ROLE_KEY: local.SERVICE_ROLE_KEY,
     RUN_DB_TESTS: "1",
+    AGENCY_DB_CONTAINER: container,
+    AGENCY_DB_PORT: String(requestedBase),
     ALLOW_REMOTE_DB_TESTS: "0",
     RUN_LIVE_API: "0",
     RESEND_API_KEY: "", STRIPE_SECRET_KEY: "", ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "", CRON_SECRET: "",
@@ -187,6 +189,7 @@ try {
     "src/lib/booking/__tests__/booking-db.test.ts",
     "src/lib/leads/prospect-to-onboarding-journey.db.test.ts",
     "src/lib/mobile-field-pilot.db.test.ts",
+    "src/lib/purchasing-db.test.ts",
   ];
   command(vitestBin, [
     "run", ...suites, "--reporter=verbose", "--reporter=json", "--outputFile.json=" + report,

@@ -1,9 +1,9 @@
 import { useEffect, useState, useRef } from "react";
 import * as SecureStore from "expo-secure-store";
 
-// Store only theme IDs and starred message IDs. A star cannot recover content
+// Store theme and sound preferences plus starred message IDs. A star cannot recover content
 // once a message leaves the user's authorized window.
-type Prefs = { theme: string; stars: string[] };
+type Prefs = { muted?: boolean; theme: string; stars: string[] };
 const options = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
 };
@@ -28,6 +28,7 @@ export function useChatPreferences(key: string) {
         ) {
           current.current = {
             theme: data.theme,
+            muted: data.muted === true,
             stars: data.stars.slice(0, 40),
           };
           set(current.current);

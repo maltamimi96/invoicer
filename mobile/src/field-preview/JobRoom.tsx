@@ -1,3 +1,6 @@
+import Dispatch from "./Dispatch";
+import Purchasing from "./Purchasing";
+import JobFiles from "./JobFiles";
 import type { ThreadConfig } from "../../field-preview/messaging";
 import { PrivateSheet, useExitGuard, type ExitGuard } from "./ScreenSafety";
 import { KIcon } from "./Navigation";
@@ -44,6 +47,7 @@ type Props = {
   initial: "Chat" | "Overview" | "Task" | "Tasks" | "Materials";
   exitGuard?: ExitGuard;
   onSection?: (chat: boolean) => void;
+  onJobChange?: (job: RoomData["job"]) => void;
   onUpdate?: (text: string, createdAt: string) => void;
 };
 const C = {
@@ -131,11 +135,22 @@ function Room({
   renderHeader,
   jobId,
   initial,
+  onJobChange,
   onUpdate,
   onSection,
   exitGuard,
 }: Props) {
-  const [tab, setTab] = useState(initial === "Task" ? "Tasks" : initial),
+  const [orderText, setOrderText] = useState("");
+  type Section =
+    | "Chat"
+    | "Overview"
+    | "Tasks"
+    | "Materials"
+    | "Orders"
+    | "Files";
+  const [tab, setTab] = useState<Section>(
+      initial === "Task" ? "Tasks" : initial,
+    ),
     [data, setData] = useState<RoomData | null>(null);
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
@@ -172,11 +187,12 @@ function Room({
     [],
   );
   function showSection(
-    next: "Overview" | "Tasks" | "Materials",
+    next: "Overview" | "Tasks" | "Materials" | "Orders",
     task?: string,
   ) {
     const go = () => {
-      if (task) {
+      if (next === "Orders") setOrderText(task || "");
+      else if (task) {
         setTitle(task.slice(0, 160));
         setTaskOpen(true);
       }
@@ -197,6 +213,7 @@ function Room({
   }, [tab]);
   const revoked = () => {
     setData(null);
+    setOrderText("");
     setSelectedMessage(null);
     setComposerMenu(false);
     setShowPeople(false);
@@ -223,6 +240,7 @@ function Room({
       const next = await api.load(jobId);
       if (alive.current && version === serial.current) {
         setData(next);
+        onJobChange?.(next.job);
         const latest = next.messages.at(-1);
         if (latest && chatOpen.current)
           onUpdate?.(latest.content, latest.created_at);
@@ -377,6 +395,9 @@ function Room({
         </View>
       </View>
     );
+  const sections: Section[] = ["Chat", "Overview", "Tasks", "Materials"];
+  if (api.purchasing && data.canAssign) sections.push("Orders");
+  if (api.files && messaging) sections.push("Files");
   return (
     <View style={s.root}>
       {header}
@@ -396,22 +417,25 @@ function Room({
         </Pressable>
       )}
       {tab !== "Chat" && (
-        <View style={s.tabs}>
-          {(["Chat", "Overview", "Tasks", "Materials"] as const).map(
-            (label) => (
-              <Pressable
-                key={label}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: tab === label }}
-                onPress={() => setTab(label)}
-                style={[s.tab, tab === label && s.tabActive]}
-              >
-                <Text style={[s.tabText, tab === label && s.activeText]}>
-                  {label}
-                </Text>
-              </Pressable>
-            ),
-          )}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0, flexShrink: 0 }}
+          contentContainerStyle={s.tabs}
+        >
+          {sections.map((label) => (
+            <Pressable
+              key={label}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: tab === label }}
+              onPress={() => setTab(label)}
+              style={[s.tab, tab === label && s.tabActive]}
+            >
+              <Text style={[s.tabText, tab === label && s.activeText]}>
+                {label}
+              </Text>
+            </Pressable>
+          ))}
           {!renderHeader && (
             <Pressable
               accessibilityRole="button"
@@ -427,7 +451,7 @@ function Room({
               )}
             </Pressable>
           )}
-        </View>
+        </ScrollView>
       )}
       {!!error && (
         <View style={s.errorBox}>
@@ -459,6 +483,11 @@ function Room({
           revocation={revoked}
           refresh={() => refresh()}
           openJob={showSection}
+          prepareOrder={
+            data.canAssign && api.purchasing
+              ? (body) => showSection("Orders", body)
+              : undefined
+          }
           createTask={
             data.canAssign ? (body) => showSection("Tasks", body) : undefined
           }
@@ -754,6 +783,7 @@ function Room({
         </>
       ) : (
         <ScrollView
+          key={tab}
           style={s.flex}
           contentContainerStyle={s.overview}
           keyboardShouldPersistTaps="handled"
@@ -764,6 +794,26 @@ function Room({
             />
           }
         >
+          {tab === "Orders" && api.purchasing && data.canAssign && !stale && (
+            <Purchasing
+              api={api.purchasing}
+              jobId={jobId}
+              currency={data.currency}
+              requestId={api.requestId}
+              seed={orderText}
+              onDenied={revoked}
+              onChanged={() => void refresh()}
+            />
+          )}
+          {tab === "Files" && api.files && messaging && !stale && (
+            <JobFiles
+              api={api.files}
+              jobId={jobId}
+              manager={data.canAssign}
+              messaging={messaging}
+              onDenied={revoked}
+            />
+          )}
           {tab === "Overview" && (
             <>
               <View style={[s.card, s.siteCard]}>
@@ -793,6 +843,30 @@ function Room({
                   resizeMode="cover"
                 />
               </View>
+              {api.dispatch && !stale && (
+                <Dispatch
+                  api={api.dispatch}
+                  jobId={jobId}
+                  role={data.role}
+                  onChanged={() => void refresh()}
+                  onDenied={revoked}
+                />
+              )}
+              {(sections.includes("Orders") || sections.includes("Files")) && (
+                <View
+                  style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+                >
+                  {sections.includes("Orders") && (
+                    <Button
+                      label="Stock and orders"
+                      onPress={() => showSection("Orders")}
+                    />
+                  )}
+                  {sections.includes("Files") && (
+                    <Button label="Job files" onPress={() => setTab("Files")} />
+                  )}
+                </View>
+              )}
               <View style={s.quickRow}>
                 <Pressable
                   accessibilityRole="button"
@@ -1080,6 +1154,13 @@ function Room({
           {tab === "Materials" && (
             <>
               <Text style={s.heading}>Materials</Text>
+              {api.purchasing && data.canAssign && (
+                <Button
+                  primary
+                  label="Check stock and prepare order"
+                  onPress={() => showSection("Orders")}
+                />
+              )}
               {!data.materials.length && (
                 <Text style={s.emptyText}>
                   No materials recorded for this job.
@@ -1428,6 +1509,7 @@ const s = StyleSheet.create({
   },
   muted: { color: C.muted },
   tabs: {
+    flexGrow: 1,
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "#fff",
@@ -1437,7 +1519,8 @@ const s = StyleSheet.create({
   },
   tab: {
     minHeight: 48,
-    flex: 1,
+    flexGrow: 1,
+    marginHorizontal: 6,
     alignItems: "center",
     paddingHorizontal: 3,
     justifyContent: "center",

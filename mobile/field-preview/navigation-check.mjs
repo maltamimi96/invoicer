@@ -39,6 +39,8 @@ const result = await build({
       name: "standins",
       enforce: "pre",
       resolveId(id) {
+        if (id === "./ChatMedia")
+          return path.join(root, "mock-native-media.js");
         if (id === "react-native-svg/css" || id === "react-native-svg")
           return path.join(root, "mock-svg.js");
         if (id === "react-native-gesture-handler" || id === "./Swipe")
@@ -48,6 +50,8 @@ const result = await build({
           return path.join(root, "mock-field.js");
       },
       load(id) {
+        if (id.endsWith("/mock-native-media.js"))
+          return "export const MediaCard=()=>null,cleanupMedia=()=>{}";
         if (id.endsWith("/mock-svg.js"))
           return 'export const SvgCss=()=>null,Path="path",Rect="rect";export default "svg"';
         if (id.endsWith("/mock-swipe.js"))

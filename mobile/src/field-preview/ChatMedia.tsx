@@ -252,9 +252,17 @@ function Action({
     </Pressable>
   );
 }
+const playing = new Set<object>();
+export const voicePlaying = () => playing.size > 0;
 function AudioCard({ file }: { file: LocalMedia }) {
   const player = useAudioPlayer({ uri: file.uri }),
     status = useAudioPlayerStatus(player);
+  useEffect(() => {
+    if (status.playing) playing.add(player);
+    return () => {
+      playing.delete(player);
+    };
+  }, [player, status.playing]);
   const [error, setError] = useState("");
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {

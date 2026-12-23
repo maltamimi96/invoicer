@@ -31,6 +31,7 @@ assert.deepEqual(vercel.git?.deploymentEnabled, {
   "codex/mobile-pilot-build": false,
   "codex/field-testflight": false,
   "codex/field-messaging": false,
+  "codex/field-operations": false,
   "codex/field-chat": false,
   "codex/field-quick-add": false,
   "codex/field-job-workspace": false,

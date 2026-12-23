@@ -1,4 +1,5 @@
 import { Avatar, PersonAvatar, teamItem } from "./Inbox";
+import GlassHeader from "./GlassHeader";
 import type { ThreadConfig } from "../../field-preview/messaging";
 import { useExitGuard, type ExitGuard } from "./ScreenSafety";
 import React, { useEffect, useRef, useState } from "react";
@@ -367,28 +368,23 @@ function Chat({
     ) || [];
   return (
     <View style={s.root}>
-      <View style={s.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
-            selected || creating ? "Back to chats" : "Close staff conversations"
+      {selected && !creating ? (
+        <GlassHeader
+          title={thread?.title || "Conversation"}
+          audience="Participants only"
+          avatar={
+            thread ? (
+              directPerson ? (
+                <PersonAvatar person={personFor(directPerson.id)} size={34} />
+              ) : (
+                <Avatar item={teamItem(thread)} size={34} />
+              )
+            ) : undefined
           }
-          disabled={!!busy}
-          onPress={selected || creating ? back : onClose}
-          style={s.icon}
-        >
-          <ArrowLeft color="#ffffff" size={23} />
-        </Pressable>
-        {thread &&
-          (directPerson ? (
-            <PersonAvatar person={personFor(directPerson.id)} size={36} />
-          ) : (
-            <Avatar item={teamItem(thread)} size={36} />
-          ))}
-        <Pressable
-          style={s.headerCopy}
-          accessibilityRole="button"
-          accessibilityLabel={
+          backLabel="Back to chats"
+          onBack={back}
+          backDisabled={!!busy}
+          titleLabel={
             thread?.kind === "group" &&
             thread.created_by === api.userId &&
             api.canWrite
@@ -397,9 +393,9 @@ function Chat({
                 : "Manage participants"
               : "Conversation details"
           }
-          accessibilityState={{ expanded: detailsOpen }}
-          disabled={!thread || !!busy}
-          onPress={() => {
+          expanded={detailsOpen}
+          titleDisabled={!thread || !!busy}
+          onTitle={() => {
             setDetailsOpen(!detailsOpen);
             setManaging(
               !detailsOpen &&
@@ -408,49 +404,99 @@ function Chat({
                 api.canWrite,
             );
           }}
-        >
-          <Text style={s.heading} numberOfLines={1}>
-            {creating
-              ? "New conversation"
-              : thread?.title || "Staff conversations"}
-          </Text>
-          <Text
-            numberOfLines={1}
-            style={[s.hint, { color: "#bacbe2", fontSize: 11 }]}
-          >
-            {thread
-              ? `${thread.participants.length} participants · ${thread.kind === "group" ? "Group" : "Direct"}`
-              : "Participant-only staff messaging"}
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Refresh staff conversations"
-          disabled={loading || !!busy}
-          onPress={() => void refresh()}
-          style={s.icon}
-        >
-          {loading ? (
-            <ActivityIndicator color="#b9d4ff" />
-          ) : (
-            <RefreshCw size={19} color="#b9d4ff" />
-          )}
-        </Pressable>
-        {!selected && !creating && api.canWrite && !!directory && (
+          refreshLabel="Refresh staff conversations"
+          onRefresh={() => void refresh()}
+          loading={loading || !!busy}
+          toolsEnabled={!detailsOpen}
+        />
+      ) : (
+        <View style={s.header}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="New staff conversation"
-            disabled={disabled}
-            onPress={() => {
-              setCreating(true);
-              setQuery("");
-            }}
-            style={s.plus}
+            accessibilityLabel={
+              selected || creating
+                ? "Back to chats"
+                : "Close staff conversations"
+            }
+            disabled={!!busy}
+            onPress={selected || creating ? back : onClose}
+            style={s.icon}
           >
-            <Plus size={23} color="#fff" />
+            <ArrowLeft color="#ffffff" size={23} />
           </Pressable>
-        )}
-      </View>
+          {thread &&
+            (directPerson ? (
+              <PersonAvatar person={personFor(directPerson.id)} size={36} />
+            ) : (
+              <Avatar item={teamItem(thread)} size={36} />
+            ))}
+          <Pressable
+            style={s.headerCopy}
+            accessibilityRole="button"
+            accessibilityLabel={
+              thread?.kind === "group" &&
+              thread.created_by === api.userId &&
+              api.canWrite
+                ? detailsOpen
+                  ? "Hide participants"
+                  : "Manage participants"
+                : "Conversation details"
+            }
+            accessibilityState={{ expanded: detailsOpen }}
+            disabled={!thread || !!busy}
+            onPress={() => {
+              setDetailsOpen(!detailsOpen);
+              setManaging(
+                !detailsOpen &&
+                  thread?.kind === "group" &&
+                  thread.created_by === api.userId &&
+                  api.canWrite,
+              );
+            }}
+          >
+            <Text style={s.heading} numberOfLines={1}>
+              {creating
+                ? "New conversation"
+                : thread?.title || "Staff conversations"}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={[s.hint, { color: "#bacbe2", fontSize: 11 }]}
+            >
+              {thread
+                ? `${thread.participants.length} participants · ${thread.kind === "group" ? "Group" : "Direct"}`
+                : "Participant-only staff messaging"}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Refresh staff conversations"
+            disabled={loading || !!busy}
+            onPress={() => void refresh()}
+            style={s.icon}
+          >
+            {loading ? (
+              <ActivityIndicator color="#b9d4ff" />
+            ) : (
+              <RefreshCw size={19} color="#b9d4ff" />
+            )}
+          </Pressable>
+          {!selected && !creating && api.canWrite && !!directory && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="New staff conversation"
+              disabled={disabled}
+              onPress={() => {
+                setCreating(true);
+                setQuery("");
+              }}
+              style={s.plus}
+            >
+              <Plus size={23} color="#fff" />
+            </Pressable>
+          )}
+        </View>
+      )}
       {!!error && (
         <View style={s.errorBox}>
           <Text accessibilityRole="alert" style={s.error}>

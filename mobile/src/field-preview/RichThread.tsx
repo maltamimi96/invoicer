@@ -1,3 +1,5 @@
+import { useHeaderTools } from "./GlassHeader";
+import { useChatTones } from "./useChatTones";
 import { useActivity } from "./useActivity";
 import { receiptLabel } from "./activityRules";
 import { PersonAvatar } from "./Inbox";
@@ -13,6 +15,8 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Clipboard,
+  Animated as Motion,
+  Easing,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -66,6 +70,78 @@ const C = {
 const emojis = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 const refKey = (ref: Ref) => `${ref.kind}:${ref.id}`;
 type Mode = "voice" | "photo" | "camera" | "file";
+// This transient bubble follows the newest message. It is never itself a
+// message, so it has no receipt, timestamp or message action targets.
+function TypingBubble({ label, dark }: { label: string; dark: boolean }) {
+  const reduced = useReducedMotion();
+  const beat = useRef(new Motion.Value(0)).current;
+  useEffect(() => {
+    if (reduced) return;
+    const loop = Motion.loop(
+      Motion.timing(beat, {
+        toValue: 1,
+        duration: 1080,
+        easing: Easing.linear,
+        useNativeDriver: Platform.OS !== "web",
+        isInteraction: false,
+      }),
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+      beat.setValue(0);
+    };
+  }, [beat, reduced]);
+  const color = dark ? "#75F2CA" : "#006451";
+  return (
+    <Animated.View
+      entering={FadeIn.duration(140).reduceMotion(ReduceMotion.System)}
+      accessible
+      accessibilityLabel={label}
+      accessibilityLiveRegion="polite"
+      testID="typing-bubble"
+      style={[s.typingBubble, { backgroundColor: dark ? "#243B57" : "#fff" }]}
+    >
+      <Text numberOfLines={2} style={[s.typing, { color }]}>
+        {label.split("…")[0].replace(/\.+$/, "")}
+      </Text>
+      {[0, 1, 2].map((i) => {
+        const start = i * 0.135;
+        const range = [start, start + 0.175, start + 0.35];
+        return (
+          <Motion.View
+            key={i}
+            testID={"typing-dot-" + i}
+            style={{
+              backgroundColor: color,
+              width: 6,
+              height: 6,
+              borderRadius: 3,
+              opacity: reduced
+                ? 1
+                : beat.interpolate({
+                    inputRange: range,
+                    outputRange: [0.57, 1, 0.57],
+                    extrapolate: "clamp",
+                  }),
+              transform: [
+                {
+                  translateY: reduced
+                    ? 0
+                    : beat.interpolate({
+                        inputRange: range,
+                        outputRange: [1, -3, 1],
+                        extrapolate: "clamp",
+                      }),
+                },
+              ],
+            }}
+          />
+        );
+      })}
+    </Animated.View>
+  );
+}
 function Button({
   label,
   onPress,
@@ -168,10 +244,11 @@ function Thread(p: RichProps) {
   >(null);
   const [query, find] = useState("");
   const [expanded, expand] = useState(false);
-  const openTools = (mode: typeof tools) => {
+  const openTools = React.useCallback((mode: typeof tools) => {
     find("");
     setTools(mode);
-  };
+  }, []);
+  const compactHeader = useHeaderTools(openTools, p.messages.length);
 
   const [body, setBody] = useState(""),
     [replyId, setReplyId] = useState<string | undefined>(),
@@ -206,6 +283,21 @@ function Thread(p: RichProps) {
     ),
   );
   const dark = prefs.theme === "midnight";
+  const muted = prefs.muted ?? Platform.OS === "android";
+  const sentTone = useChatTones(
+    p.messages,
+    prefs.ready && !muted,
+    !!(
+      media ||
+      preview ||
+      file?.mime === "audio/mp4" ||
+      tools ||
+      actionId ||
+      add ||
+      reference ||
+      forwardId
+    ),
+  );
   const mounted = useRef(true),
     lock = useRef(false),
     owned = useRef(new Map<string, LocalMedia>()),
@@ -457,6 +549,7 @@ function Thread(p: RichProps) {
     await run("Sending", async () => {
       await p.send(draft, key);
       if (!mounted.current) return;
+      sentTone();
       if (file) dispose(file);
       setBody("");
       setFile(undefined);
@@ -578,52 +671,45 @@ function Thread(p: RichProps) {
   return (
     <View style={s.root}>
       <Wallpaper value={prefs.theme} />
-      <View style={s.toolbar}>
-        <View style={s.grow}>
-          <Text style={s.audience} numberOfLines={1}>
-            {p.target.kind === "job"
-              ? "Company · Job chat"
-              : "Participants only"}
-            {p.messages.length === 100 ? " · Latest 100" : ""}
-          </Text>
-          {!!activity.label && (
-            <Text
-              accessibilityLiveRegion="polite"
-              numberOfLines={1}
-              style={s.typing}
-            >
-              {activity.label}
+      {!compactHeader && (
+        <View style={s.toolbar}>
+          <View style={s.grow}>
+            <Text style={s.audience} numberOfLines={1}>
+              {p.target.kind === "job"
+                ? "Company · Job chat"
+                : "Participants only"}
+              {p.messages.length === 100 ? " · Latest 100" : ""}
             </Text>
-          )}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Search messages"
+            style={s.tool}
+            hitSlop={{ top: 4, bottom: 4 }}
+            onPress={() => openTools("Search")}
+          >
+            <Search color="#D3E6FF" size={19} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Starred messages"
+            style={s.tool}
+            hitSlop={{ top: 4, bottom: 4 }}
+            onPress={() => openTools("Starred")}
+          >
+            <Star color="#D3E6FF" size={19} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Chat wallpaper"
+            style={s.tool}
+            hitSlop={{ top: 4, bottom: 4 }}
+            onPress={() => openTools("Wallpaper")}
+          >
+            <Palette color="#D3E6FF" size={20} />
+          </Pressable>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Search messages"
-          style={s.tool}
-          hitSlop={{ top: 4, bottom: 4 }}
-          onPress={() => openTools("Search")}
-        >
-          <Search color="#D3E6FF" size={19} />
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Starred messages"
-          style={s.tool}
-          hitSlop={{ top: 4, bottom: 4 }}
-          onPress={() => openTools("Starred")}
-        >
-          <Star color="#D3E6FF" size={19} />
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Chat wallpaper"
-          style={s.tool}
-          hitSlop={{ top: 4, bottom: 4 }}
-          onPress={() => openTools("Wallpaper")}
-        >
-          <Palette color="#D3E6FF" size={20} />
-        </Pressable>
-      </View>
+      )}
       {feedback}
       <ScrollView
         ref={log}
@@ -953,6 +1039,9 @@ function Thread(p: RichProps) {
             </View>
           );
         })}
+        {!!activity.label && (
+          <TypingBubble label={activity.label} dark={dark} />
+        )}
       </ScrollView>
       {p.writable ? (
         <View style={s.composer}>
@@ -998,60 +1087,64 @@ function Thread(p: RichProps) {
             </View>
           )}
           {!!refs.length && referenceChips(refs, true)}
-          <View style={[s.composeRow, dark && s.nightComposer]}>
+          <View
+            style={{ flexDirection: "row", alignItems: "flex-end", gap: 6 }}
+          >
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Add attachment"
               disabled={writeBlocked}
               onPress={() => setAdd(true)}
-              style={s.icon}
+              style={[s.icon, s.float, dark && s.nightComposer]}
             >
               <Plus size={23} color={dark ? "#c1d9ff" : C.muted} />
             </Pressable>
-            <TextInput
-              ref={input}
-              accessibilityLabel={file ? "Message caption" : "Message"}
-              placeholder={file ? "Add a caption…" : "Message"}
-              placeholderTextColor={dark ? "#b9cfe8" : C.muted}
-              value={body}
-              onBlur={() => activity.edit(false)}
-              onChangeText={(value) => {
-                activity.edit(!!value.trim());
-                setBody(value);
-                invalidate();
-                const mention = value.match(/(?:^|\s)@([^@\n]*)$/);
-                if (mention) {
-                  setSearch(mention[1]);
-                  setTypedMention(true);
+            <View style={[s.composeRow, dark && s.nightComposer]}>
+              <TextInput
+                ref={input}
+                accessibilityLabel={file ? "Message caption" : "Message"}
+                placeholder={file ? "Add a caption…" : "Message"}
+                placeholderTextColor={dark ? "#b9cfe8" : C.muted}
+                value={body}
+                onBlur={() => activity.edit(false)}
+                onChangeText={(value) => {
+                  activity.edit(!!value.trim());
+                  setBody(value);
+                  invalidate();
+                  const mention = value.match(/(?:^|\s)@([^@\n]*)$/);
+                  if (mention) {
+                    setSearch(mention[1]);
+                    setTypedMention(true);
+                    setReference(true);
+                  }
+                }}
+                editable={!writeBlocked}
+                multiline
+                numberOfLines={1}
+                maxLength={limit}
+                style={[s.input, dark && s.white]}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Choose reference"
+                disabled={writeBlocked}
+                onPress={() => {
+                  setSearch("");
+                  setTypedMention(false);
                   setReference(true);
-                }
-              }}
-              editable={!writeBlocked}
-              multiline
-              numberOfLines={Platform.OS === "web" ? 1 : undefined}
-              maxLength={limit}
-              style={[s.input, dark && s.white]}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Choose reference"
-              disabled={writeBlocked}
-              onPress={() => {
-                setSearch("");
-                setTypedMention(false);
-                setReference(true);
-              }}
-              style={s.icon}
-            >
-              <AtSign size={21} color={dark ? "#c1d9ff" : C.muted} />
-            </Pressable>
+                }}
+                style={s.icon}
+              >
+                <AtSign size={21} color={dark ? "#c1d9ff" : C.muted} />
+              </Pressable>
+            </View>
             {!file && !body.trim() && (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Attach from camera"
                 disabled={writeBlocked}
                 onPress={() => setMedia("camera")}
-                style={s.icon}
+                style={[s.icon, s.float, dark && s.nightComposer]}
               >
                 <Camera size={21} color={dark ? "#c1d9ff" : C.muted} />
               </Pressable>
@@ -1094,6 +1187,32 @@ function Thread(p: RichProps) {
           {tools === "Wallpaper" ? (
             <>
               <Text style={s.hint}>For this conversation on this device</Text>
+              <Pressable
+                accessibilityRole="switch"
+                accessibilityLabel="Conversation sounds"
+                accessibilityState={{ checked: !muted }}
+                disabled={!prefs.ready}
+                onPress={() => prefs.save({ muted: !muted })}
+                style={{
+                  minHeight: 48,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                }}
+              >
+                <Text style={s.body}>Conversation sounds</Text>
+                <Text style={{ color: C.blue, fontWeight: "600" }}>
+                  {muted ? "Off" : "On"}
+                </Text>
+              </Pressable>
+              <Text style={s.hint}>
+                Plays for new messages in this chat. Phone notifications are
+                separate.
+                {Platform.OS === "android"
+                  ? " Uses media volume, including when the ringer is silent."
+                  : ""}
+              </Text>
               {prefs.ready && (
                 <WallpaperChoices
                   value={prefs.theme}
@@ -1106,6 +1225,9 @@ function Thread(p: RichProps) {
             </>
           ) : (
             <>
+              {p.messages.length === 100 && (
+                <Text style={s.hint}>Latest 100 messages</Text>
+              )}
               <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
                 {(["Search", "Starred", "Media"] as const).map((mode) => (
                   <Button
@@ -1279,6 +1401,18 @@ function Thread(p: RichProps) {
                     }
                     onPress={() => forwardTo(message.id)}
                   />
+                  {p.prepareOrder &&
+                    !message.forwarded &&
+                    !!message.content.trim() && (
+                      <Button
+                        label="Prepare order"
+                        disabled={writeBlocked}
+                        onPress={() => {
+                          setActionId(null);
+                          p.prepareOrder?.(message.content);
+                        }}
+                      />
+                    )}
                   {p.createTask &&
                     !message.forwarded &&
                     !!message.content.trim() && (
@@ -1509,9 +1643,13 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  nightComposer: { backgroundColor: "#1B3352", borderColor: "#395574" },
+  nightComposer: {
+    backgroundColor: "rgba(43,52,65,0.88)",
+    borderColor: "#4c5664",
+    borderTopColor: "#67717f",
+  },
   nightLabel: { color: "#88e6ff" },
-  incomingDark: { backgroundColor: "#243b57", borderColor: "#344d6c" },
+  incomingDark: { backgroundColor: "#26303e", borderColor: "#313d4e" },
   receipt: {
     flexDirection: "row",
     alignItems: "center",
@@ -1533,7 +1671,24 @@ const s = StyleSheet.create({
     lineHeight: 15,
     fontWeight: "500",
   },
-  typing: { color: "#65F5CE", fontWeight: "600", fontSize: 12, lineHeight: 16 },
+  typingBubble: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: 19,
+    borderBottomLeftRadius: 5,
+    maxWidth: "94%",
+  },
+  typing: {
+    flexShrink: 1,
+    marginRight: 4,
+    fontWeight: "600",
+    fontSize: 13,
+    lineHeight: 18,
+  },
   root: { flex: 1, backgroundColor: "#f5f7fa" },
   flex: { flex: 1 },
   grow: { flex: 1, minWidth: 0 },
@@ -1662,11 +1817,14 @@ const s = StyleSheet.create({
     backgroundColor: "transparent",
     gap: 7,
   },
+  float: { backgroundColor: "#edf4ff", borderWidth: 1, borderColor: "#d5e3f7" },
   composeRow: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
     gap: 0,
-    padding: 5,
+    paddingLeft: 12,
     borderRadius: 28,
     backgroundColor: "#edf4ff",
     borderWidth: 1,

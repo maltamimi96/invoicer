@@ -1,0 +1,14 @@
+{
+ "outcome":"Carry a job from chat into dispatch, ordering, delivery and material usage with member-only activity and a compact conversation.",
+ "scope":"Internal field package and additive operations RPCs. No supplier send, live credentials or releases.",
+ "owner":"web-lead",
+ "risks":"Misassigned work, duplicate receipts, cost disclosure, revoked access, out-of-date quantities, inaccessible motion.",
+ "recovery":"Withhold distribution, revert to the preceding compatible internal bundle and disable new commands. Retain the ledger, reconcile orders and preserve historical work.",
+ "acceptance":{
+ "Typing appears in a bubble in the conversation with three staggered dots and a still reduced-motion option. The audience remains visible.":["typecheck","browser","bundle"],
+ "Conversation cues respect mute, recording, background state and the Android opt-in default.":["unit","typecheck","bundle"],
+ "Navigate job files and order preparation from the current conversation. Compare offers and calculate remaining stock needs from real scoped records.":["unit","browser","bundle","typecheck"],
+ "Reject unassigned users, foreign businesses, invalid transitions and stale edits. Retry without duplicate receipt, movement or usage.":["database","unit"],
+ "Verify deploy opt-out, both mobile package exports, changed source and app regression checks on the combined version.":["specs","guard","changed-lint","build"]
+ }
+}

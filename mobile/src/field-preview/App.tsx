@@ -44,6 +44,7 @@ import {
 } from "lucide-react-native";
 import type { StaffAPI } from "../../field-preview/staff";
 import StaffChat from "./StaffChat";
+import GlassHeader, { HeaderToolsProvider } from "./GlassHeader";
 import QuickAdd from "./QuickAdd";
 import BusinessLogo from "./BusinessLogo";
 import Chat, { type Message, type Draft } from "./Chat";
@@ -93,6 +94,9 @@ type Controls = {
     initial: Mode;
     exitGuard?: ExitGuard;
     onSection?: (chat: boolean) => void;
+    onJobChange?: (
+      job: import("../../field-preview/room").RoomData["job"],
+    ) => void;
     onUpdate?: (text: string, createdAt: string) => void;
   }>;
   room?: RoomAPI;
@@ -117,7 +121,9 @@ export default function App({
           style={{ flex: 1, backgroundColor: navy }}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
-          <Workspace {...snapshot} {...controls} />
+          <HeaderToolsProvider>
+            <Workspace {...snapshot} {...controls} />
+          </HeaderToolsProvider>
         </KeyboardAvoidingView>
       </SafeAreaProvider>
     </GestureHandlerRootView>
@@ -126,7 +132,7 @@ export default function App({
 function Workspace({
   profile,
   integration,
-  jobs,
+  jobs: sourceJobs,
   Room,
   room,
   staff,
@@ -138,6 +144,13 @@ function Workspace({
   switchBusiness,
   close,
 }: Snapshot & Controls) {
+  type Change = Pick<Job, "property_address" | "status" | "scheduled_date">;
+  const [updates, update] = useState<Record<string, Change>>({});
+  const jobs = React.useMemo(
+    () => sourceJobs.map((job) => ({ ...job, ...updates[jobKey(job)] })),
+    [sourceJobs, updates],
+  );
+  React.useEffect(() => update({}), [asOf]);
   const exitGuard: ExitGuard = React.useRef(null);
   function guarded(leave: () => void) {
     if (exitGuard.current) exitGuard.current(leave);
@@ -398,7 +411,7 @@ function Workspace({
     );
   if (staff && staffMode)
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: navy }}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#101319" }}>
         <StatusBar barStyle="light-content" />
         {notifications}
         <View style={{ flex: 1 }}>
@@ -811,83 +824,101 @@ function Workspace({
     busy: boolean;
   }) =>
     job ? (
-      <View
-        style={[
-          s.row,
-          {
-            backgroundColor: navy,
-            paddingHorizontal: 8,
-            paddingVertical: 5,
-            minHeight: 56,
-            gap: 9,
-          },
-        ]}
-      >
-        <Pressable
-          accessibilityLabel={
-            details && !fromList ? "Back to notes" : "Back to " + tab
-          }
-          accessibilityRole="button"
-          style={{
-            width: 44,
-            height: 44,
-            justifyContent: "center",
-            alignItems: "center",
-          }}
-          onPress={() => guarded(back)}
-        >
-          <ChevronLeft color="#ffffff" size={25} />
-        </Pressable>
-        <Avatar item={jobItem(job)} size={36} />
-        <Pressable
-          style={{
-            flex: 1,
-            minWidth: 0,
-            gap: 2,
-            minHeight: 44,
-            justifyContent: "center",
-          }}
-          accessibilityRole="button"
-          accessibilityLabel="View job"
-          disabled={!!controls?.busy}
-          onPress={() =>
+      inChat ? (
+        <GlassHeader
+          title={job.title || job.number}
+          audience={room ? "Company · Job chat" : "Private notes"}
+          avatar={<Avatar item={jobItem(job)} size={34} />}
+          backLabel={details && !fromList ? "Back to notes" : "Back to " + tab}
+          onBack={() => guarded(back)}
+          titleLabel="View job"
+          onTitle={() =>
             controls ? controls.onView() : guarded(() => show(true))
           }
+          titleDisabled={!!controls?.busy}
+          refreshLabel="Refresh job"
+          onRefresh={controls?.onRefresh}
+          loading={controls?.busy}
+        />
+      ) : (
+        <View
+          style={[
+            s.row,
+            {
+              backgroundColor: navy,
+              paddingHorizontal: 8,
+              paddingVertical: 5,
+              minHeight: 56,
+              gap: 9,
+            },
+          ]}
         >
-          <Text style={s.chatTitle} numberOfLines={1}>
-            {job.title || job.number}
-          </Text>
-          <Text numberOfLines={1} style={{ fontSize: 11, color: "#bacbe2" }}>
-            {job.property_address || [job.number, label(job)].join(" · ")}
-          </Text>
-        </Pressable>
-        {controls && (
           <Pressable
+            accessibilityLabel={
+              details && !fromList ? "Back to notes" : "Back to " + tab
+            }
             accessibilityRole="button"
-            accessibilityLabel="Refresh job"
-            disabled={controls.busy}
-            onPress={controls.onRefresh}
             style={{
               width: 44,
               height: 44,
+              justifyContent: "center",
               alignItems: "center",
+            }}
+            onPress={() => guarded(back)}
+          >
+            <ChevronLeft color="#ffffff" size={25} />
+          </Pressable>
+          <Avatar item={jobItem(job)} size={36} />
+          <Pressable
+            style={{
+              flex: 1,
+              minWidth: 0,
+              gap: 2,
+              minHeight: 44,
               justifyContent: "center",
             }}
+            accessibilityRole="button"
+            accessibilityLabel="View job"
+            disabled={!!controls?.busy}
+            onPress={() =>
+              controls ? controls.onView() : guarded(() => show(true))
+            }
           >
-            {controls.busy ? (
-              <ActivityIndicator color="#b9d4ff" />
-            ) : (
-              <RefreshCw size={19} color="#b9d4ff" />
-            )}
+            <Text style={s.chatTitle} numberOfLines={1}>
+              {job.title || job.number}
+            </Text>
+            <Text numberOfLines={1} style={{ fontSize: 11, color: "#bacbe2" }}>
+              {job.property_address || [job.number, label(job)].join(" · ")}
+            </Text>
           </Pressable>
-        )}
-        {account && <BusinessLogo business={account} size={32} />}
-      </View>
+          {controls && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Refresh job"
+              disabled={controls.busy}
+              onPress={controls.onRefresh}
+              style={{
+                width: 44,
+                height: 44,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {controls.busy ? (
+                <ActivityIndicator color="#b9d4ff" />
+              ) : (
+                <RefreshCw size={19} color="#b9d4ff" />
+              )}
+            </Pressable>
+          )}
+          {account && <BusinessLogo business={account} size={32} />}
+        </View>
+      )
     ) : null;
   return (
     <SafeAreaView
       edges={["top", "left", "right"]}
-      style={{ flex: 1, backgroundColor: navy }}
+      style={{ flex: 1, backgroundColor: job && inChat ? "#101319" : navy }}
     >
       <StatusBar barStyle="light-content" />
       {notifications}
@@ -1060,6 +1091,13 @@ function Workspace({
               renderHeader={jobHeader}
               exitGuard={exitGuard}
               onSection={setInChat}
+              onJobChange={({ status, property_address, scheduled_date }) => {
+                const key = jobKey(job);
+                update((old) => ({
+                  ...old,
+                  [key]: { status, property_address, scheduled_date },
+                }));
+              }}
               onUpdate={(content, created_at) => {
                 const key = jobKey(job);
                 setPosted((old) => ({

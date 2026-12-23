@@ -6,9 +6,9 @@ const themes = [
   {
     id: "midnight",
     name: "Midnight",
-    surface: "#0a172e",
-    middle: "#173556",
-    edge: "#175372",
+    surface: "#101319",
+    middle: "#121b2a",
+    edge: "#17384a",
   },
   {
     id: "mist",

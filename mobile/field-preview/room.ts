@@ -1,3 +1,12 @@
+import type { PurchaseSnapshot } from "../src/field-preview/purchasingRules";
+import type { DispatchSnapshot } from "../src/field-preview/dispatchRules";
+import type { FileSnapshot } from "../src/field-preview/JobFiles";
+
+type Operation<T> = (
+  jobId: string,
+  action: string,
+  payload: Record<string, unknown>,
+) => Promise<T>;
 export type RoomData = {
   role: string;
   job: {
@@ -40,6 +49,9 @@ export type RoomData = {
   canAssign: boolean;
 };
 export type RoomAPI = {
+  purchasing?: Operation<PurchaseSnapshot>;
+  dispatch?: Operation<DispatchSnapshot | true>;
+  files?: Operation<FileSnapshot | { id: string } | true>;
   load: (jobId: string) => Promise<RoomData>;
   post: (jobId: string, text: string, requestId: string) => Promise<void>;
   createTask: (
@@ -211,8 +223,71 @@ export function jobRoom(
     )
       throw Error("CONFLICT");
   }
+  function operation<T>(
+    fn: "field_purchasing" | "field_dispatch" | "field_job_files",
+    allowed: string[],
+  ): Operation<T> {
+    return async (id, action, payload) => {
+      active();
+      if (!allowed.includes(action)) throw Error("INVALID");
+      const manager = isManager(business.role);
+      if (
+        !manager &&
+        (fn === "field_purchasing" ||
+          (fn === "field_job_files" && action !== "load") ||
+          (fn === "field_dispatch" &&
+            (business.role !== "worker" || action === "save")))
+      )
+        return denied();
+      // The RPC rechecks the live membership, job assignment and capability.
+      const { data, error } = await client.rpc(fn, {
+        p_business_id: bid,
+        p_job_id: id,
+        p_action: action,
+        p_payload: payload,
+      });
+      active();
+      if (error?.code === "42501" || error?.code === "PGRST301")
+        return denied();
+      if (error?.code === "PGRST202" || error?.code === "42883")
+        throw Error("UNAVAILABLE");
+      if (error?.code === "40001" || error?.code === "23505")
+        throw Error("CONFLICT");
+      if (error?.code?.startsWith("22")) throw Error("INVALID");
+      if (error || !data) throw Error("REQUEST");
+      return data as T;
+    };
+  }
+  const dispatch = operation<DispatchSnapshot | true>("field_dispatch", [
+    "load",
+    "save",
+    "status",
+    "task",
+  ]);
   return {
     requestId,
+    ...(isManager(business.role)
+      ? {
+          purchasing: operation<PurchaseSnapshot>("field_purchasing", [
+            "load",
+            "offer",
+            "draft",
+            "approve",
+            "ordered",
+            "receive",
+            "cancel",
+            "use",
+          ]),
+        }
+      : {}),
+    ...(isManager(business.role) || business.role === "worker"
+      ? { dispatch }
+      : {}),
+    files: operation<FileSnapshot | { id: string } | true>("field_job_files", [
+      "load",
+      "create",
+      "move",
+    ]),
     async draft(text, address, date, key) {
       active();
       const title = checked(text, 160);
@@ -336,7 +411,13 @@ export function jobRoom(
                   names.get(assignee_user_id) ||
                   "Team member"
                 : null,
-          canUpdate: manager,
+          canUpdate:
+            manager ||
+            (role === "worker" &&
+              assignee_user_id === uid &&
+              ["todo", "in_progress", "in_review", "done"].includes(
+                task.status,
+              )),
         })),
         materials: materials.data.map((m) => ({
           id: m.id,
@@ -379,6 +460,10 @@ export function jobRoom(
       });
     },
     async setDone(id, taskId, updatedAt, done) {
+      if (business.role === "worker") {
+        await dispatch(id, "task", { id: taskId, updated_at: updatedAt, done });
+        return;
+      }
       const { manager } = await context(id);
       if (!manager) return denied();
       active();

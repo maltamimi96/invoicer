@@ -1,3 +1,7 @@
+import "./operations.test.mjs";
+import "./purchasing.test.mjs";
+import "./dispatch.test.mjs";
+import "./tones.test.mjs";
 import "./field-ui.test.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
