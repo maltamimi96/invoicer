@@ -21,26 +21,11 @@ import {
   Search,
   X,
 } from "lucide-react-native";
-import type { RoomAPI } from "../../field-preview/room";
-import type {
-  Attachment,
-  LocalMedia,
-  ThreadConfig,
-} from "../../field-preview/messaging";
+import type { FileSnapshot, RoomAPI } from "../../field-preview/room";
+import type { LocalMedia, ThreadConfig } from "../../field-preview/messaging";
 import { cleanupMedia, MediaCard } from "./ChatMedia";
 import { PrivateSheet, systemPickerPending } from "./ScreenSafety";
 
-export type FileSnapshot = {
-  folders: { id: string; name: string }[];
-  files: {
-    id: string;
-    file: Attachment;
-    created_at: string;
-    folder_id: string | null;
-    caption: string;
-  }[];
-  truncated: boolean;
-};
 type Props = {
   api: NonNullable<RoomAPI["files"]>;
   jobId: string;

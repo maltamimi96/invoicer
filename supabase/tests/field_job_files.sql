@@ -25,11 +25,11 @@ SELECT is(public.field_job_files('eb200000-0000-0000-0000-000000000001','eb40000
 SELECT throws_ok(pg_temp.files_sql('create','{"name":"   "}'),'22023','Invalid folder name','blank folder denied');
 SELECT throws_ok(pg_temp.files_sql('create',jsonb_build_object('name',repeat('x',81))),'22023','Invalid folder name','overlong folder denied');
 SELECT throws_ok(pg_temp.files_sql('create',jsonb_build_object('name',E'Bad\nName')),'22023','Invalid folder name','control characters denied');
-SELECT public.field_job_files('eb200000-0000-0000-000000000001','eb400000-0000-0000-000000000002','create','{"name":"Other job"}')->>'id' AS id \gset other_
+SELECT public.field_job_files('eb200000-0000-0000-0000-000000000001','eb400000-0000-0000-0000-000000000002','create','{"name":"Other job"}')->>'id' AS id \gset other_
 SELECT throws_ok(pg_temp.files_sql('move',jsonb_build_object('id','eb500000-0000-0000-0000-000000000001','folder_id',:'other_id')),'42501','Folder unavailable','cross-job destination denied');
 SELECT throws_ok(pg_temp.files_sql('move',jsonb_build_object('id','eb500000-0000-0000-0000-000000000002','folder_id',:'folder_id')),'42501','File unavailable','cross-job source denied');
 SELECT lives_ok(pg_temp.files_sql('move',jsonb_build_object('id','eb500000-0000-0000-0000-000000000001','folder_id',:'folder_id')),'owner moves attachment');
-SELECT public.field_job_files('eb200000-0000-0000-0000-000000000001','eb400000-0000-0000-000000000001','load','{}') AS value \gset loaded_
+SELECT public.field_job_files('eb200000-0000-0000-0000-000000000001','eb400000-0000-0000-0000-000000000001','load','{}') AS value \gset loaded_
 SELECT is(:'loaded_value'::jsonb->'files'->0->>'folder_id',:'folder_id','move persists');
 SELECT is(:'loaded_value'::jsonb->'files'->0->>'caption','Site caption','caption is source attachment message text');
 SELECT is(:'loaded_value'::jsonb->'files'->0->'file',public.field_message_details('eb200000-0000-0000-0000-000000000001','job','eb400000-0000-0000-0000-000000000001',ARRAY['eb500000-0000-0000-0000-000000000001'::uuid])->0->'file','attachment object matches message details');
@@ -49,7 +49,7 @@ SET LOCAL ROLE authenticated;
 SELECT throws_ok(pg_temp.files_sql('load','{}'),'42501','Job files access denied','assignment revocation removes access');
 SELECT set_config('request.jwt.claims','{"role":"authenticated","sub":"eb100000-0000-0000-0000-000000000003"}',true);
 SELECT throws_ok(pg_temp.files_sql('load','{}'),'42501','Job files access denied','foreign owner cannot read');
-SELECT public.field_job_files('eb200000-0000-0000-0000-000000000002','eb400000-0000-0000-000000000003','create','{"name":"Foreign folder"}')->>'id' AS id \gset foreign_
+SELECT public.field_job_files('eb200000-0000-0000-0000-000000000002','eb400000-0000-0000-0000-000000000003','create','{"name":"Foreign folder"}')->>'id' AS id \gset foreign_
 SELECT set_config('request.jwt.claims','{"role":"authenticated","sub":"eb100000-0000-0000-0000-000000000001"}',true);
 SELECT throws_ok(pg_temp.files_sql('move',jsonb_build_object('id','eb500000-0000-0000-0000-000000000001','folder_id',:'foreign_id')),'42501','Folder unavailable','foreign destination denied');
 RESET ROLE;
@@ -63,7 +63,7 @@ SELECT ('eb700000-0000-0000-0000-'||lpad(n::text,12,'0'))::uuid,'eb200000-0000-0
 INSERT INTO public.field_message_metadata(business_id,kind,thread_id,message_id,actor_id,request_id,request_payload,file)
 SELECT business_id,'job',work_order_id,id,'eb100000-0000-0000-0000-000000000001',id,'{}',jsonb_build_object('path','synthetic/'||id::text||'.pdf','name','Brief.pdf','mime','application/pdf','bytes',12) FROM public.work_order_updates WHERE id::text LIKE 'eb700000-%';
 SET LOCAL ROLE authenticated;
-SELECT public.field_job_files('eb200000-0000-0000-0000-000000000001','eb400000-0000-0000-000000000001','load','{}') AS value \gset many_
+SELECT public.field_job_files('eb200000-0000-0000-0000-000000000001','eb400000-0000-0000-0000-000000000001','load','{}') AS value \gset many_
 SELECT is(jsonb_array_length(:'many_value'::jsonb->'files'),200,'file results bounded at 200');
 SELECT is(:'many_value'::jsonb->>'truncated','true','truncation reported');
 SELECT is(:'many_value'::jsonb->'files'->0->>'id','eb700000-0000-0000-0000-000000000201','newest attachment first');

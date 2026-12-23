@@ -1,6 +1,18 @@
 import type { PurchaseSnapshot } from "../src/field-preview/purchasingRules";
 import type { DispatchSnapshot } from "../src/field-preview/dispatchRules";
-import type { FileSnapshot } from "../src/field-preview/JobFiles";
+import type { Attachment } from "./messaging";
+
+export type FileSnapshot = {
+  folders: { id: string; name: string }[];
+  files: {
+    id: string;
+    file: Attachment;
+    created_at: string;
+    folder_id: string | null;
+    caption: string;
+  }[];
+  truncated: boolean;
+};
 
 type Operation<T> = (
   jobId: string,
