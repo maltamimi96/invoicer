@@ -55,7 +55,28 @@ const result = await build({
         if (id.endsWith("/mock-field.js")) return mock;
         if (id === entry)
           return `import React from 'react';import {createRoot} from 'react-dom/client';import App from './mobile/src/field-preview/App';import JobRoom from './mobile/src/field-preview/JobRoom';
+import {useActivity} from './mobile/src/field-preview/useActivity';
 const root=createRoot(document.body);
+window.calls=[];
+function ActivityProbe({covered}){
+ const activity=useActivity({
+   writable:true,choices:[{id:'a',kind:'person',label:'Ahmed Ali'}],
+   messages:[{id:'old',mine:false},{id:'new',mine:false},{id:'out',mine:true}],
+   markVisible:async ids=>window.calls.push({read:ids}),
+   status:async request=>{
+     window.calls.push(request);
+     return {typing:['a'],receipts:[],latest_id:'new'};
+   }
+ },covered);
+ React.useEffect(()=>{
+   activity.row('old',0,100);
+   activity.row('new',600,130);
+   activity.resize(250,500);
+ },[]);
+ window.activity=activity;
+ return React.createElement('span',null,activity.label);
+}
+window.probe=covered=>root.render(React.createElement(ActivityProbe,{covered}));
 window.signedIn=(role,staffReady=true,rich=false)=>{
 const job={id:'local',number:'WO-9',title:'Test site',scheduled_date:null,status:'assigned',latest:{content:'Check sheets',created_at:new Date().toISOString()}};
 const canAssign=role==='owner',canPost=role!=='viewer';
@@ -260,6 +281,37 @@ try {
   await p.evaluate(() => window.tapAlert({ kind: "staff", id: "chat" }, "s1"));
   await p.getByText("Thread chat", { exact: true }).waitFor();
   assert.equal(await p.evaluate(() => window.listenerMounts), 1);
+  // The real visibility controller receives synthetic row positions.
+  await p.evaluate(() => window.probe(false));
+  await p.getByText("Ahmed is typing…").waitFor();
+  await p.waitForFunction(() =>
+    window.calls.some((c) => c.seen?.includes("new")),
+  );
+  const calls = await p.evaluate(() => window.calls);
+  assert.deepEqual(calls[0].delivered, ["old", "new"]);
+  assert.deepEqual(calls[0].mine, ["out"]);
+  assert.ok(
+    !calls.some((c) => c.read?.includes("old") || c.seen?.includes("old")),
+  );
+  await p.evaluate(() => window.activity.edit(true));
+  await p.waitForFunction(() => window.calls.some((c) => c.typing === true));
+  await p.evaluate(() => window.setState("inactive"));
+  await p.waitForFunction(() => window.calls.some((c) => c.typing === false));
+  await p.evaluate(() => {
+    window.activity.resize(250, 0);
+    window.probe(true);
+  });
+  await p.getByText("Ahmed is typing…").waitFor({ state: "hidden" });
+  await p.evaluate(() => window.setState("active"));
+  await p.waitForTimeout(700);
+  assert.equal(
+    await p.evaluate(() => window.calls.some((c) => c.seen?.includes("old"))),
+    false,
+  );
+  await p.evaluate(() => window.probe(false));
+  await p.waitForFunction(() =>
+    window.calls.some((c) => c.seen?.includes("old")),
+  );
   assert.deepEqual(errors, []);
   console.log("Navigation logic passed");
 } finally {

@@ -579,22 +579,23 @@ function Thread(p: RichProps) {
     <View style={s.root}>
       <Wallpaper value={prefs.theme} />
       <View style={s.toolbar}>
-        {activity.label ? (
-          <Text
-            accessibilityLiveRegion="polite"
-            numberOfLines={1}
-            style={[s.audience, { color: "#65F5CE", fontWeight: "600" }]}
-          >
-            {activity.label}
-          </Text>
-        ) : (
+        <View style={s.grow}>
           <Text style={s.audience} numberOfLines={1}>
             {p.target.kind === "job"
               ? "Company · Job chat"
               : "Participants only"}
             {p.messages.length === 100 ? " · Latest 100" : ""}
           </Text>
-        )}
+          {!!activity.label && (
+            <Text
+              accessibilityLiveRegion="polite"
+              numberOfLines={1}
+              style={s.typing}
+            >
+              {activity.label}
+            </Text>
+          )}
+        </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Search messages"
@@ -1522,7 +1523,13 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
   },
-  audience: { color: "#BCD1E9", fontSize: 12, fontWeight: "500", flex: 1 },
+  audience: {
+    color: "#BCD1E9",
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: "500",
+  },
+  typing: { color: "#65F5CE", fontWeight: "600", fontSize: 12, lineHeight: 16 },
   root: { flex: 1, backgroundColor: "#f5f7fa" },
   flex: { flex: 1 },
   grow: { flex: 1, minWidth: 0 },
