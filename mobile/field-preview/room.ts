@@ -249,6 +249,35 @@ export function jobRoom(
       active();
       if (error?.code === "42501" || error?.code === "PGRST301")
         return denied();
+      // An older installation can lack the catalogue RPC. Check both current
+      // membership and job visibility before allowing a local worksheet only.
+      // Access errors, missing dependencies and write failures never qualify.
+      if (
+        fn === "field_purchasing" &&
+        action === "load" &&
+        error?.code === "PGRST202"
+      ) {
+        const verified = (await accountBusinesses(client, uid)).find(
+          (b) => b.id === bid,
+        );
+        active();
+        if (
+          !verified ||
+          verified.role !== business.role ||
+          !isManager(verified.role)
+        )
+          return denied();
+        const { data: job } = await client
+          .from("work_orders")
+          .select("id")
+          .eq("business_id", bid)
+          .eq("id", id)
+          .maybeSingle()
+          .throwOnError();
+        active();
+        if (job?.id !== id) return denied();
+        throw Error("WORKSHEET_ONLY");
+      }
       if (error?.code === "PGRST202" || error?.code === "42883")
         throw Error("UNAVAILABLE");
       if (error?.code === "40001" || error?.code === "23505")

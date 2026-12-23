@@ -109,3 +109,94 @@ test("the UI distinguishes revoked, unavailable, stale and invalid operations", 
     });
   }
 });
+
+function olderServer({
+  owner = true,
+  visible = true,
+  code = "PGRST202",
+  expires = false,
+} = {}) {
+  const calls = [];
+  let active = true;
+  const client = {
+    rpc: async (fn, params) => {
+      calls.push([fn, params.p_action]);
+      return { error: { code } };
+    },
+    auth: { getUser: async () => ({ data: { user: { id: "me" } } }) },
+    from: (table) => {
+      const conditions = {};
+      const query = {
+        select: () => query,
+        eq: (k, v) => {
+          conditions[k] = v;
+          return query;
+        },
+        maybeSingle: () => query,
+        throwOnError: async () => {
+          calls.push([table, conditions]);
+          if (table === "businesses")
+            return { data: owner ? [{ id: "business", name: "Test" }] : [] };
+          if (table === "business_members") return { data: [] };
+          assert.equal(table, "work_orders");
+          if (expires) active = false;
+          return { data: visible ? { id: "job" } : null };
+        },
+      };
+      return query;
+    },
+  };
+  const room = jobRoom(
+    client,
+    "me",
+    { id: "business", role: "owner" },
+    () => active,
+    () => "key",
+  );
+  return { room, calls };
+}
+test("older server allows a local worksheet only after authenticated business and job checks", async () => {
+  const { room, calls } = olderServer();
+  await assert.rejects(
+    room.purchasing("job", "load", {}),
+    /^Error: WORKSHEET_ONLY$/,
+  );
+  assert.deepEqual(calls.at(-1), [
+    "work_orders",
+    { business_id: "business", id: "job" },
+  ]);
+  for (const opts of [
+    { owner: false },
+    { visible: false },
+    { expires: true },
+    { code: "42501" },
+  ]) {
+    await assert.rejects(
+      olderServer(opts).room.purchasing("job", "load", {}),
+      /ACCESS/,
+    );
+  }
+});
+test("unavailable writes, internal SQL failures and network errors cannot open the older-server worksheet", async () => {
+  for (const action of [
+    "offer",
+    "draft",
+    "approve",
+    "ordered",
+    "receive",
+    "cancel",
+    "use",
+  ]) {
+    const { room, calls } = olderServer();
+    await assert.rejects(room.purchasing("job", action, {}), /UNAVAILABLE/);
+    assert.equal(calls.length, 1);
+  }
+  await assert.rejects(
+    olderServer({ code: "42883" }).room.purchasing("job", "load", {}),
+    /UNAVAILABLE/,
+  );
+  await assert.rejects(
+    olderServer({ code: "CONNECTION" }).room.purchasing("job", "load", {}),
+    /REQUEST/,
+  );
+});

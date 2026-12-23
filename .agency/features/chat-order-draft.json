@@ -7,6 +7,7 @@
  "acceptance":{
  "Extract separate quantities and flag uncertain matches without converting cancellations to orders.":["unit","typecheck"],
  "Review each line and destination before user-initiated copy, share or email draft. Preserve existing single product approval.":["browser","bundle"],
+ "A missing purchasing endpoint may show a draft only after rechecking job access and membership. Denied access, failed writes and transport errors keep the draft closed.":["unit","browser","typecheck"],
  "Verify role gates, app checks and deployment isolation for the combined candidate.":["database","guard","specs","build","changed-lint"]
  }
 }

@@ -50,3 +50,7 @@ Dots only, a generic accessibility announcement, full-recipient ticks and messag
 ### Preliminary material requests
 
 Use the local, English-focused intent classifier and deterministic quantity extraction only to suggest editable lines. Treat incoming text as untrusted. Flag unknown specifications instead of inferring them. Owners and admins select the job when starting from staff chat. Validate access again on entering purchasing. Do not copy chat history into an outgoing email. Only show a system mail draft or share sheet on a deliberate action after checking items and audience. The preliminary worksheet is session-only, independent from approved, persisted orders and receiving.
+
+### Internal iOS candidate 1.0.2 (13)
+
+Prepare only the isolated fieldtest package. No automatic submission, OTA, schema or production rollout. On a server without the purchasing RPC, a missing-function response to the initial load can open a draft-only worksheet after fresh business role and job checks. No product, inventory, supplier, approval or placement actions are implied by the local worksheet. Access errors, writes, network errors and internal SQL errors cannot select that mode. Verify both server capabilities with synthetic records. Status support requires the separate server migration. Require isolated hosted CI and review of this exact source before signing or submission.

@@ -26,8 +26,8 @@ type Props = {
   source: string;
   products: CatalogueProduct[];
   disabled?: boolean;
-  onUse: (line: OrderLine) => void;
-  onClose: () => void;
+  onUse?: (line: OrderLine) => void;
+  onClose?: () => void;
 };
 export default function OrderWorksheet({
   source,
@@ -171,9 +171,15 @@ export default function OrderWorksheet({
         <Text style={{ fontWeight: "700", color: "#8dd9ff", fontSize: 12 }}>
           KIREI / MATERIALS
         </Text>
-        {button("Back to purchasing", onClose)}
+        {onClose && button("Back to purchasing", onClose)}
       </View>
       <Text style={s.heading}>Preliminary order</Text>
+      {!onUse && (
+        <Text style={s.warning}>
+          Draft only. Stock, prices and order placement are unavailable for this
+          business.
+        </Text>
+      )}
       <Text style={s.muted}>
         Review the items before sharing. Leaving this tab clears the draft.
       </Text>
@@ -309,7 +315,9 @@ export default function OrderWorksheet({
           <Text style={s.muted}>
             {line.productId
               ? `Suggested catalogue match: ${products.find((p) => p.id === line.productId)?.name || "Unavailable"}`
-              : "Choose a catalogue match or keep this line unconfirmed."}
+              : onUse
+                ? "Choose a catalogue match or keep this line unconfirmed."
+                : "Confirm the item and unit with your supplier."}
           </Text>
           {matchProducts(line.item, products)
             .slice(0, 8)
@@ -364,19 +372,20 @@ export default function OrderWorksheet({
                 : "Mark reviewed (including open questions)"}
             </Text>
           </Pressable>
-          {button(
-            `Use line ${index + 1} in purchasing`,
-            () => onUse(line),
-            needsExtraction ||
-              !line.reviewed ||
-              lineIssues(line).length > 0 ||
-              !products.some(
-                (p) =>
-                  p.id === line.productId &&
-                  (p.unit || "").trim().toLowerCase() ===
-                    line.unit.trim().toLowerCase(),
-              ),
-          )}
+          {onUse &&
+            button(
+              `Use line ${index + 1} in purchasing`,
+              () => onUse(line),
+              needsExtraction ||
+                !line.reviewed ||
+                lineIssues(line).length > 0 ||
+                !products.some(
+                  (p) =>
+                    p.id === line.productId &&
+                    (p.unit || "").trim().toLowerCase() ===
+                      line.unit.trim().toLowerCase(),
+                ),
+            )}
           {button(`Remove line ${index + 1}`, () => {
             setLines((old) => old.filter((l) => l.id !== line.id));
             setReview(false);

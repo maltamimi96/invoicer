@@ -116,6 +116,7 @@ function Purchases({
   onDenied,
 }: Props) {
   const [worksheet, setWorksheet] = useState(false);
+  const [draftOnly, setDraftOnly] = useState(false);
   const parsed = React.useMemo(() => {
       // Never treat a cancellation, changed quantity or multiple items as a
       // single purchase. Fall back to the review sheet before pre-filling.
@@ -202,6 +203,15 @@ function Purchases({
       }
     } catch (e) {
       if (alive.current) {
+        if (
+          e instanceof Error &&
+          e.message === "WORKSHEET_ONLY" &&
+          !data &&
+          !pending
+        ) {
+          setDraftOnly(true);
+          return;
+        }
         if (e instanceof Error && e.message === "ACCESS") denied();
         else {
           setStale(true);
@@ -309,6 +319,14 @@ function Purchases({
       if (alive.current) setBusy(false);
     }
   }
+  if (draftOnly && !data)
+    return (
+      <OrderWorksheet
+        source={seed || ""}
+        products={[]}
+        disabled={busy || stale}
+      />
+    );
   if (!data)
     return (
       <View style={s.empty}>
