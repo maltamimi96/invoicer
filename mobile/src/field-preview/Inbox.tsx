@@ -1,3 +1,4 @@
+import { usePortrait } from "./PortraitContext";
 import Swipe from "./Swipe";
 import { PrivateSheet } from "./ScreenSafety";
 import React, { useState } from "react";
@@ -116,20 +117,20 @@ export function PersonAvatar({
   person,
   size = 40,
 }: {
-  person: { name: string; portrait?: string };
+  person: { id?: string; name: string; portrait?: string };
   size?: number;
 }) {
   const [failed, error] = useState<string>();
   const shape = { width: size, height: size, borderRadius: size / 2 };
-  if (person.portrait && failed !== person.portrait)
+  const portrait = usePortrait(person.id, person.portrait);
+  if (portrait && failed !== portrait)
     return (
       <Image
-        key={person.portrait}
-        source={{ uri: person.portrait }}
+        source={{ uri: portrait }}
         accessible={false}
         style={shape}
         resizeMode="cover"
-        onError={() => error(person.portrait)}
+        onError={() => error(portrait)}
       />
     );
   return (
@@ -158,7 +159,11 @@ export function Avatar({ item, size = 48 }: { item: Item; size?: number }) {
   if (item.kind === "Direct")
     return (
       <PersonAvatar
-        person={{ name: item.title, portrait: item.staff?.portrait }}
+        person={{
+          id: item.staff?.peerId,
+          name: item.title,
+          portrait: item.staff?.portrait,
+        }}
         size={size}
       />
     );

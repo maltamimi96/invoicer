@@ -1,5 +1,6 @@
 export type StaffPerson = { id: string; name: string; portrait?: string };
 export type StaffThread = {
+  peerId?: string;
   portrait?: string;
   id: string;
   kind: "direct" | "group";
@@ -160,6 +161,7 @@ export function staffAPI(
           .map((p) => person(p.user_id));
         const peer = members.find((p) => p.id !== userId);
         return {
+          ...(c.kind === "direct" && peer ? { peerId: peer.id } : {}),
           ...(c.kind === "direct" && peer && portraits.has(peer.id)
             ? { portrait: portraits.get(peer.id) }
             : {}),

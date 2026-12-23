@@ -16,6 +16,7 @@ export type Attachment = Omit<LocalMedia, "uri"> & { path: string };
 export type Message = {
   id: string;
   author: string;
+  authorId?: string;
   portrait?: string;
   mine: boolean;
   content: string;

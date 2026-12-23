@@ -12,6 +12,7 @@ export type RoomData = {
   messages: {
     id: string;
     author: string;
+    authorId?: string;
     portrait?: string;
     mine: boolean;
     content: string;
@@ -318,6 +319,7 @@ export function jobRoom(
         people: Array.from(people, ([id, name]) => ({ id, name })),
         messages: updates.data.reverse().map((m) => ({
           id: m.id,
+          authorId: m.author_user_id,
           portrait: portraits.get(m.author_user_id),
           author: names.get(m.author_user_id) || "Team member",
           mine: m.author_user_id === uid,

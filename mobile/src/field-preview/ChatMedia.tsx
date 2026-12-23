@@ -160,7 +160,21 @@ export async function saveMedia(
     throw e;
   }
 }
-async function importPhoto(asset: ImagePicker.ImagePickerAsset) {
+export function discardPickerCopies(result: {
+  assets: { uri: string }[] | null;
+}) {
+  for (const asset of result.assets ?? []) {
+    if (isPickerCopy(asset.uri)) {
+      try {
+        const file = new File(asset.uri);
+        if (file.exists) file.delete();
+      } catch {
+        /* best effort */
+      }
+    }
+  }
+}
+export async function importPhoto(asset: ImagePicker.ImagePickerAsset) {
   const { uri } = asset;
   if (!local(uri))
     throw Error("Download this photo to the phone and try again.");
@@ -504,18 +518,7 @@ export function MediaPicker({
   ): Promise<T> {
     handingOff.current = true;
     try {
-      return await withSystemPicker(run, (result) => {
-        for (const asset of result.assets ?? []) {
-          if (isPickerCopy(asset.uri)) {
-            try {
-              const file = new File(asset.uri);
-              if (file.exists) file.delete();
-            } catch {
-              /* best effort */
-            }
-          }
-        }
-      });
+      return await withSystemPicker(run, discardPickerCopies);
     } finally {
       handingOff.current = false;
     }

@@ -696,6 +696,7 @@ function Chat({
                 content: m.body,
                 created_at: m.created_at,
                 mine: m.sender_id === api.userId,
+                authorId: m.sender_id,
                 author: personName(m.sender_id),
                 portrait: thread.participants.find(
                   (person) => person.id === m.sender_id,

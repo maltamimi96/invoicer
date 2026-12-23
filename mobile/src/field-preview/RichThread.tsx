@@ -706,9 +706,10 @@ function Thread(p: RichProps) {
                           gap: 6,
                         }}
                       >
-                        {item.portrait && (
+                        {(item.portrait || item.authorId) && (
                           <PersonAvatar
                             person={{
+                              id: item.authorId,
                               name: item.author,
                               portrait: item.portrait,
                             }}

@@ -11,16 +11,26 @@ function active() {
 }
 export function PrivateSheet({
   children,
+  preservePicker = false,
   ...props
-}: React.ComponentProps<typeof Modal>) {
+}: React.ComponentProps<typeof Modal> & { preservePicker?: boolean }) {
   const visible = useSyncExternalStore(subscribe, active, () => false);
   return (
     <Modal {...props}>
-      {visible ? (
+      {/* Keep the profile editor mounted while the native picker has focus.
+          Hide its entire subtree, including from accessibility, until return. */}
+      {preservePicker && (visible || systemPickerPending()) ? (
+        <View
+          accessibilityElementsHidden={!visible}
+          importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
+          style={{ flex: 1, display: visible ? "flex" : "none" }}
+        >
+          {children}
+        </View>
+      ) : visible ? (
         children
-      ) : (
-        <View style={{ flex: 1, backgroundColor: "#162339" }} />
-      )}
+      ) : null}
+      {!visible && <View style={{ flex: 1, backgroundColor: "#162339" }} />}
     </Modal>
   );
 }

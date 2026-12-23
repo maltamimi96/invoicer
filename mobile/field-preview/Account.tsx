@@ -1,3 +1,8 @@
+import {
+  PortraitProvider,
+  ProfilePhoto,
+} from "../src/field-preview/ProfilePhoto";
+import { portraitAPI } from "./portraits";
 import BrandLoading from "../src/field-preview/BrandLoading";
 import { systemPickerPending } from "../src/field-preview/ScreenSafety";
 import { createMessaging } from "./messaging";
@@ -467,6 +472,12 @@ function Gate({ url, publicKey }: Config) {
     if (!account || !c) return undefined;
     let open = true;
     return {
+      portraits: portraitAPI(
+        c.client,
+        c.uid,
+        account.id,
+        () => open && connection.current === c,
+      ),
       integration: {
         api: createMessaging(
           c.client,
@@ -505,45 +516,51 @@ function Gate({ url, publicKey }: Config) {
         <BrandLoading
           label={remembered ? "Unlocking Kirei" : "Loading Kirei"}
         />
-      ) : workspace && account ? (
-        <App
-          key={account.id + account.role}
-          snapshot={workspace}
-          account={account}
-          staff={room?.staff}
-          integration={room?.integration}
-          room={room?.api}
-          Room={JobRoom}
-          created={(job) =>
-            display((old) =>
-              old && old.business.id === account.id
-                ? {
-                    ...old,
-                    jobs: [
-                      job,
-                      ...old.jobs.filter((j) => j.id !== job.id),
-                    ].slice(0, 200),
-                  }
-                : old,
-            )
-          }
-          busy={busy}
-          refresh={() => void choose(account.id)}
-          close={() => void signOut()}
-          switchBusiness={
-            businesses.length > 1
-              ? () =>
-                  Alert.alert(
-                    "Switch business?",
-                    "Unsaved drafts will be cleared. Posted updates stay with the job.",
-                    [
-                      { text: "Cancel" },
-                      { text: "Switch", onPress: () => void choose() },
-                    ],
-                  )
-              : undefined
-          }
-        />
+      ) : workspace && account && room ? (
+        <PortraitProvider
+          key={account.id + account.role + room.portraits.uid}
+          api={room.portraits}
+        >
+          <App
+            profile={<ProfilePhoto />}
+            key={account.id + account.role}
+            snapshot={workspace}
+            account={account}
+            staff={room?.staff}
+            integration={room?.integration}
+            room={room?.api}
+            Room={JobRoom}
+            created={(job) =>
+              display((old) =>
+                old && old.business.id === account.id
+                  ? {
+                      ...old,
+                      jobs: [
+                        job,
+                        ...old.jobs.filter((j) => j.id !== job.id),
+                      ].slice(0, 200),
+                    }
+                  : old,
+              )
+            }
+            busy={busy}
+            refresh={() => void choose(account.id)}
+            close={() => void signOut()}
+            switchBusiness={
+              businesses.length > 1
+                ? () =>
+                    Alert.alert(
+                      "Switch business?",
+                      "Unsaved drafts will be cleared. Posted updates stay with the job.",
+                      [
+                        { text: "Cancel" },
+                        { text: "Switch", onPress: () => void choose() },
+                      ],
+                    )
+                : undefined
+            }
+          />
+        </PortraitProvider>
       ) : (
         <SafeAreaView style={{ flex: 1, backgroundColor: "#f5f7fb" }}>
           <StatusBar barStyle="dark-content" />

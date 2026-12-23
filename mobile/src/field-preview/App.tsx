@@ -78,6 +78,7 @@ const date = (j: Job) =>
     : "Not scheduled";
 const filters = ["All", "Active", "Draft", "Completed"];
 type Controls = {
+  profile?: React.ReactNode;
   integration?: Integration;
   Room?: React.ComponentType<{
     api: RoomAPI;
@@ -117,6 +118,7 @@ export default function App({
   );
 }
 function Workspace({
+  profile,
   integration,
   jobs,
   Room,
@@ -664,6 +666,7 @@ function Workspace({
         </>
       )}
       <Find query={more} change={find} hint="Search all features" />
+      {matches("My profile picture photo avatar") && profile}
       {section(
         "Shortcuts",
         [
@@ -1096,6 +1099,7 @@ function Workspace({
             )}
           {sheet && (
             <PrivateSheet
+              preservePicker
               visible
               transparent
               animationType="slide"

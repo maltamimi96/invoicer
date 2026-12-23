@@ -1,3 +1,4 @@
+import { portraitAPI, thumbnail } from "./portraits.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { photoMetadata, maxAttachmentBytes } from "./photo.ts";
@@ -201,4 +202,88 @@ test("job covers follow the worker assignment and trusted origin", async () => {
   assert.equal((await read())[0].cover, undefined);
   data.member_profiles = [];
   assert.deepEqual(await read(), []);
+});
+
+const photoPNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==";
+test("private portrait requires a bounded square raster and strips native base64 line wrapping", () => {
+  assert.equal(
+    thumbnail(photoPNG.slice(0, 28) + "\r\n" + photoPNG.slice(28)),
+    photoPNG,
+  );
+  for (const invalid of [
+    null,
+    "file:///library/a.png",
+    "data:image/png;base64," + photoPNG,
+    "X".repeat(400000),
+    photoPNG.replace("AAAAEAAAABC", "AAAgEAAAABC"),
+  ])
+    assert.throws(() => thumbnail(invalid));
+});
+
+test("portraits read by exact business, member and revision. Writes stay self-only, stale responses are discarded", async () => {
+  let live = true;
+  const calls = [];
+  const table = {
+    select() {
+      return this;
+    },
+    single() {
+      return this;
+    },
+    maybeSingle() {
+      return this;
+    },
+    eq(key, value) {
+      calls.push([key, value]);
+      return this;
+    },
+    upsert(row) {
+      calls.push(row);
+      return this;
+    },
+    delete() {
+      calls.push("delete");
+      return this;
+    },
+    async throwOnError() {
+      return {
+        data: { business_id: "b", user_id: "me", png_base64: photoPNG },
+      };
+    },
+  };
+  const api = portraitAPI(
+    {
+      from(name) {
+        assert.equal(name, "field_member_portraits");
+        return table;
+      },
+    },
+    "me",
+    "b",
+    () => live,
+  );
+  assert.equal(
+    await api.read("peer", "t1"),
+    "data:image/png;base64," + photoPNG,
+  );
+  assert.deepEqual(calls.splice(0), [
+    ["business_id", "b"],
+    ["user_id", "peer"],
+    ["updated_at", "t1"],
+  ]);
+  await api.save(photoPNG);
+  assert.deepEqual(calls.splice(0), [
+    { business_id: "b", user_id: "me", png_base64: photoPNG },
+  ]);
+  await api.save(null);
+  assert.deepEqual(calls.splice(0), [
+    "delete",
+    ["business_id", "b"],
+    ["user_id", "me"],
+  ]);
+  const stale = api.read("peer", "t1");
+  live = false;
+  await assert.rejects(stale, /ACCESS/);
+  await assert.rejects(api.save(photoPNG), /ACCESS/);
 });
