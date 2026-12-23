@@ -137,6 +137,9 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
   it("scopes account login jobs by authenticated identity, membership and worker assignment", async () => {
     const { url, anonKey, serviceKey } = readEnvironment();
     const admin = createClient(url, serviceKey, clientOptions);
+    // Keep progress diagnostics free of IDs, request payloads and credentials.
+    const started = Date.now();
+    const checkpoint = (stage: string) => console.info("[mobile handoff]", stage, Date.now() - started, "ms");
     // Separate clients and fixtures: do not replace the mobile jobs module's session mock.
     async function account(label: string) {
       const client = createClient(url, anonKey, clientOptions);
@@ -231,6 +234,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
       .select("id").eq("id", byNumber("ACCESS-UNASSIGNED").id).throwOnError();
     expect(unassignedRows).toEqual([]);
 
+    checkpoint("job visibility");
     const room = async (person: typeof owner, current = () => true) => {
       const membership = (await accountBusinesses(person.accessClient, person.id)).find(b => b.id === businessId)!;
       return jobRoom(person.accessClient, person.id, membership, current, () => randomUUID());
@@ -280,6 +284,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     expect(messages[0]).toMatchObject({content:"On site",mine:false});
     expect((await workerRoom.load(job)).messages[0].mine).toBe(true);
     expect((await ownerRoom.load(otherJob)).messages).toEqual([]);
+    checkpoint("job posting");
     const task = randomUUID();
     const add = () => ownerRoom.createTask(job, "Inspect flashing", worker.id, "2027-01-12", task);
     await add();
@@ -299,23 +304,29 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     expect(done.status).toBe("done");
     await expect(ownerRoom.setDone(job,task,mine[0].updated_at,false)).rejects.toThrow("CONFLICT");
     await ownerRoom.setDone(job,task,done.updated_at,false);
+    checkpoint("manager transitions");
     const reopened = (await workerRoom.load(job)).tasks[0];
     expect(reopened.status).toBe("todo");
 
     // Dispatch permits only the worker assigned to both this job and this task.
+    checkpoint("worker completion starting");
     await workerRoom.setDone(job, task, reopened.updated_at, true);
+    checkpoint("worker completion saved");
     const completed = (await ownerRoom.load(job)).tasks[0];
     expect(completed).toMatchObject({ id: task, status: "done" });
     await expect(workerRoom.setDone(job, task, reopened.updated_at, false)).rejects.toThrow("CONFLICT");
+    checkpoint("stale worker write refused");
     await workerRoom.setDone(job, task, completed.updated_at, false);
     expect((await ownerRoom.load(job)).tasks[0].status).toBe("todo");
 
+    checkpoint("worker reopen");
     const separateTask = randomUUID();
     await ownerRoom.createTask(job, "Review job", owner.id, null, separateTask);
     const privateTask = (await ownerRoom.load(job)).tasks.find(t => t.id === separateTask)!;
     expect((await workerRoom.load(job)).tasks.map(t => t.id)).toEqual([task]);
     await expect(workerRoom.setDone(job, separateTask, privateTask.updated_at, true)).rejects.toThrow("ACCESS");
     expect((await ownerRoom.load(job)).tasks.find(t => t.id === separateTask)?.status).toBe("todo");
+    checkpoint("private task denial");
     const closed = await room(owner, () => false);
     await expect(closed.post(job, "Stale", randomUUID())).rejects.toThrow("ACCESS");
     await admin.from("work_order_assignments").delete().eq("work_order_id",otherJob).eq("member_profile_id", profileId).throwOnError();
@@ -328,6 +339,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     }
     const boss = await staff(owner);
     const crew = await staff(worker);
+    checkpoint("starting direct messages");
     const [dmA,dmB] = await Promise.all([
       boss.start("direct",[worker.id],null,randomUUID()),
       crew.start("direct",[owner.id],null,randomUUID()),
@@ -341,6 +353,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     await boss.send(dmA,"Thanks",randomUUID(),first[0].id);
     expect((await crew.messages(dmA))[1].reply_to_id).toBe(first[0].id);
     expect((await crew.list()).threads.find(t=>t.id===dmA)?.latest?.body).toBe("Thanks");
+    checkpoint("direct messages");
     const group = await boss.start("group",[worker.id,office[0].id],"Test group",randomUUID());
     expect((await crew.list()).threads.find(t=>t.id===group)?.participants).toHaveLength(3);
     const overlapping = await Promise.allSettled([boss.revoke(group,worker.id),crew.send(group,"Final update",randomUUID(),null)]);
@@ -352,6 +365,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
 
     // Real adapter and private storage, only on a disposable hosted database.
     const imageBytes = Uint8Array.from(pilotPhoto).buffer;
+    checkpoint("group revocation");
     const mediaIO = {
       readMedia: async () => imageBytes,
       saveMedia: async (bytes: ArrayBuffer, meta: { name: string; bytes: number; mime: string }) => {
@@ -369,8 +383,10 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     const asset = {uri:"file:///isolated.png",name:"site.png",mime:"image/png",bytes:pilotPhoto.length};
     const request = randomUUID();
     const photo = {body:"Check these sheets",refs:[{kind:"person" as const,id:worker.id}],file:asset};
+    checkpoint("starting attachment");
     await managerChat.send(thread,photo,request);
     await managerChat.send(thread,photo,request);
+    checkpoint("attachment sent");
     const matches = (await workerRoom.load(job)).messages.filter(m=>m.content===photo.body);
     expect(matches).toHaveLength(1);
     const messageId = matches[0].id;
@@ -388,6 +404,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     await workerChat.send(thread,{body:"Received",refs:[],replyId:messageId},randomUUID());
     const reply=(await ownerRoom.load(job)).messages.at(-1)!;
     expect((await managerChat.details(thread,[reply.id]))[0].reply_id).toBe(messageId);
+    checkpoint("starting forward");
     await workerChat.forward(thread,{...matches[0],...detail},direct,randomUUID());
     const forwarded=(await boss.messages(dmA)).at(-1)!;
     const [copy]=await managerChat.details(direct,[forwarded.id]);
@@ -397,6 +414,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     const outsiderRead = await outsider.accessClient.storage.from("field-chat").download(detail.file!.path);
     expect(outsiderRead.error).toBeTruthy();
 
+    checkpoint("attachment checks");
     // Changing the selected business must re-evaluate this account's role.
     await admin.from("business_members").insert({
       business_id: otherBusinessId, user_id: owner.id, email: owner.email,
@@ -410,6 +428,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
       .eq("user_id", owner.id).eq("business_id", otherBusinessId).throwOnError();
     expect((await accountJobs(owner.accessClient, owner.id, otherBusinessId)).jobs).toEqual([]);
 
+    checkpoint("business switch");
     // Keep profile + assignments intact: membership removal alone must revoke access.
     await admin.from("business_members").delete().eq("business_id", businessId)
       .eq("user_id", worker.id).throwOnError();
