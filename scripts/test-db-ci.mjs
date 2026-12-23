@@ -96,20 +96,61 @@ try {
     "20261219000000_field_messaging.sql",
     "20261219010000_field_push.sql",
   ].map(file => readFileSync(path.join(tempRoot, "supabase", "migrations", file), "utf8")).join("\n");
-  const snapshot = `SELECT jsonb_build_object(
-    'tasks', (SELECT jsonb_agg(t ORDER BY t.id) FROM public.tasks t),
-    'jobs', (SELECT jsonb_agg(w ORDER BY w.id) FROM public.work_orders w),
-    'updates', (SELECT jsonb_agg(u ORDER BY u.id) FROM public.work_order_updates u)
-  ) AS records`;
+  // Exercise a data-only recovery of related rows, then install messaging
+  // on the restored records. Only this runner's synthetic fixtures enter the archive.
+  const resetBaseline = () => command(supabaseBin, [
+    "db", "reset", "--local", "--version", "20260813100000", "--no-seed", "--workdir", tempRoot,
+  ]);
+  const container = "supabase_db_" + projectId;
+  const verifyContainer = () => {
+    const addresses = command("docker", ["port", container, "5432/tcp"], { capture: true });
+    if (!addresses.trim().split(/\s+/).some(addr => addr.endsWith(":" + (requestedBase + 1)))) {
+      throw new Error("Disposable database port does not match the current project.");
+    }
+  };
+  const postgres = (tool, args, input) => {
+    const result = spawnSync("docker", [
+      "exec", "-i", "--user", "postgres", container, tool,
+      "--host=/var/run/postgresql", "--username=postgres", "--dbname=postgres", "--no-password", ...args,
+    ], { input, maxBuffer: 8 * 1024 * 1024 });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error(`Synthetic recovery ${tool} failed: ${result.stderr}`);
+    return result.stdout;
+  };
+  const sql = text => postgres("psql", ["-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-1"], text).toString().trim();
+  const tables = ["work_orders", "work_order_updates", "job_materials", "tasks"];
+  const snapshot = "SELECT jsonb_build_object(" + tables.map(table =>
+    `'${table}', (SELECT jsonb_agg(t ORDER BY t.id) FROM public.${table} t)`
+  ).join(", ") + ") AS records";
+  const start = suite.indexOf("INSERT INTO auth.users");
+  const children = suite.indexOf("INSERT INTO public.work_orders");
+  const boundary = suite.indexOf(marker);
+  if (!(start > 0 && start < children && children < boundary)) throw new Error("Missing fixture boundaries.");
+  resetBaseline();
+  verifyContainer();
+  sql(suite.slice(start, boundary));
+  const before = sql(snapshot);
+  const rows = JSON.parse(before);
+  if (tables.some(t => !rows[t]?.length)) throw new Error("Missing synthetic source rows.");
+  const archive = postgres("pg_dump", [
+    "--format=custom", "--data-only", ...tables.map(t => "--table=public." + t),
+  ]);
+  resetBaseline();
+  verifyContainer();
+  sql(suite.slice(start, children)); // Recreate only the users, businesses and staff.
+  if (Object.values(JSON.parse(sql(snapshot))).some(v => v !== null)) throw new Error("Restore target is not empty.");
+  postgres("pg_restore", ["--single-transaction", "--exit-on-error", "--no-owner", "--no-privileges"], archive);
+  if (sql(snapshot) !== before) throw new Error("Restored job records differ from the exported fixtures.");
+  console.log("Synthetic restore passed for all jobs, updates, materials and tasks.");
+
   const install = `\\set standalone_messaging true
     CREATE TEMP TABLE before_install AS ${snapshot};
     ${migrations}
     SELECT is((${snapshot}), (SELECT records FROM before_install), 'install preserves existing job, task and update rows');`;
-  command(supabaseBin, ["db", "reset", "--local", "--version", "20260813100000", "--no-seed", "--workdir", tempRoot]);
   renameSync(tests, allTests);
   mkdirSync(tests);
   const rehearsal = path.join(tests, "field_messaging_standalone.sql");
-  writeFileSync(rehearsal, suite.replace(marker, () => install));
+  writeFileSync(rehearsal, suite.slice(0, start) + install + suite.slice(boundary + marker.length));
   command(supabaseBin, ["test", "db", "--workdir", tempRoot]);
   renameSync(tests, path.join(tempRoot, "standalone-tests"));
   renameSync(allTests, tests);

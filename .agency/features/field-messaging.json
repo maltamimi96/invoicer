@@ -5,6 +5,7 @@
  "risks":"Cross-business disclosure, draft loss, duplicates after retry, device permissions, revoked access to attachments or alerts.",
  "recovery":"Withhold rollout, stop the opt-in worker and preserve messaging records and private attachments. Never push this bundle to the previous runtime.",
  "acceptance":{
+ "Restore all synthetic job, task, update and material rows to the empty older schema and compare content before installing the three field migrations.":["database"],
  "Check task references with and without the optional lead column. Recheck assignee and job access, hide lead-linked history on worker downgrade and reject new restricted references.":["database"],
  "Validate development isolation and reviewed source.":["guard","specs"],
  "Check native exports, actor and recipient isolation, reply/forward permissions, reaction changes, attachment access, alerts and retry safety.":["unit","browser","database","build","bundle","typecheck","changed-lint"]
