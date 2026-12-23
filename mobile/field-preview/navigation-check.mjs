@@ -13,15 +13,15 @@ const root = path.resolve(
 );
 const mock = `
 import React from "react"
-export const Modal=()=>null,Image=()=>null,ActivityIndicator=()=>null,useSafeAreaInsets=()=>({bottom:0}),AppState={currentState:"active",addEventListener:()=>({remove(){}})}
+export const RefreshControl=()=>null,Modal=({children,visible})=>visible===false?null:children,Image=()=>null,ActivityIndicator=()=>null,useSafeAreaInsets=()=>({bottom:0}),AppState={currentState:"active",addEventListener:()=>({remove(){}})}
 export const Alert={alert(){}},StyleSheet={create:s=>s},Platform={OS:"android"},useWindowDimensions=()=>({width:innerWidth,fontScale:1})
 const sub=()=>({remove(){}})
 export const BackHandler={addEventListener:(_,cb)=>{window.backKey=cb;return sub()}},Keyboard={isVisible:()=>false,addListener:sub},AccessibilityInfo={isReduceTransparencyEnabled:async()=>false,addEventListener:sub}
 export const View=({children})=>React.createElement('div',null,children),Text=({children})=>React.createElement('span',null,children)
 export const ScrollView=View,KeyboardAvoidingView=View,SafeAreaProvider=View,SafeAreaView=View,StatusBar=()=>null
-export const Pressable=({children,onPress,accessibilityLabel,accessibilityRole,accessibilityState})=>React.createElement('button',{onClick:onPress,role:accessibilityRole,'aria-label':accessibilityLabel,'aria-selected':accessibilityState?.selected},children)
+export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibilityRole,accessibilityState})=>React.createElement('button',{onClick:onPress,disabled,role:accessibilityRole,'aria-label':accessibilityLabel,'aria-selected':accessibilityState?.selected},children)
 export const TextInput=({value,onChangeText,placeholder})=>React.createElement('input',{value,onChange:e=>onChangeText(e.target.value),placeholder})
-export const FlatList=({data,renderItem,keyExtractor,ListEmptyComponent})=>data.length?data.map(item=>React.createElement('div',{key:keyExtractor(item),'data-row':keyExtractor(item)},renderItem({item}))):ListEmptyComponent
+export const FlatList=({data,renderItem,keyExtractor,ListEmptyComponent,ListHeaderComponent})=>React.createElement(React.Fragment,null,ListHeaderComponent,data.length?data.map(item=>React.createElement('div',{key:keyExtractor(item),'data-row':keyExtractor(item)},renderItem({item}))):ListEmptyComponent)
 `;
 const entry = path.join(root, "test-field-entry.js");
 const result = await build({
@@ -37,14 +37,29 @@ const result = await build({
       name: "standins",
       enforce: "pre",
       resolveId(id) {
+        if (id === "react-native-svg") return path.join(root, "mock-svg.js");
         if (id === entry) return id;
         if (["react-native", "react-native-safe-area-context"].includes(id))
           return path.join(root, "mock-field.js");
       },
       load(id) {
+        if (id.endsWith("/mock-svg.js"))
+          return 'export const Path="path",Rect="rect";export default "svg"';
         if (id.endsWith("/mock-field.js")) return mock;
         if (id === entry)
-          return `import React from 'react';import {createRoot} from 'react-dom/client';import App from './mobile/src/field-preview/App';const root=createRoot(document.body);window.update=(snapshot)=>root.render(React.createElement(App,{snapshot}));window.update(window.snapshot)`;
+          return `import React from 'react';import {createRoot} from 'react-dom/client';import App from './mobile/src/field-preview/App';import JobRoom from './mobile/src/field-preview/JobRoom';
+const root=createRoot(document.body);
+window.signedIn=(role,staffReady=true)=>{
+const job={id:'local',number:'WO-9',title:'Test site',scheduled_date:null,status:'assigned',latest:{content:'Check sheets',created_at:new Date().toISOString()}};
+const canAssign=role==='owner',canPost=role!=='viewer';
+const room={load:async()=>({job,role,canAssign,canPost,messages:[{id:'x',content:'Check sheets',author:'Team',created_at:job.latest.created_at}],tasks:[],materials:[{id:'y',name:'Metal sheets',qty:12}],people:[]})};
+const staff={userId:'staff',canWrite:canPost,list:async()=>{
+ if(!staffReady)throw Error('UNAVAILABLE');
+ return {threads:[{id:'chat',kind:'group',title:'Test team',participants:[],updated_at:job.latest.created_at,latest:{body:'Private message'}}],people:[]}
+},messages:async()=>[]};
+root.render(React.createElement(App,{key:role+staffReady,snapshot:{jobs:[job],asOf:new Date().toISOString()},account:{name:'Test business',role},created:()=>{},room,Room:JobRoom,staff}));
+};
+window.update=(snapshot)=>root.render(React.createElement(App,{snapshot}));window.update(window.snapshot)`;
       },
     },
   ],
@@ -64,6 +79,7 @@ try {
   await p.route("**/*", (r) => r.abort());
   await p.evaluate((snapshot) => {
     window.snapshot = snapshot;
+    window.require = () => null;
   }, jobs);
   await p.addScriptTag({ content: result[0].output[0].code });
   const tab = (name) => p.getByRole("tab", { name, exact: true }).click();
@@ -119,6 +135,41 @@ try {
   await p.getByRole("tab", { name: "Chats" }).waitFor();
   assert.equal(await rows.count(), jobs.jobs.length - 1);
   assert.equal(await p.getByPlaceholder("Private note").count(), 0);
+  const button = (name) => p.getByRole("button", { name, exact: true });
+  await p.evaluate(() => window.signedIn("owner"));
+  await p.getByText("Private message", { exact: true }).waitFor();
+  await button("Groups").click();
+  assert.equal(await rows.count(), 1);
+  await button("All").click();
+  await button("Options for Test site").click();
+  await button("Mark unread").click();
+  await button("Unread").click();
+  assert.equal(await rows.count(), 1);
+  await button("Options for Test site").click();
+  await button("Materials").click();
+  await p.getByText("Metal sheets", { exact: true }).waitFor();
+  await tab("Chat");
+  await button("Message actions for Team").click();
+  await button("Create task from message").click();
+  await p.locator("input").first().waitFor();
+  assert(
+    (await p.locator("input").first().inputValue()).includes("Check sheets"),
+  );
+  await p.evaluate(() => window.backKey());
+  await button("All").click();
+  await button("Add new").click();
+  await button("Staff chat").click();
+  await button("Group conversation").waitFor();
+  await p.evaluate(() => window.signedIn("viewer", false));
+  await button("Options for Test site").waitFor();
+  assert.equal(await button("Add new").count(), 0);
+  assert.equal(await button("Groups").count(), 0);
+  await button("Options for Test site").click();
+  assert.equal(await button("Create task").count(), 0);
+  await button("Open chat").click();
+  await button("Message actions for Team").click();
+  assert.equal(await button("Create task from message").count(), 0);
+  assert.equal(await button("Review update").count(), 0);
   assert.deepEqual(errors, []);
   console.log("Navigation logic passed");
 } finally {

@@ -1,7 +1,10 @@
+import { KIcon } from "./Navigation";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
+  Modal,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -12,10 +15,18 @@ import {
 } from "react-native";
 import {
   Check,
+  Clock3,
+  BriefcaseBusiness,
+  MessageCircle,
+  ClipboardList,
+  Package,
+  Plus,
+  Ellipsis,
+  ArrowUp,
+  AtSign,
   ChevronRight,
   RefreshCw,
   Reply,
-  Send,
   X,
 } from "lucide-react-native";
 import type { RoomAPI, RoomData } from "../../field-preview/room";
@@ -23,7 +34,9 @@ import type { RoomAPI, RoomData } from "../../field-preview/room";
 type Props = {
   api: RoomAPI;
   jobId: string;
-  initial: "Chat" | "Overview" | "Task";
+  initial: "Chat" | "Overview" | "Task" | "Tasks" | "Materials";
+  onSection?: (chat: boolean) => void;
+  onUpdate?: (text: string, createdAt: string) => void;
 };
 const C = {
   navy: "#162339",
@@ -49,6 +62,26 @@ const displayDate = (value: string | null) =>
         value.length === 10 ? value + "T12:00:00" : value,
       ).toLocaleDateString()
     : "Not scheduled";
+const readableStatus = (value: string) => {
+  const labels: Record<string, string> = {
+    todo: "To do",
+    in_progress: "In progress",
+    in_review: "In review",
+    done: "Completed",
+    completed: "Completed",
+  };
+  return (
+    labels[value] ||
+    value.replace(/_/g, " ").replace(/^./, (letter) => letter.toUpperCase())
+  );
+};
+const scheduledLabel = (value: string | null) => {
+  if (!value) return "Not scheduled";
+  const day = value.slice(0, 10);
+  if (day === date(0)) return "Today";
+  if (day === date(1)) return "Tomorrow";
+  return displayDate(value);
+};
 function Button({
   label,
   onPress,
@@ -84,8 +117,8 @@ function Button({
 export default function JobRoom(props: Props) {
   return <Room key={props.jobId} {...props} />;
 }
-function Room({ api, jobId, initial }: Props) {
-  const [tab, setTab] = useState(initial === "Task" ? "Overview" : initial),
+function Room({ api, jobId, initial, onUpdate, onSection }: Props) {
+  const [tab, setTab] = useState(initial === "Task" ? "Tasks" : initial),
     [data, setData] = useState<RoomData | null>(null);
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
@@ -99,6 +132,12 @@ function Room({ api, jobId, initial }: Props) {
     [due, setDue] = useState(""),
     [taskOpen, setTaskOpen] = useState(initial === "Task"),
     [notice, setNotice] = useState("");
+  useEffect(() => {
+    onSection?.(tab === "Chat");
+  }, [tab, onSection]);
+  const [selectedMessage, setSelectedMessage] = useState<string | null>(null);
+  const [composerMenu, setComposerMenu] = useState(false);
+  const [showPeople, setShowPeople] = useState(false);
   const alive = useRef(true),
     lock = useRef(false),
     readLock = useRef(false),
@@ -110,6 +149,9 @@ function Room({ api, jobId, initial }: Props) {
     taskRequest = useRef<{ signature: string; id: string } | null>(null);
   const revoked = () => {
     setData(null);
+    setSelectedMessage(null);
+    setComposerMenu(false);
+    setShowPeople(false);
     setText("");
     setQuote("");
     setTitle("");
@@ -169,7 +211,10 @@ function Room({ api, jobId, initial }: Props) {
       subscription.remove();
     };
   }, [api, jobId]);
-  useEffect(() => setTab(initial === "Task" ? "Overview" : initial), [initial]);
+  useEffect(() => {
+    setTab(initial === "Task" ? "Tasks" : initial);
+    if (initial === "Task") setTaskOpen(true);
+  }, [initial]);
   async function change(
     label: string,
     action: () => Promise<void>,
@@ -221,6 +266,7 @@ function Room({ api, jobId, initial }: Props) {
         setConfirm(false);
         postRequest.current = null;
         following.current = true;
+        onUpdate?.(content, new Date().toISOString());
       },
     );
   }
@@ -278,34 +324,53 @@ function Room({ api, jobId, initial }: Props) {
     );
   return (
     <View style={s.root}>
-      <View style={s.tabs}>
-        {(["Chat", "Overview"] as const).map((label) => (
-          <Pressable
-            key={label}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === label }}
-            onPress={() => setTab(label)}
-            style={[s.tab, tab === label && s.tabActive]}
-          >
-            <Text style={[s.tabText, tab === label && s.activeText]}>
-              {label}
-            </Text>
-          </Pressable>
-        ))}
+      {tab === "Chat" && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Refresh job"
-          disabled={!!busy || loading}
-          onPress={() => void refresh()}
-          style={s.refresh}
+          accessibilityLabel="View job"
+          onPress={() => setTab("Overview")}
+          style={s.ribbon}
         >
-          {loading ? (
-            <ActivityIndicator color={C.blue} />
-          ) : (
-            <RefreshCw size={19} color={C.blue} />
-          )}
+          <BriefcaseBusiness size={16} color={C.blue} />
+          <Text numberOfLines={1} style={s.ribbonAddress}>
+            {data.job.property_address || data.job.number}
+          </Text>
+          <Text style={s.ribbonLabel}>View job</Text>
+          <ChevronRight size={16} color={C.blue} />
         </Pressable>
-      </View>
+      )}
+      {tab !== "Chat" && (
+        <View style={s.tabs}>
+          {(["Chat", "Overview", "Tasks", "Materials"] as const).map(
+            (label) => (
+              <Pressable
+                key={label}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: tab === label }}
+                onPress={() => setTab(label)}
+                style={[s.tab, tab === label && s.tabActive]}
+              >
+                <Text style={[s.tabText, tab === label && s.activeText]}>
+                  {label}
+                </Text>
+              </Pressable>
+            ),
+          )}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Refresh job"
+            disabled={!!busy || loading}
+            onPress={() => void refresh()}
+            style={s.refresh}
+          >
+            {loading ? (
+              <ActivityIndicator color={C.blue} />
+            ) : (
+              <RefreshCw size={19} color={C.blue} />
+            )}
+          </Pressable>
+        </View>
+      )}
       {!!error && (
         <View style={s.errorBox}>
           <Text accessibilityRole="alert" style={s.error}>
@@ -327,10 +392,6 @@ function Room({ api, jobId, initial }: Props) {
         <>
           <View style={s.visibility}>
             <Text style={s.visibilityTitle}>Company-visible job updates</Text>
-            <Text style={s.hint}>
-              Shared across the company. Keep sensitive details out. Confirm
-              sender identity separately for approvals.
-            </Text>
           </View>
           <ScrollView
             ref={log}
@@ -356,53 +417,89 @@ function Room({ api, jobId, initial }: Props) {
               />
             }
           >
-            <Text style={s.latest}>
-              Latest {data.messages.length} updates · Refreshes while open
-            </Text>
             {!data.messages.length && (
-              <Text style={s.emptyText}>No job updates yet.</Text>
-            )}
-            {data.messages.map((message) => (
-              <View key={message.id} style={[s.bubble, message.mine && s.own]}>
-                <Text style={s.author}>{message.author}</Text>
-                <Text selectable style={s.message}>
-                  {message.content}
-                </Text>
-                <Text style={s.time}>
-                  {new Date(message.created_at).toLocaleString()}
-                </Text>
-                <View style={s.actions}>
-                  {data.canPost && (
-                    <Button
-                      label="Reply"
-                      disabled={disabled}
-                      onPress={() => {
-                        setQuote(
-                          `${message.author}: ${message.content.replace(/\s+/g, " ").slice(0, 240)}`,
-                        );
-                        setConfirm(false);
-                        postRequest.current = null;
-                        field.current?.focus();
-                      }}
-                    >
-                      <Reply size={15} color={C.blue} />
-                    </Button>
-                  )}
-                  {data.canAssign && (
-                    <Button
-                      label="Create task"
-                      disabled={disabled}
-                      onPress={() => {
-                        setTitle(message.content.slice(0, 160));
-                        setTaskOpen(true);
-                        taskRequest.current = null;
-                        setTab("Overview");
-                      }}
-                    />
-                  )}
+              <View style={s.emptyThread}>
+                <View style={s.emptyIcon}>
+                  <MessageCircle size={27} color={C.blue} />
                 </View>
+                <Text style={s.heading}>Keep the job moving</Text>
+                <Text style={s.emptyText}>
+                  Share the first update with your team. Job updates appear here
+                  for the company.
+                </Text>
               </View>
-            ))}
+            )}
+            {data.messages.map((message, index) => {
+              const day = new Date(message.created_at).toLocaleDateString(
+                undefined,
+                { day: "numeric", month: "short", year: "numeric" },
+              );
+              const previousDay = index
+                ? new Date(
+                    data.messages[index - 1].created_at,
+                  ).toLocaleDateString(undefined, {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })
+                : null;
+              const split = message.content.startsWith("> ")
+                ? message.content.indexOf("\n\n")
+                : -1;
+              return (
+                <React.Fragment key={message.id}>
+                  {day !== previousDay && (
+                    <View style={s.day}>
+                      <Text style={s.dayText}>
+                        {new Date(message.created_at).toDateString() ===
+                        new Date().toDateString()
+                          ? "Today"
+                          : day}
+                      </Text>
+                    </View>
+                  )}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Message from ${message.author}. Open message actions`}
+                    onLongPress={() => setSelectedMessage(message.id)}
+                    onPress={() => setSelectedMessage(message.id)}
+                    style={[s.bubble, message.mine && s.own]}
+                  >
+                    {!message.mine && (
+                      <Text style={s.author}>{message.author}</Text>
+                    )}
+                    {split >= 0 && (
+                      <View style={s.quotedMessage}>
+                        <Text numberOfLines={3} style={s.quotedText}>
+                          {message.content.slice(2, split)}
+                        </Text>
+                      </View>
+                    )}
+                    <Text selectable style={s.message}>
+                      {split >= 0
+                        ? message.content.slice(split + 2)
+                        : message.content}
+                    </Text>
+                    <View style={s.messageMeta}>
+                      <Text style={s.time}>
+                        {new Date(message.created_at).toLocaleTimeString(
+                          undefined,
+                          { hour: "numeric", minute: "2-digit" },
+                        )}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Message actions for ${message.author}`}
+                        onPress={() => setSelectedMessage(message.id)}
+                        style={s.more}
+                      >
+                        <Ellipsis size={18} color={C.muted} />
+                      </Pressable>
+                    </View>
+                  </Pressable>
+                </React.Fragment>
+              );
+            })}
           </ScrollView>
           {data.canPost ? (
             <View style={s.composer}>
@@ -448,62 +545,135 @@ function Room({ api, jobId, initial }: Props) {
                 </View>
               ) : (
                 <>
-                  <TextInput
-                    ref={field}
-                    accessibilityLabel="Job update"
-                    placeholder="Write a job update…"
-                    placeholderTextColor={C.muted}
-                    value={text}
-                    onChangeText={(value) => {
-                      setText(value);
-                      postRequest.current = null;
-                    }}
-                    editable={!busy}
-                    multiline
-                    maxLength={2000}
-                    style={[s.input, s.messageInput]}
-                  />
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
-                  >
-                    {data.people.map((person) => (
-                      <Pressable
-                        key={person.id}
-                        accessibilityLabel={`Insert reference to ${person.name}`}
-                        accessibilityRole="button"
-                        disabled={disabled}
-                        style={s.nameChip}
+                  {composerMenu && (
+                    <View style={s.tools}>
+                      <Button
+                        label="Job details"
                         onPress={() => {
-                          setText((previous) =>
-                            (
-                              previous +
-                              `${previous && !previous.endsWith(" ") ? " " : ""}@${person.name} `
-                            ).slice(0, 2000),
-                          );
-                          postRequest.current = null;
+                          setTab("Overview");
+                          setComposerMenu(false);
                         }}
                       >
-                        <Text style={s.chipText}>@{person.name}</Text>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                  <View style={s.sendRow}>
-                    <Text style={[s.hint, content.length > 2000 && s.error]}>
-                      {content.length}/2000 · Name references are text only
-                    </Text>
-                    <Button
-                      label="Review update"
-                      primary
+                        <BriefcaseBusiness size={17} color={C.blue} />
+                      </Button>
+                      <Button
+                        label="Tasks"
+                        onPress={() => {
+                          setTab("Tasks");
+                          setComposerMenu(false);
+                        }}
+                      >
+                        <ClipboardList size={17} color={C.blue} />
+                      </Button>
+                      <Button
+                        label="Materials"
+                        onPress={() => {
+                          setTab("Materials");
+                          setComposerMenu(false);
+                        }}
+                      >
+                        <Package size={17} color={C.blue} />
+                      </Button>
+                    </View>
+                  )}
+                  {showPeople && (
+                    <View style={s.mentionPanel}>
+                      <Text style={s.hint}>Name references are text only.</Text>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        keyboardShouldPersistTaps="handled"
+                      >
+                        {data.people.map((person) => (
+                          <Pressable
+                            key={person.id}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Insert reference to ${person.name}`}
+                            disabled={disabled}
+                            style={s.nameChip}
+                            onPress={() => {
+                              setText((previous) =>
+                                (
+                                  previous +
+                                  `${previous && !previous.endsWith(" ") ? " " : ""}@${person.name} `
+                                ).slice(0, 2000),
+                              );
+                              postRequest.current = null;
+                              setShowPeople(false);
+                              field.current?.focus();
+                            }}
+                          >
+                            <Text style={s.chipText}>@{person.name}</Text>
+                          </Pressable>
+                        ))}
+                      </ScrollView>
+                    </View>
+                  )}
+                  <View style={s.composeRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Job shortcuts"
+                      accessibilityState={{ expanded: composerMenu }}
+                      onPress={() => setComposerMenu(!composerMenu)}
+                      style={s.composeIcon}
+                    >
+                      <Plus size={24} color={C.navy} />
+                    </Pressable>
+                    <View style={s.composeField}>
+                      <TextInput
+                        ref={field}
+                        accessibilityLabel="Job update"
+                        placeholder="Message…"
+                        placeholderTextColor={C.muted}
+                        value={text}
+                        onChangeText={(value) => {
+                          setText(value);
+                          postRequest.current = null;
+                        }}
+                        editable={!busy}
+                        multiline
+                        numberOfLines={1}
+                        maxLength={2000}
+                        style={s.messageInput}
+                      />
+                      {!!data.people.length && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Insert a name reference"
+                          accessibilityState={{ expanded: showPeople }}
+                          disabled={disabled}
+                          onPress={() => setShowPeople(!showPeople)}
+                          style={s.composeIcon}
+                        >
+                          <AtSign size={20} color={C.muted} />
+                        </Pressable>
+                      )}
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Review update"
+                      accessibilityState={{
+                        disabled:
+                          disabled || !text.trim() || content.length > 2000,
+                      }}
                       disabled={
                         disabled || !text.trim() || content.length > 2000
                       }
                       onPress={() => setConfirm(true)}
+                      style={[
+                        s.sendButton,
+                        (disabled || !text.trim() || content.length > 2000) &&
+                          s.disabled,
+                      ]}
                     >
-                      <Send size={15} color="#fff" />
-                    </Button>
+                      <ArrowUp size={22} color="#fff" />
+                    </Pressable>
                   </View>
+                  {content.length > 1800 && (
+                    <Text style={[s.hint, content.length > 2000 && s.error]}>
+                      {content.length}/2000 characters
+                    </Text>
+                  )}
                 </>
               )}
             </View>
@@ -525,190 +695,439 @@ function Room({ api, jobId, initial }: Props) {
             />
           }
         >
-          <View style={s.card}>
-            <Text style={s.eyebrow}>
-              {data.job.number} · {data.job.status.replace(/_/g, " ")}
-            </Text>
-            <Text style={s.title}>{data.job.title || data.job.number}</Text>
-            <Text selectable style={s.detail}>
-              {data.job.property_address || "No address recorded"}
-            </Text>
-            <Text style={s.label}>Schedule</Text>
-            <Text style={s.detail}>{displayDate(data.job.scheduled_date)}</Text>
-            <Text style={s.label}>Description</Text>
-            <Text selectable style={s.detail}>
-              {data.job.description || "No description recorded"}
-            </Text>
-            <Text style={s.label}>Worker notes</Text>
-            <Text selectable style={s.detail}>
-              {data.job.worker_notes || "No worker notes recorded"}
-            </Text>
-          </View>
-          <View style={s.sectionHead}>
-            <Text style={s.heading}>Tasks</Text>
-            {data.canAssign && (
-              <Button
-                label={taskOpen ? "Close task form" : "Add task"}
-                disabled={!!busy}
-                onPress={() => setTaskOpen(!taskOpen)}
-              />
-            )}
-          </View>
-          {taskOpen && data.canAssign && (
-            <View style={s.card}>
-              <Text style={s.hint}>
-                This creates a shared task on the company board.
-              </Text>
-              <Text style={s.label}>Task description</Text>
-              <TextInput
-                accessibilityLabel="Task description"
-                value={title}
-                onChangeText={(value) => {
-                  setTitle(value);
-                  taskRequest.current = null;
-                }}
-                editable={!busy}
-                maxLength={160}
-                multiline
-                style={s.input}
-              />
-              <Text style={s.label}>Assign to</Text>
-              <View style={s.actions}>
-                <Choice
-                  label="Unassigned"
-                  selected={!assignee}
-                  disabled={!!busy}
-                  onPress={() => {
-                    setAssignee(null);
-                    taskRequest.current = null;
-                  }}
+          {tab === "Overview" && (
+            <>
+              <View style={[s.card, s.siteCard]}>
+                <View style={s.siteInfo}>
+                  <View style={s.statusRow}>
+                    <View style={s.statusMarker} />
+                    <Text style={s.eyebrow}>
+                      {readableStatus(data.job.status)}
+                    </Text>
+                  </View>
+                  <Text selectable style={s.siteAddress}>
+                    {data.job.property_address ||
+                      data.job.title ||
+                      data.job.number}
+                  </Text>
+                  <View style={s.scheduleRow}>
+                    <Clock3 size={15} color={C.blue} />
+                    <Text style={s.scheduleText}>
+                      {scheduledLabel(data.job.scheduled_date)}
+                    </Text>
+                  </View>
+                </View>
+                <Image
+                  accessible={false}
+                  source={require("./roof.png")}
+                  style={s.siteImage}
+                  resizeMode="cover"
                 />
-                {data.people.map((person) => (
-                  <Choice
-                    key={person.id}
-                    label={person.name}
-                    selected={assignee === person.id}
+              </View>
+              <View style={s.quickRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  style={[s.quick, s.quickPrimary]}
+                  onPress={() => setTab("Chat")}
+                >
+                  <KIcon name="Chats" size={21} color="#fff" />
+                  <Text style={[s.quickLabel, s.white]}>Chat</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  style={s.quick}
+                  onPress={() => {
+                    setTab("Tasks");
+                    if (data.canAssign) setTaskOpen(true);
+                  }}
+                >
+                  <KIcon name="Tasks" size={21} color={C.blue} />
+                  <Text style={s.quickLabel}>
+                    {data.canAssign ? "Task" : "Tasks"}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  style={s.quick}
+                  onPress={() => setTab("Materials")}
+                >
+                  <KIcon name="Orders" size={21} color={C.blue} />
+                  <Text style={s.quickLabel}>Materials</Text>
+                </Pressable>
+              </View>
+              <View style={s.card}>
+                <View style={s.sectionHead}>
+                  <Text style={s.sectionTitle}>Needs attention</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="View all tasks"
+                    onPress={() => setTab("Tasks")}
+                    style={s.sectionLink}
+                  >
+                    <Text style={s.linkText}>All tasks</Text>
+                    <ChevronRight size={15} color={C.blue} />
+                  </Pressable>
+                </View>
+                {!data.tasks.some(
+                  (task) => !["done", "completed"].includes(task.status),
+                ) && (
+                  <Text style={s.hint}>
+                    {data.tasks.length
+                      ? "All recorded tasks are complete."
+                      : "No tasks recorded for this job."}
+                  </Text>
+                )}
+                {data.tasks
+                  .filter(
+                    (task) => !["done", "completed"].includes(task.status),
+                  )
+                  .slice(0, 2)
+                  .map((task, index) => (
+                    <Pressable
+                      key={task.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`View task: ${task.title}`}
+                      onPress={() => setTab("Tasks")}
+                      style={[s.summaryRow, index > 0 && s.summaryDivider]}
+                    >
+                      <ClipboardList size={19} color={C.blue} />
+                      <View style={s.summaryCopy}>
+                        <Text style={s.summaryTitle}>{task.title}</Text>
+                        <Text style={s.hint}>
+                          {task.assignee || "Unassigned"}
+                          {task.due_date
+                            ? ` · Due ${scheduledLabel(task.due_date).toLowerCase()}`
+                            : ""}
+                        </Text>
+                      </View>
+                      <ChevronRight size={16} color={C.muted} />
+                    </Pressable>
+                  ))}
+              </View>
+              <View style={s.card}>
+                <Text style={s.sectionTitle}>Site notes</Text>
+                <View style={s.siteNote}>
+                  <Text selectable style={s.noteText}>
+                    {data.job.worker_notes || "No site notes recorded."}
+                  </Text>
+                </View>
+                <View style={s.descriptionBlock}>
+                  <Text style={s.summaryTitle}>
+                    {data.job.title || "Job description"}
+                  </Text>
+                  <Text selectable style={s.noteText}>
+                    {data.job.description || "No description recorded."}
+                  </Text>
+                  <Text style={s.hint}>{data.job.number}</Text>
+                </View>
+              </View>
+              <View style={s.card}>
+                <Text style={s.sectionTitle}>On this job</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="View job materials"
+                  onPress={() => setTab("Materials")}
+                  style={s.summaryRow}
+                >
+                  <Package size={19} color={C.blue} />
+                  <View style={s.summaryCopy}>
+                    <Text style={s.summaryTitle}>Materials</Text>
+                    <Text style={s.hint}>
+                      {data.materials.length
+                        ? `${data.materials.length} recorded ${data.materials.length === 1 ? "item" : "items"}`
+                        : "No materials recorded"}
+                    </Text>
+                  </View>
+                  <ChevronRight size={16} color={C.muted} />
+                </Pressable>
+              </View>
+            </>
+          )}
+          {tab === "Tasks" && (
+            <>
+              <View style={s.sectionHead}>
+                <Text style={s.heading}>
+                  Tasks{" "}
+                  <Text style={s.hint}>
+                    {
+                      data.tasks.filter((task) =>
+                        ["done", "completed"].includes(task.status),
+                      ).length
+                    }
+                    /{data.tasks.length} complete
+                  </Text>
+                </Text>
+                {data.canAssign && (
+                  <Button
+                    label={taskOpen ? "Close task form" : "Add task"}
                     disabled={!!busy}
-                    onPress={() => {
-                      setAssignee(person.id);
+                    onPress={() => setTaskOpen(!taskOpen)}
+                  />
+                )}
+              </View>
+              {taskOpen && data.canAssign && (
+                <View style={s.card}>
+                  <Text style={s.hint}>
+                    This creates a shared task on the company board.
+                  </Text>
+                  <Text style={s.label}>Task description</Text>
+                  <TextInput
+                    accessibilityLabel="Task description"
+                    value={title}
+                    onChangeText={(value) => {
+                      setTitle(value);
                       taskRequest.current = null;
                     }}
+                    editable={!busy}
+                    maxLength={160}
+                    multiline
+                    style={s.input}
                   />
-                ))}
-              </View>
-              <Text style={s.label}>Due date</Text>
-              <View style={s.actions}>
-                {[
-                  ["No due date", ""],
-                  ["Today", date(0)],
-                  ["Tomorrow", date(1)],
-                  ["In 7 days", date(7)],
-                ].map(([label, value]) => (
-                  <Choice
-                    key={label}
-                    label={label}
-                    selected={due === value}
-                    disabled={!!busy}
-                    onPress={() => {
+                  <Text style={s.label}>Assign to</Text>
+                  <View style={s.actions}>
+                    <Choice
+                      label="Unassigned"
+                      selected={!assignee}
+                      disabled={!!busy}
+                      onPress={() => {
+                        setAssignee(null);
+                        taskRequest.current = null;
+                      }}
+                    />
+                    {data.people.map((person) => (
+                      <Choice
+                        key={person.id}
+                        label={person.name}
+                        selected={assignee === person.id}
+                        disabled={!!busy}
+                        onPress={() => {
+                          setAssignee(person.id);
+                          taskRequest.current = null;
+                        }}
+                      />
+                    ))}
+                  </View>
+                  <Text style={s.label}>Due date</Text>
+                  <View style={s.actions}>
+                    {[
+                      ["No due date", ""],
+                      ["Today", date(0)],
+                      ["Tomorrow", date(1)],
+                      ["In 7 days", date(7)],
+                    ].map(([label, value]) => (
+                      <Choice
+                        key={label}
+                        label={label}
+                        selected={due === value}
+                        disabled={!!busy}
+                        onPress={() => {
+                          setDue(value);
+                          taskRequest.current = null;
+                        }}
+                      />
+                    ))}
+                  </View>
+                  <TextInput
+                    accessibilityLabel="Custom due date YYYY-MM-DD"
+                    placeholder="YYYY-MM-DD"
+                    placeholderTextColor={C.muted}
+                    autoCapitalize="none"
+                    value={due}
+                    maxLength={10}
+                    editable={!busy}
+                    onChangeText={(value) => {
                       setDue(value);
                       taskRequest.current = null;
                     }}
+                    style={s.input}
                   />
-                ))}
-              </View>
-              <TextInput
-                accessibilityLabel="Custom due date YYYY-MM-DD"
-                placeholder="YYYY-MM-DD"
-                placeholderTextColor={C.muted}
-                autoCapitalize="none"
-                value={due}
-                maxLength={10}
-                editable={!busy}
-                onChangeText={(value) => {
-                  setDue(value);
-                  taskRequest.current = null;
-                }}
-                style={s.input}
-              />
-              {!validDate(due) && (
-                <Text accessibilityRole="alert" style={s.error}>
-                  Enter a valid date as YYYY-MM-DD.
+                  {!validDate(due) && (
+                    <Text accessibilityRole="alert" style={s.error}>
+                      Enter a valid date as YYYY-MM-DD.
+                    </Text>
+                  )}
+                  <Button
+                    label={
+                      busy === "Creating task"
+                        ? "Creating task…"
+                        : "Create task"
+                    }
+                    primary
+                    disabled={
+                      disabled ||
+                      !title.trim() ||
+                      !validDate(due) ||
+                      (!!assignee &&
+                        !data.people.some((p) => p.id === assignee))
+                    }
+                    onPress={createTask}
+                  />
+                </View>
+              )}
+              {!data.tasks.length && (
+                <Text style={s.emptyText}>No tasks recorded for this job.</Text>
+              )}
+              {data.tasks.map((task) => {
+                const done = ["done", "completed"].includes(task.status);
+                return (
+                  <View key={task.id} style={s.card}>
+                    <Text style={s.taskTitle}>
+                      {done ? "✓ " : ""}
+                      {task.title}
+                    </Text>
+                    <Text style={s.hint}>
+                      {task.assignee || "Unassigned"} ·{" "}
+                      {task.due_date
+                        ? "Due " + displayDate(task.due_date)
+                        : "No due date"}
+                    </Text>
+                    <Text style={s.hint}>{readableStatus(task.status)}</Text>
+                    {task.canUpdate && (
+                      <Button
+                        label={done ? "Reopen task" : "Complete task"}
+                        disabled={disabled}
+                        onPress={() =>
+                          void change(
+                            "Updating task",
+                            () =>
+                              api.setDone(
+                                jobId,
+                                task.id,
+                                task.updated_at,
+                                !done,
+                              ),
+                            () => {},
+                          )
+                        }
+                      >
+                        <Check size={16} color={C.blue} />
+                      </Button>
+                    )}
+                  </View>
+                );
+              })}
+            </>
+          )}
+          {tab === "Materials" && (
+            <>
+              <Text style={s.heading}>Materials</Text>
+              {!data.materials.length && (
+                <Text style={s.emptyText}>
+                  No materials recorded for this job.
                 </Text>
               )}
-              <Button
-                label={
-                  busy === "Creating task" ? "Creating task…" : "Create task"
-                }
-                primary
-                disabled={
-                  disabled ||
-                  !title.trim() ||
-                  !validDate(due) ||
-                  (!!assignee && !data.people.some((p) => p.id === assignee))
-                }
-                onPress={createTask}
-              />
-            </View>
-          )}
-          {!data.tasks.length && (
-            <Text style={s.emptyText}>No tasks recorded for this job.</Text>
-          )}
-          {data.tasks.map((task) => {
-            const done = ["done", "completed"].includes(task.status);
-            return (
-              <View key={task.id} style={s.card}>
-                <Text style={s.taskTitle}>
-                  {done ? "✓ " : ""}
-                  {task.title}
-                </Text>
-                <Text style={s.hint}>
-                  {task.assignee || "Unassigned"} ·{" "}
-                  {task.due_date
-                    ? "Due " + displayDate(task.due_date)
-                    : "No due date"}
-                </Text>
-                <Text style={s.hint}>{task.status.replace(/_/g, " ")}</Text>
-                {task.canUpdate && (
-                  <Button
-                    label={done ? "Reopen task" : "Complete task"}
-                    disabled={disabled}
-                    onPress={() =>
-                      void change(
-                        "Updating task",
-                        () =>
-                          api.setDone(jobId, task.id, task.updated_at, !done),
-                        () => {},
-                      )
-                    }
-                  >
-                    <Check size={16} color={C.blue} />
-                  </Button>
-                )}
-              </View>
-            );
-          })}
-          <Text style={s.heading}>Materials</Text>
-          {!data.materials.length && (
-            <Text style={s.emptyText}>No materials recorded for this job.</Text>
-          )}
-          {data.materials.map((material) => (
-            <View key={material.id} style={s.card}>
-              <Text style={s.taskTitle}>{material.name}</Text>
-              <Text style={s.detail}>
-                {material.qty} {material.unit || "units"}
-              </Text>
-              {["owner", "admin"].includes(data.role) &&
-                material.unit_cost !== undefined &&
-                Number.isFinite(material.unit_cost) && (
-                  <Text style={s.cost}>
-                    {cost(material.unit_cost)} per unit ·{" "}
-                    {cost(material.qty * material.unit_cost)} total
+              {data.materials.map((material) => (
+                <View key={material.id} style={s.card}>
+                  <Text style={s.taskTitle}>{material.name}</Text>
+                  <Text style={s.detail}>
+                    {material.qty} {material.unit || "units"}
                   </Text>
-                )}
-            </View>
-          ))}
+                  {["owner", "admin"].includes(data.role) &&
+                    material.unit_cost !== undefined &&
+                    Number.isFinite(material.unit_cost) && (
+                      <Text style={s.cost}>
+                        {cost(material.unit_cost)} per unit ·{" "}
+                        {cost(material.qty * material.unit_cost)} total
+                      </Text>
+                    )}
+                </View>
+              ))}
+            </>
+          )}
         </ScrollView>
       )}
+      <Modal
+        visible={!!selectedMessage}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectedMessage(null)}
+      >
+        <View style={s.modalBackdrop}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close message actions"
+            style={s.modalDismiss}
+            onPress={() => setSelectedMessage(null)}
+          />
+          <View accessibilityViewIsModal style={s.sheet}>
+            <View style={s.sheetHandle} />
+            <View style={s.sectionHead}>
+              <Text style={s.heading}>Message actions</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close message actions"
+                style={s.composeIcon}
+                onPress={() => setSelectedMessage(null)}
+              >
+                <X size={22} color={C.navy} />
+              </Pressable>
+            </View>
+            {(() => {
+              const message = data.messages.find(
+                (item) => item.id === selectedMessage,
+              );
+              if (!message)
+                return (
+                  <Text style={s.hint}>
+                    This message is no longer available.
+                  </Text>
+                );
+              return (
+                <>
+                  <View style={s.messageExcerpt}>
+                    <Text style={s.author}>
+                      {message.mine ? "You" : message.author}
+                    </Text>
+                    <Text selectable numberOfLines={5} style={s.message}>
+                      {message.content}
+                    </Text>
+                    <Text style={s.hint}>
+                      {new Date(message.created_at).toLocaleString()}
+                    </Text>
+                  </View>
+                  {data.canPost && (
+                    <Button
+                      label="Reply"
+                      disabled={disabled}
+                      onPress={() => {
+                        setQuote(
+                          `${message.author}: ${message.content.replace(/\s+/g, " ").slice(0, 240)}`,
+                        );
+                        setConfirm(false);
+                        postRequest.current = null;
+                        setSelectedMessage(null);
+                        setTab("Chat");
+                        setTimeout(() => field.current?.focus(), 150);
+                      }}
+                    >
+                      <Reply size={20} color={C.blue} />
+                    </Button>
+                  )}
+                  {data.canAssign && (
+                    <Button
+                      label="Create task from message"
+                      disabled={disabled}
+                      onPress={() => {
+                        setTitle(message.content.slice(0, 160));
+                        setTaskOpen(true);
+                        taskRequest.current = null;
+                        setSelectedMessage(null);
+                        setTab("Tasks");
+                      }}
+                    >
+                      <ClipboardList size={20} color={C.blue} />
+                    </Button>
+                  )}
+                  <Text style={s.hint}>
+                    Company-visible update. Confirm sender identity separately
+                    for approvals.
+                  </Text>
+                </>
+              );
+            })()}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -738,6 +1157,202 @@ function Choice({
 }
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.light },
+  siteCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 12,
+  },
+  siteInfo: { flex: 1, gap: 6 },
+  statusRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  statusMarker: {
+    width: 7,
+    height: 7,
+    borderRadius: 2,
+    backgroundColor: C.blue,
+  },
+  siteAddress: {
+    fontSize: 18,
+    lineHeight: 23,
+    fontWeight: "700",
+    letterSpacing: -0.4,
+    color: C.navy,
+  },
+  siteImage: { width: 85, height: 92, borderRadius: 12 },
+  scheduleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 32,
+    gap: 5,
+  },
+  scheduleText: { color: "#284e85", fontSize: 13, fontWeight: "600" },
+  sectionTitle: {
+    color: C.navy,
+    fontSize: 16,
+    fontWeight: "700",
+    letterSpacing: -0.3,
+  },
+  sectionLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 44,
+    gap: 3,
+    marginVertical: -8,
+  },
+  linkText: { color: C.blue, fontSize: 13, fontWeight: "600" },
+  summaryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    minHeight: 58,
+    paddingVertical: 9,
+  },
+  summaryDivider: { borderTopWidth: 1, borderTopColor: C.line },
+  summaryCopy: { flex: 1, gap: 4 },
+  summaryTitle: {
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "600",
+    color: C.navy,
+  },
+  siteNote: {
+    backgroundColor: "#f2f6fc",
+    borderRadius: 10,
+    padding: 11,
+    marginTop: 3,
+  },
+  noteText: { fontSize: 14, lineHeight: 21, color: "#435773" },
+  descriptionBlock: {
+    borderTopWidth: 1,
+    borderTopColor: C.line,
+    paddingTop: 11,
+    gap: 5,
+  },
+  ribbon: {
+    minHeight: 43,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    paddingHorizontal: 14,
+    backgroundColor: "#edf3fd",
+    borderBottomWidth: 1,
+    borderBottomColor: C.line,
+  },
+  ribbonAddress: { flex: 1, fontSize: 12, color: C.navy },
+  ribbonLabel: { fontSize: 12, color: C.blue, fontWeight: "600" },
+  day: {
+    alignSelf: "center",
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    backgroundColor: "#e8eef7",
+    borderRadius: 8,
+    marginVertical: 5,
+  },
+  dayText: { fontSize: 11, fontWeight: "500", color: C.muted },
+  messageMeta: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    marginBottom: -10,
+    marginTop: -7,
+    marginRight: -10,
+  },
+  more: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  quotedMessage: {
+    backgroundColor: "#eef3fa",
+    borderRadius: 8,
+    borderLeftWidth: 3,
+    borderLeftColor: C.blue,
+    padding: 9,
+  },
+  emptyThread: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+  },
+  emptyIcon: {
+    width: 62,
+    height: 62,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#e3edfc",
+    marginBottom: 14,
+  },
+  composeRow: { flexDirection: "row", alignItems: "flex-end", gap: 5 },
+  composeIcon: {
+    width: 44,
+    height: 44,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  composeField: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "flex-end",
+    backgroundColor: "#f0f4fa",
+    borderRadius: 24,
+  },
+  sendButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: C.blue,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  tools: { flexDirection: "row", gap: 6, flexWrap: "wrap", paddingBottom: 5 },
+  mentionPanel: { gap: 5, paddingHorizontal: 6 },
+  quickRow: { flexDirection: "row", gap: 8 },
+  quick: {
+    flex: 1,
+    minHeight: 63,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: "#fff",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 6,
+  },
+  quickPrimary: { backgroundColor: C.navy, borderColor: C.navy },
+  quickLabel: { fontSize: 12, fontWeight: "600", color: C.blue },
+  modalBackdrop: {
+    flex: 1,
+    justifyContent: "flex-end",
+    backgroundColor: "#0c182b66",
+  },
+  modalDismiss: { flex: 1 },
+  sheet: {
+    backgroundColor: "#fff",
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    padding: 18,
+    paddingBottom: 32,
+    gap: 12,
+    maxHeight: "85%",
+  },
+  sheetHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#c5d0df",
+    alignSelf: "center",
+  },
+  messageExcerpt: {
+    backgroundColor: C.light,
+    borderLeftWidth: 3,
+    borderColor: C.blue,
+    borderRadius: 9,
+    padding: 12,
+    gap: 7,
+  },
   flex: { flex: 1 },
   empty: {
     flex: 1,
@@ -751,19 +1366,21 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "#fff",
-    paddingHorizontal: 12,
+    paddingHorizontal: 6,
     borderBottomWidth: 1,
     borderColor: C.line,
   },
   tab: {
     minHeight: 48,
-    paddingHorizontal: 20,
+    flex: 1,
+    alignItems: "center",
+    paddingHorizontal: 3,
     justifyContent: "center",
     borderBottomWidth: 3,
     borderColor: "transparent",
   },
   tabActive: { borderColor: C.red },
-  tabText: { fontSize: 15, fontWeight: "600", color: C.muted },
+  tabText: { fontSize: 13, fontWeight: "600", color: C.muted },
   activeText: { color: C.blue },
   refresh: {
     width: 44,
@@ -772,8 +1389,12 @@ const s = StyleSheet.create({
     alignItems: "center",
     marginLeft: "auto",
   },
-  visibility: { backgroundColor: "#eaf1ff", padding: 12, gap: 3 },
-  visibilityTitle: { fontSize: 12, fontWeight: "700", color: C.navy },
+  visibility: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    alignItems: "center",
+  },
+  visibilityTitle: { fontSize: 11, color: C.muted },
   hint: { fontSize: 12, lineHeight: 18, color: C.muted, flexShrink: 1 },
   errorBox: { backgroundColor: "#fff1ed", padding: 12, gap: 6 },
   error: { color: "#a12e21", fontSize: 13, lineHeight: 19 },
@@ -783,7 +1404,7 @@ const s = StyleSheet.create({
     fontSize: 12,
     backgroundColor: "#edf4ff",
   },
-  chat: { padding: 13, gap: 12 },
+  chat: { paddingHorizontal: 13, paddingBottom: 16, gap: 10, flexGrow: 1 },
   latest: {
     textAlign: "center",
     color: C.muted,
@@ -793,24 +1414,27 @@ const s = StyleSheet.create({
   emptyText: { color: C.muted, fontSize: 13, lineHeight: 20, padding: 12 },
   bubble: {
     backgroundColor: "#fff",
-    borderWidth: 1,
-    borderColor: C.line,
-    borderRadius: 14,
+    borderRadius: 13,
+    shadowColor: C.navy,
+    shadowOpacity: 0.06,
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 2,
     borderBottomLeftRadius: 4,
     padding: 12,
     alignSelf: "flex-start",
-    maxWidth: "96%",
+    maxWidth: "88%",
+    minWidth: 108,
     gap: 6,
   },
   own: {
     alignSelf: "flex-end",
-    backgroundColor: "#dfebff",
+    backgroundColor: "#dceaff",
     borderBottomLeftRadius: 14,
     borderBottomRightRadius: 4,
   },
-  author: { fontSize: 12, fontWeight: "700", color: C.blue },
-  message: { fontSize: 14, lineHeight: 21, color: C.navy },
-  time: { fontSize: 10, color: C.muted },
+  author: { fontSize: 13, fontWeight: "600", color: "#a33018" },
+  message: { fontSize: 15, lineHeight: 22, color: C.navy },
+  time: { fontSize: 11, color: C.muted },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   button: {
     minHeight: 44,
@@ -829,7 +1453,9 @@ const s = StyleSheet.create({
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.7 },
   composer: {
-    padding: 10,
+    paddingHorizontal: 8,
+    paddingTop: 8,
+    paddingBottom: 10,
     gap: 7,
     backgroundColor: "#fff",
     borderTopWidth: 1,
@@ -846,10 +1472,16 @@ const s = StyleSheet.create({
     minHeight: 44,
   },
   messageInput: {
+    flex: 1,
     maxHeight: 110,
-    minHeight: 48,
+    minHeight: 44,
+    paddingVertical: 11,
+    paddingLeft: 14,
+    paddingRight: 8,
     textAlignVertical: "top",
-    backgroundColor: C.light,
+    color: C.navy,
+    fontSize: 16,
+    lineHeight: 22,
   },
   quote: {
     flexDirection: "row",
@@ -860,6 +1492,7 @@ const s = StyleSheet.create({
     backgroundColor: "#edf3ff",
   },
   quoteText: { fontSize: 12, color: C.muted, flex: 1 },
+  quotedText: { fontSize: 12, lineHeight: 18, color: C.muted },
   confirm: { gap: 9 },
   sendRow: {
     flexDirection: "row",
@@ -882,12 +1515,17 @@ const s = StyleSheet.create({
     fontSize: 12,
     backgroundColor: "#fff",
   },
-  overview: { padding: 14, gap: 12 },
+  overview: {
+    paddingHorizontal: 13,
+    paddingTop: 14,
+    paddingBottom: 24,
+    gap: 12,
+  },
   card: {
     backgroundColor: "#fff",
     borderWidth: 1,
     borderColor: C.line,
-    borderRadius: 13,
+    borderRadius: 16,
     padding: 14,
     gap: 8,
   },

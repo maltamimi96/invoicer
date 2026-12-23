@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
 import {
-  AccessibilityInfo,
   Keyboard,
   Pressable,
   StyleSheet,
@@ -8,20 +7,50 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import {
-  BriefcaseBusiness,
-  MessagesSquare,
-  CalendarDays,
-  Ellipsis,
-} from "lucide-react-native";
-
-const tabs = {
-  Chats: MessagesSquare,
-  Jobs: BriefcaseBusiness,
-  Schedule: CalendarDays,
-  More: Ellipsis,
-};
-export type Tab = keyof typeof tabs;
+import Svg, { Path, Rect } from "react-native-svg";
+// Native rendering of the approved phone prototype's 24-unit glyphs.
+const glyphs = {
+  Chats: ["M3 9V4H21V14L18 17H10L5 21V17H3V15M10 10H17", 3, 10],
+  Jobs: ["M8 7V3H16V7M9 14H6L3 11V7H21V11L18 14H15M3 11V20H21V11", 10, 12],
+  Schedule: ["M3 10H21M8 2V7M16 2V7M3 5H21V17L17 21H3Z", 6, 13],
+  More: ["M3 3H9V9H3ZM15 3H21V9H15ZM3 15H9V21H3ZM15 15H21V21H15Z", 16, 16],
+  Tasks: ["M8 5H4V21H17L20 18V5H16M8 3H16V7H8ZM8 13L11 16L16 11", 10, 3],
+  Orders: [
+    "M3 7L12 2L21 7V17L12 22L3 17ZM3 7L12 12L21 7M12 12V22M8 5L16 9",
+    10,
+    10,
+  ],
+  Group: [
+    "M2 21V18L6 14H12L16 18V21M13 7A4 4 0 1 1 5 7A4 4 0 1 1 13 7M16 4L19 7L16 10M17 14L22 19V21",
+    7,
+    14,
+  ],
+} as const;
+export function KIcon({
+  name,
+  color,
+  size = 23,
+}: {
+  name: keyof typeof glyphs;
+  color: string;
+  size?: number;
+}) {
+  const [path, x, y] = glyphs[name];
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d={path}
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinejoin="miter"
+        strokeLinecap="butt"
+      />
+      <Rect x={x} y={y} width={4} height={4} fill="#db3e21" />
+    </Svg>
+  );
+}
+const tabs = ["Chats", "Jobs", "Schedule", "More"] as const;
+export type Tab = (typeof tabs)[number];
 export function Navigation({
   active,
   onChange,
@@ -30,38 +59,23 @@ export function Navigation({
   onChange: (t: Tab) => void;
 }) {
   const [keyboard, visible] = useState(Keyboard.isVisible());
-  const [opaque, setOpaque] = useState(false);
+
   const { width, fontScale } = useWindowDimensions();
   useEffect(() => {
     const show = Keyboard.addListener("keyboardDidShow", () => visible(true));
     const hide = Keyboard.addListener("keyboardDidHide", () => visible(false));
-    AccessibilityInfo.isReduceTransparencyEnabled()
-      .then(setOpaque)
-      .catch(() => setOpaque(true));
-    const transparency = AccessibilityInfo.addEventListener(
-      "reduceTransparencyChanged",
-      setOpaque,
-    );
     return () => {
       show.remove();
       hide.remove();
-      transparency.remove();
     };
   }, []);
   if (keyboard) return null;
   const compact = width < 350 || fontScale > 1.25;
   return (
-    <View
-      accessibilityRole="tablist"
-      style={[
-        s.dock,
-        { backgroundColor: opaque ? "white" : "rgba(255,255,255,0.94)" },
-      ]}
-    >
-      {(Object.keys(tabs) as Tab[]).map((label) => {
-        const Icon = tabs[label],
-          selected = active === label,
-          color = selected ? "#b52919" : "#1b293d";
+    <View accessibilityRole="tablist" style={s.dock}>
+      {tabs.map((label) => {
+        const selected = active === label,
+          color = selected ? "#b52919" : "#576c85";
         return (
           <Pressable
             key={label}
@@ -69,18 +83,21 @@ export function Navigation({
             accessibilityState={{ selected }}
             accessibilityLabel={label}
             onPress={() => onChange(label)}
-            style={({ pressed }) => [
-              s.tab,
-              selected && s.selected,
-              pressed && s.pressed,
-            ]}
+            style={({ pressed }) => [s.tab, pressed && s.pressed]}
           >
-            <Icon
-              color={color}
-              strokeWidth={selected ? 2.45 : 1.95}
-              size={23}
-              fill={selected ? "#ffd4cd" : "none"}
-            />
+            {selected && (
+              <View
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  width: 28,
+                  height: 3,
+                  backgroundColor: "#dc3e20",
+                  borderRadius: 2,
+                }}
+              />
+            )}
+            <KIcon name={label} color={color} />
             <Text
               numberOfLines={1}
               maxFontSizeMultiplier={1.4}
@@ -101,20 +118,19 @@ export function Navigation({
 }
 const s = StyleSheet.create({
   dock: {
-    position: "absolute",
-    bottom: 8,
-    width: "94%",
-    maxWidth: 480,
+    backgroundColor: "white",
+    width: "100%",
+
     alignSelf: "center",
     flexDirection: "row",
     alignItems: "center",
-    padding: 5,
-    borderRadius: 40,
-    borderColor: "white",
-    borderWidth: 1,
+    paddingHorizontal: 10,
+    borderTopWidth: 1,
+    borderColor: "#e1e7ef",
+
     shadowColor: "#102947",
-    shadowOpacity: 0.19,
-    shadowRadius: 14,
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
     shadowOffset: { width: 0, height: 4 },
     elevation: 9,
   },
@@ -124,8 +140,7 @@ const s = StyleSheet.create({
     justifyContent: "center",
     gap: 3,
     minHeight: 56,
-    borderRadius: 30,
   },
-  selected: { backgroundColor: "#ffebe7" },
+
   pressed: { backgroundColor: "#d5e4f8" },
 });

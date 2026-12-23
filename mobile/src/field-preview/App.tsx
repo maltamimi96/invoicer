@@ -1,14 +1,14 @@
-import { Navigation, type Tab } from "./Navigation";
+import { KIcon, Navigation, type Tab } from "./Navigation";
 import release from "./version.json";
 import React, { useState } from "react";
 import {
-  FlatList,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   StatusBar,
   Text,
-  TextInput,
+  Modal,
   View,
   StyleSheet,
   ScrollView,
@@ -18,33 +18,47 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
   Plus,
-  MessagesSquare,
-  ArrowLeft,
+  ChevronLeft,
+  ChevronDown,
+  Users,
+  X,
+  LayoutGrid,
+  MessageSquare,
+  CheckSquare,
+  RefreshCw,
+  ArrowLeftRight,
+  Pin,
+  LogOut,
   BriefcaseBusiness,
-  ChevronRight,
-  Search,
   CalendarDays,
 } from "lucide-react-native";
+import type { StaffAPI } from "../../field-preview/staff";
+import StaffChat from "./StaffChat";
 import QuickAdd from "./QuickAdd";
 import BusinessLogo from "./BusinessLogo";
 import Chat, { type Message, type Draft } from "./Chat";
 import type { RoomAPI } from "../../field-preview/room";
 type Snapshot = { jobs: Job[]; asOf: string };
-type Job = {
-  id?: string;
-  title?: string;
-  property_address?: string | null;
-  number: string;
-  status: string;
-  scheduled_date: string | null;
-};
+import {
+  Inbox,
+  Avatar,
+  Find,
+  jobItem,
+  teamItem,
+  isUnread,
+  status as label,
+  type Job,
+  type Mode,
+  type Pref,
+  type Item,
+} from "./Inbox";
+import { Planner, FieldAssistant } from "./FieldTools";
+import type { StaffThread } from "../../field-preview/staff";
 const jobKey = (j: Job) => j.id ?? j.number;
 type Thread = { messages: Message[]; draft: Draft };
 const empty: Thread = { messages: [], draft: { text: "", replyId: null } };
 const navy = "#162339",
   blue = "#1456cf";
-const label = (j: Job) =>
-  j.status.replace("_", " ").replace(/^./, (c) => c.toUpperCase());
 const date = (j: Job) =>
   j.scheduled_date
     ? new Date(j.scheduled_date + "T12:00:00").toLocaleDateString("en-AU", {
@@ -58,9 +72,12 @@ type Controls = {
   Room?: React.ComponentType<{
     api: RoomAPI;
     jobId: string;
-    initial: "Chat" | "Overview" | "Task";
+    initial: Mode;
+    onSection?: (chat: boolean) => void;
+    onUpdate?: (text: string, createdAt: string) => void;
   }>;
   room?: RoomAPI;
+  staff?: StaffAPI;
   refresh?: () => void;
   busy?: boolean;
   account?: { name: string; role: string; logo_url?: string };
@@ -82,6 +99,7 @@ function Workspace({
   jobs,
   Room,
   room,
+  staff,
   created,
   asOf,
   refresh,
@@ -90,17 +108,84 @@ function Workspace({
   switchBusiness,
   close,
 }: Snapshot & Controls) {
+  const [staffMode, staffOpen] = useState<{
+    create?: boolean;
+    id?: string;
+  } | null>(null);
+  const [directory, setDirectory] = useState<StaffThread[]>([]);
+  const [availability, available] = useState<
+    "loading" | "ready" | "unavailable" | "error"
+  >("loading");
+  const [assistant, assist] = useState(false);
   const [adding, add] = useState(false);
-  const [startTask, taskMode] = useState(false);
+  const [mode, setMode] = useState<Mode>("Chat");
+  const [prefs, remember] = useState<Record<string, Pref>>({});
+  const [posted, setPosted] = useState<
+    Record<string, NonNullable<Job["latest"]>>
+  >({});
+  const [sheet, expand] = useState(false);
+  const [more, find] = useState("");
+  const [reload, invalidate] = useState(0);
+  React.useEffect(() => {
+    if (!staff || staffMode) {
+      setDirectory([]);
+      return;
+    }
+    let valid = true,
+      working = false;
+    async function load() {
+      if (working || !staff) return;
+      working = true;
+      try {
+        const response = await staff.list();
+        if (valid) {
+          setDirectory(response.threads);
+          available("ready");
+        }
+      } catch (e) {
+        if (valid) {
+          setDirectory([]);
+          available(
+            e instanceof Error && e.message === "UNAVAILABLE"
+              ? "unavailable"
+              : "error",
+          );
+        }
+      } finally {
+        working = false;
+      }
+    }
+    void load();
+    const timer = setInterval(load, 60000);
+    return () => {
+      valid = false;
+      clearInterval(timer);
+    };
+  }, [staff, staffMode, asOf, reload]);
+  function change(id: string, patch: Pref) {
+    remember((old) => ({ ...old, [id]: { ...old[id], ...patch } }));
+  }
   const attempt = React.useRef<{ signature: string; key: string } | null>(null);
-  function pick(id: string, mode: "Chat" | "Task") {
+  function pick(id: string, next: Mode) {
     add(false);
-    taskMode(mode === "Task");
-    show(false);
-    direct(false);
-    switchTab("Chats");
+    assist(false);
+    setInChat(next === "Chat");
+    setMode(next);
+    show(!room && next === "Overview");
+    direct(tab !== "Chats");
     open(id);
   }
+  function visit(item: Item, next: Mode) {
+    if (next === "Chat")
+      change(item.id, {
+        seen: item.activity || new Date().toISOString(),
+        unread: false,
+      });
+    if (item.staff) {
+      staffOpen({ id: item.staff.id });
+    } else pick(item.id, next);
+  }
+  const [inChat, setInChat] = useState(true);
   const [selection, open] = useState<string | null>(null);
   const job = jobs.find((item) => jobKey(item) === selection) ?? null;
   const [details, show] = useState(false);
@@ -151,6 +236,14 @@ function Workspace({
   }
   React.useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (assistant) {
+        assist(false);
+        return true;
+      }
+      if (staffMode) {
+        staffOpen(null);
+        return true;
+      }
       if (!job) {
         if (tab === "Chats") return false;
         switchTab("Chats");
@@ -160,193 +253,375 @@ function Workspace({
       return true;
     });
     return () => sub.remove();
-  }, [job, details, fromList, tab]);
-  const filtered = jobs.filter(
-    (j) =>
-      (filter === "All" ||
-        (filter === "Active"
+  }, [job, details, fromList, tab, staffMode, assistant]);
+  const tools =
+    room && account
+      ? {
+          api: room,
+          jobs,
+          role: account.role,
+          onOpen: pick,
+          onClose: () => assist(false),
+        }
+      : null;
+  if (assistant && tools)
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: navy }}>
+        <StatusBar barStyle="light-content" />
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: "white" }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <FieldAssistant {...tools} />
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    );
+  if (staff && staffMode)
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: navy }}>
+        <StatusBar barStyle="light-content" />
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <StaffChat
+            api={staff}
+            onClose={() => staffOpen(null)}
+            composing={staffMode.create}
+            initialId={staffMode.id}
+          />
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    );
+
+  const chat = tab === "Chats",
+    canStaff = !!staff && availability === "ready";
+  const options =
+    chat && room
+      ? [
+          "All",
+          "Unread",
+          "Jobs",
+          ...(canStaff ? ["Direct", "Groups"] : ["Pinned"]),
+        ]
+      : filters;
+  const active = options.includes(filter) ? filter : "All";
+  const items = jobs.map((j) => {
+    const key = jobKey(j),
+      local = posted[key],
+      note = threads[key]?.messages.at(-1);
+    const latest = note
+      ? { content: note.text, created_at: "" }
+      : local &&
+          (!j.latest ||
+            Date.parse(local.created_at) > Date.parse(j.latest.created_at))
+        ? local
+        : j.latest;
+    return jobItem({ ...j, latest });
+  });
+  if (chat && canStaff) items.push(...directory.map(teamItem));
+  const filtered = items.filter((i) => {
+    const j = i.job;
+    const matches =
+      active === "All" ||
+      (active === "Unread" && isUnread(i, prefs[i.id])) ||
+      (active === "Pinned" && prefs[i.id]?.pinned) ||
+      (active === "Jobs" && j) ||
+      (active === "Groups" && i.kind === "Group") ||
+      (active === "Direct" && i.kind === "Direct") ||
+      (j &&
+        (active === "Active"
           ? ["in_progress", "assigned"].includes(j.status)
-          : label(j) === filter)) &&
-      [j.number, j.title, j.property_address]
+          : label(j) === active));
+    return (
+      matches &&
+      [
+        i.title,
+        i.subtitle,
+        j?.property_address,
+        i.snippet,
+        ...(i.staff?.participants.map((p) => p.name) || []),
+      ]
         .join(" ")
         .toLowerCase()
-        .includes(query.trim().toLowerCase()),
-  );
+        .includes(query.trim().toLowerCase())
+    );
+  });
   if (tab === "Schedule")
     filtered.sort((a, b) =>
-      (a.scheduled_date || "9999").localeCompare(b.scheduled_date || "9999"),
+      (a.job?.scheduled_date || "9999").localeCompare(
+        b.job?.scheduled_date || "9999",
+      ),
     );
-  if (tab === "Chats")
+  if (chat)
     filtered.sort(
       (a, b) =>
-        (recent.indexOf(jobKey(a)) + 1 || Infinity) -
-        (recent.indexOf(jobKey(b)) + 1 || Infinity),
+        Number(!!prefs[b.id]?.pinned) - Number(!!prefs[a.id]?.pinned) ||
+        (recent.indexOf(a.id) + 1 || Infinity) -
+          (recent.indexOf(b.id) + 1 || Infinity) ||
+        (Date.parse(b.activity) || 0) - (Date.parse(a.activity) || 0),
     );
-  const Icon =
-    tab === "Chats"
-      ? MessagesSquare
-      : tab === "Schedule"
-        ? CalendarDays
-        : BriefcaseBusiness;
-  return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: job ? navy : "#f6f7fa" }}>
-      <StatusBar barStyle={job ? "light-content" : "dark-content"} />
-      <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: "#f6f7fa" }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+  const matches = (name: string) =>
+    name.toLowerCase().includes(more.toLowerCase().trim());
+  function navigate(next: Tab) {
+    if (next === "More" && room) {
+      find("");
+      expand(true);
+    } else {
+      open(null);
+      show(false);
+      direct(false);
+      switchTab(next);
+    }
+  }
+  type Tile = {
+    name: string;
+    icon: typeof Users;
+    run: () => void;
+    words?: string;
+  };
+  function section(title: string, tiles: Tile[], pinned = false) {
+    const visible = tiles.filter((t) =>
+      matches(t.name + " " + (t.words || "")),
+    );
+    if (!visible.length) return null;
+    return (
+      <View
+        style={{
+          gap: 14,
+          paddingVertical: 17,
+          borderBottomWidth: 1,
+          borderColor: "#e4eaf2",
+        }}
       >
-        {job ? (
-          <View
-            style={{
-              backgroundColor: navy,
-              paddingHorizontal: 16,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-            }}
-          >
-            <Pressable accessibilityRole="button" style={s.row} onPress={back}>
-              <ArrowLeft color="white" />
-              <Text style={s.white}>
-                {details && !fromList ? "Back to notes" : tab}
-              </Text>
-            </Pressable>
-            {account && <BusinessLogo business={account} size={34} />}
-          </View>
-        ) : (
-          <View
-            style={{
-              paddingHorizontal: 18,
-              paddingTop: 12,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              flexWrap: "wrap",
-            }}
-          >
-            {account && (
-              <Pressable
-                accessibilityRole={switchBusiness ? "button" : undefined}
-                accessibilityLabel={
-                  switchBusiness
-                    ? "Switch business from " + account.name
-                    : account.name
+        <View style={[s.row, { minHeight: 20, gap: 7 }]}>
+          {pinned && <Pin color="#c73719" size={16} />}
+          <Text style={[s.title, { fontSize: 16 }]}>{title}</Text>
+        </View>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 16 }}>
+          {visible.map(({ name, icon: Icon, run }) => (
+            <Pressable
+              key={name}
+              accessibilityRole="button"
+              accessibilityLabel={name}
+              onPress={() => {
+                expand(false);
+                if (job) {
+                  open(null);
+                  show(false);
+                  direct(false);
                 }
-                disabled={!switchBusiness || busy}
-                onPress={switchBusiness}
-                style={{ marginRight: 12 }}
-              >
-                <BusinessLogo business={account} />
-              </Pressable>
-            )}
-            <View style={{ flex: 1, minWidth: 0 }}>
-              {account && (
-                <Text
-                  numberOfLines={1}
-                  style={{ color: "#526682", fontSize: 14, fontWeight: "600" }}
-                >
-                  {account.name}
-                </Text>
-              )}
-              <Text
-                accessibilityRole="header"
+                run();
+              }}
+              style={({ pressed }) => ({
+                alignItems: "center",
+                width: "25%",
+                gap: 7,
+                opacity: pressed ? 0.65 : 1,
+              })}
+            >
+              <View
                 style={{
-                  color: navy,
-                  fontSize: 28,
-                  fontWeight: "800",
-                  letterSpacing: -0.8,
-                }}
-              >
-                {tab}
-              </Text>
-            </View>
-            {room && account && account.role !== "viewer" && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Add new"
-                onPress={() => add(true)}
-                style={({ pressed }) => ({
-                  marginLeft: 6,
-                  backgroundColor: pressed ? "#a72c15" : "#c93417",
-                  width: 48,
-                  height: 48,
-                  borderRadius: 24,
+                  width: 46,
+                  height: 46,
                   alignItems: "center",
                   justifyContent: "center",
-                })}
-              >
-                <Plus size={27} color="white" strokeWidth={2.5} />
-              </Pressable>
-            )}
-          </View>
-        )}
-        {!job && tab === "More" ? (
-          <ScrollView
-            contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 106 }}
-          >
-            {account && (
-              <View style={{ gap: 5 }}>
-                <Text style={s.title}>{account.name}</Text>
-                <Text style={[s.sub, { textTransform: "capitalize" }]}>
-                  {account.role}
-                  {account.role === "worker" ? " · Assigned jobs only" : ""}
-                </Text>
-              </View>
-            )}
-            {switchBusiness && (
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy}
-                onPress={switchBusiness}
-                style={s.card}
-              >
-                <Text style={s.title}>Switch business</Text>
-              </Pressable>
-            )}
-            <Text style={s.title}>Work order shortcuts</Text>
-            {["Active", "Draft", "Completed"].map((f) => (
-              <Pressable
-                accessibilityRole="button"
-                key={f}
-                style={s.card}
-                onPress={() => {
-                  offsets.current.Jobs = 0;
-                  save({ ...preferences, Jobs: { query: "", filter: f } });
-                  switchTab("Jobs");
+                  borderRadius: 11,
+                  backgroundColor: pinned ? navy : "#f0f4fa",
                 }}
               >
-                <BriefcaseBusiness color={blue} />
-                <Text style={[s.title, { flex: 1 }]}>{f} jobs</Text>
-                <Text style={s.sub}>
-                  {
-                    jobs.filter((j) =>
-                      f === "Active"
-                        ? ["assigned", "in_progress"].includes(j.status)
-                        : label(j) === f,
-                    ).length
-                  }
-                </Text>
-                <ChevronRight color={blue} />
-              </Pressable>
-            ))}
-            {refresh && (
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy}
-                style={s.card}
-                onPress={refresh}
+                {name === "Assistant" ? (
+                  <Image
+                    source={require("./mark.png")}
+                    style={{ width: 25, height: 25 }}
+                  />
+                ) : name === "Jobs" ||
+                  name === "Chats" ||
+                  name === "Schedule" ||
+                  name === "Team" ? (
+                  <KIcon
+                    name={name === "Team" ? "Group" : name}
+                    color={pinned ? "white" : navy}
+                  />
+                ) : (
+                  <Icon
+                    color={
+                      pinned ? "white" : name === "Sign out" ? "#bd311b" : blue
+                    }
+                    size={23}
+                    strokeWidth={1.9}
+                  />
+                )}
+              </View>
+              <Text
+                style={{
+                  color: navy,
+                  fontSize: 12,
+                  fontWeight: "500",
+                  textAlign: "center",
+                }}
               >
-                <Text style={s.title}>
-                  {busy ? "Refreshing…" : "Refresh work orders"}
-                </Text>
-              </Pressable>
-            )}
-            {close && (
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy}
-                style={s.card}
-                onPress={() =>
+                {name}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    );
+  }
+  const menu = (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      style={{
+        backgroundColor: "white",
+        flexGrow: 0,
+        maxHeight: "94%",
+        borderTopLeftRadius: 24,
+        borderTopRightRadius: 24,
+      }}
+      contentContainerStyle={{
+        paddingHorizontal: 16,
+        paddingBottom: sheet ? 50 : 106,
+      }}
+    >
+      {sheet && (
+        <>
+          <View
+            style={{
+              marginTop: 8,
+              backgroundColor: "#c3cedf",
+              height: 4,
+              width: 38,
+              borderRadius: 4,
+              alignSelf: "center",
+            }}
+          />
+          <View style={[s.row, { minHeight: 68 }]}>
+            <Image
+              source={require("./mark.png")}
+              style={{ width: 25, height: 25 }}
+            />
+            <Text
+              style={{
+                color: navy,
+                marginLeft: -8,
+                fontSize: 20,
+                letterSpacing: 1,
+              }}
+            >
+              Kirei<Text style={{ fontWeight: "700" }}>HQ</Text>
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={[s.sub, { flex: 1, textAlign: "right", fontSize: 12 }]}
+            >
+              {account?.name}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close menu"
+              hitSlop={12}
+              onPress={() => expand(false)}
+            >
+              <X color={navy} />
+            </Pressable>
+          </View>
+        </>
+      )}
+      <Find query={more} change={find} hint="Search all features" />
+      {section(
+        "Shortcuts",
+        [
+          { name: "Chats", icon: MessageSquare, run: () => switchTab("Chats") },
+          {
+            name: "Jobs",
+            icon: BriefcaseBusiness,
+            run: () => switchTab("Jobs"),
+          },
+          {
+            name: "Schedule",
+            icon: CalendarDays,
+            run: () => switchTab("Schedule"),
+          },
+          ...(room && created && account && account.role !== "viewer"
+            ? [
+                {
+                  name: "Add new",
+                  icon: Plus,
+                  run: () => add(true),
+                  words: "create job task",
+                },
+              ]
+            : []),
+        ],
+        true,
+      )}
+      {section("Workspace", [
+        ...(tools
+          ? [
+              {
+                name: "Assistant",
+                icon: LayoutGrid,
+                run: () => assist(true),
+                words: "Kirei tasks materials",
+              },
+            ]
+          : []),
+        ...(canStaff
+          ? [
+              {
+                name: "Team",
+                icon: Users,
+                run: () => staffOpen({}),
+                words: "direct group staff messages",
+              },
+            ]
+          : []),
+        ...["Active", "Draft", "Completed"].map((f) => ({
+          name: f + " jobs",
+          icon: f === "Completed" ? CheckSquare : BriefcaseBusiness,
+          run: () => {
+            offsets.current.Jobs = 0;
+            save({ ...preferences, Jobs: { query: "", filter: f } });
+            switchTab("Jobs");
+          },
+        })),
+      ])}
+      {staff &&
+        !canStaff &&
+        matches("Team staff conversations direct groups") && (
+          <Pressable
+            disabled={availability !== "error"}
+            onPress={() => invalidate((n) => n + 1)}
+          >
+            <Text style={[s.sub, { paddingTop: 10 }]}>
+              {availability === "unavailable"
+                ? "Team messaging isn’t enabled on this server."
+                : availability === "error"
+                  ? "Couldn’t load team chats. Tap to retry."
+                  : "Checking team chat access…"}
+            </Text>
+          </Pressable>
+        )}
+      {section("Account", [
+        ...(switchBusiness
+          ? [
+              {
+                name: "Switch business",
+                icon: ArrowLeftRight,
+                run: switchBusiness,
+              },
+            ]
+          : []),
+        ...(refresh
+          ? [{ name: "Refresh", icon: RefreshCw, run: refresh }]
+          : []),
+        ...(close
+          ? [
+              {
+                name: "Sign out",
+                icon: LogOut,
+                run: () =>
                   Alert.alert(
                     "Sign out of Kirei?",
                     "Your connection and unsaved drafts will be cleared.",
@@ -358,230 +633,351 @@ function Workspace({
                         onPress: close,
                       },
                     ],
-                  )
+                  ),
+              },
+            ]
+          : []),
+      ])}
+      {account && (
+        <View style={[s.row, { paddingVertical: 12 }]}>
+          <BusinessLogo business={account} />
+          <View style={{ flex: 1 }}>
+            <Text style={s.title}>{account.name}</Text>
+            <Text style={[s.sub, { textTransform: "capitalize" }]}>
+              {account.role}
+              {account.role === "worker" ? " · Assigned jobs only" : ""}
+            </Text>
+          </View>
+        </View>
+      )}
+      <Text style={[s.sub, { fontSize: 12 }]}>
+        Kirei Field {release.version} ({release.build}) ·{" "}
+        {jobs.length === 200 ? "Latest 200" : jobs.length} work orders{"\n"}
+        {busy ? "Refreshing…" : new Date(asOf).toLocaleString("en-AU")}
+        {"\n"}
+        {room
+          ? "Job updates and tasks are shared company records. Locking clears unsent drafts."
+          : "Private notes are cleared on lock."}
+      </Text>
+    </ScrollView>
+  );
+  return (
+    <SafeAreaView
+      edges={["top", "left", "right"]}
+      style={{ flex: 1, backgroundColor: navy }}
+    >
+      <StatusBar barStyle="light-content" />
+      <SafeAreaView
+        edges={["bottom"]}
+        style={{ flex: 1, backgroundColor: "white" }}
+      >
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: "#f3f6fa" }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          {job ? (
+            <View
+              style={[
+                s.row,
+                {
+                  backgroundColor: navy,
+                  paddingHorizontal: 8,
+                  paddingVertical: 8,
+                  gap: 9,
+                },
+              ]}
+            >
+              <Pressable
+                accessibilityLabel={
+                  details && !fromList ? "Back to notes" : "Back to " + tab
                 }
+                accessibilityRole="button"
+                style={{
+                  width: 44,
+                  height: 44,
+                  justifyContent: "center",
+                  alignItems: "center",
+                }}
+                onPress={back}
               >
-                <Text style={s.title}>Sign out</Text>
+                <ChevronLeft color="white" size={25} />
               </Pressable>
-            )}
-            <Text style={s.title}>About Kirei</Text>
-            <Text style={s.sub}>
-              Kirei Field {release.version} ({release.build}) · {jobs.length}{" "}
-              work orders{"\n"}
-              {refresh ? "Last refreshed" : "Snapshot from"}{" "}
-              {new Date(asOf).toLocaleString("en-AU")}
-              {refresh && jobs.length === 200 ? " · Latest 200 only" : ""}
-            </Text>
-            <Text style={s.sub}>
-              {room
-                ? "Job updates and tasks are shared company records. Locking clears unsent drafts."
-                : "Chats are private notes on this phone. Locking clears them."}
-            </Text>
-          </ScrollView>
-        ) : !job ? (
-          <>
-            <View style={{ padding: 14, gap: 10, flexShrink: 1 }}>
-              <View style={[s.card, { paddingVertical: 0 }]}>
-                <Search color="#526682" size={20} />
-                <TextInput
-                  value={query}
-                  onChangeText={search}
-                  accessibilityLabel="Search work order number"
-                  accessibilityRole="search"
-                  placeholder={
-                    room
-                      ? "Search jobs, numbers or addresses"
-                      : "Search work order number"
-                  }
-                  placeholderTextColor="#526682"
-                  style={{ flex: 1, minHeight: 48, color: navy }}
-                />
-              </View>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 6 }}
-              >
-                {filters.map((f) => (
-                  <Pressable
-                    key={f}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: f === filter }}
-                    onPress={() => select(f)}
-                    style={[
-                      s.pill,
-                      { backgroundColor: f === filter ? navy : "white" },
-                    ]}
-                  >
-                    <Text
-                      style={{
-                        color: f === filter ? "white" : navy,
-                        fontWeight: "600",
-                      }}
-                    >
-                      {f}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-              <Text style={s.sub}>
-                {filtered.length}{" "}
-                {tab === "Chats"
-                  ? room
-                    ? "job chats · Company updates"
-                    : "job chats · Private notes only"
-                  : room
-                    ? "work orders"
-                    : "work orders · Read only"}
-              </Text>
-            </View>
-            <FlatList
-              key={tab}
-              data={filtered}
-              contentOffset={{ x: 0, y: offsets.current[tab] }}
-              onScroll={(e) => {
-                offsets.current[tab] = Math.max(
-                  0,
-                  e.nativeEvent.contentOffset.y,
-                );
-              }}
-              scrollEventThrottle={100}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{
-                paddingHorizontal: 14,
-                gap: 10,
-                paddingBottom: 106,
-              }}
-              keyExtractor={jobKey}
-              ListEmptyComponent={
-                <Text style={s.sub}>
-                  {account?.role === "worker" && !jobs.length
-                    ? "No assigned jobs. Ask your manager to check your crew profile."
-                    : "No matching work orders"}
+              <Avatar item={jobItem(job)} size={40} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={s.white} numberOfLines={1}>
+                  {job.title || job.number}
                 </Text>
-              }
-              renderItem={({ item: j }) => (
+                <Text
+                  numberOfLines={1}
+                  style={{ fontSize: 12, color: "#d4e1f3" }}
+                >
+                  {job.number} · {label(job)}
+                </Text>
+              </View>
+              {account && <BusinessLogo business={account} size={32} />}
+            </View>
+          ) : (
+            <View
+              style={[
+                s.row,
+                {
+                  backgroundColor: navy,
+                  paddingHorizontal: 18,
+                  paddingVertical: 12,
+                  minHeight: 86,
+                },
+              ]}
+            >
+              <View style={{ flex: 1, gap: 4 }}>
                 <Pressable
-                  style={s.card}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    taskMode(false);
-                    direct(tab !== "Chats");
-                    show(tab !== "Chats");
-                    open(jobKey(j));
+                  accessibilityLabel={
+                    switchBusiness
+                      ? "Switch business from " + account?.name
+                      : account?.name
+                  }
+                  accessibilityRole={switchBusiness ? "button" : undefined}
+                  disabled={!switchBusiness || busy}
+                  onPress={switchBusiness}
+                  hitSlop={6}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 9,
+                    minHeight: 20,
                   }}
                 >
-                  <View style={s.icon}>
-                    <Icon color={blue} />
-                  </View>
-                  <View style={{ flex: 1, gap: 5 }}>
-                    <Text style={s.title}>
-                      {tab === "Schedule" ? date(j) : j.number}
-                    </Text>
-                    <Text style={s.sub}>
-                      {label(j)} · {tab === "Schedule" ? j.number : date(j)}
-                    </Text>
-                    {!!j.title && (
+                  <Image
+                    source={require("./kirei-logo-reverse.png")}
+                    accessibilityLabel="Kirei HQ"
+                    style={{ width: 81, height: 17 }}
+                    resizeMode="contain"
+                  />
+                  {account && (
+                    <>
+                      <View
+                        style={{
+                          backgroundColor: "#53627b",
+                          width: 1,
+                          height: 16,
+                        }}
+                      />
                       <Text
-                        numberOfLines={2}
-                        style={{ color: navy, fontWeight: "600" }}
+                        style={{
+                          color: "#dce4ef",
+                          fontSize: 12,
+                          flexShrink: 1,
+                        }}
+                        numberOfLines={1}
                       >
-                        {j.title}
+                        {account.name}
                       </Text>
-                    )}
-                    {!!j.property_address && (
-                      <Text numberOfLines={2} style={s.sub}>
-                        {j.property_address}
-                      </Text>
-                    )}
-                    {tab === "Chats" &&
-                      !!threads[jobKey(j)]?.messages.length && (
-                        <Text numberOfLines={1} style={{ color: blue }}>
-                          {threads[jobKey(j)].messages.at(-1)?.text}
-                        </Text>
+                      {switchBusiness && (
+                        <ChevronDown color="white" size={14} />
                       )}
-                  </View>
-                  <ChevronRight color={blue} />
+                    </>
+                  )}
+                </Pressable>
+                <Text
+                  accessibilityRole="header"
+                  style={{
+                    fontWeight: "800",
+                    fontSize: 30,
+                    letterSpacing: -1,
+                    color: "white",
+                  }}
+                >
+                  {tab}
+                </Text>
+              </View>
+              {account?.logo_url && (
+                <Pressable
+                  accessibilityLabel={
+                    switchBusiness ? "Change business" : "Business profile"
+                  }
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={switchBusiness ?? (() => navigate("More"))}
+                >
+                  <BusinessLogo business={account} size={40} />
                 </Pressable>
               )}
-            />
-          </>
-        ) : Room && room && job.id ? (
-          <Room
-            key={job.id}
-            jobId={job.id}
-            api={room}
-            initial={startTask ? "Task" : tab === "Chats" ? "Chat" : "Overview"}
-          />
-        ) : details ? (
-          <ScrollView contentContainerStyle={{ padding: 18, gap: 16 }}>
-            <Text style={[s.title, { fontSize: 26 }]}>{job.number}</Text>
-            <View style={s.card}>
-              <CalendarDays color={blue} />
-              <View style={{ flex: 1 }}>
-                <Text style={s.title}>{label(job)}</Text>
-                <Text style={s.sub}>{date(job)}</Text>
-              </View>
+              {room && created && account && account.role !== "viewer" && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Add new"
+                  onPress={() => add(true)}
+                  style={({ pressed }) => ({
+                    width: 46,
+                    height: 46,
+                    borderRadius: 23,
+                    backgroundColor: pressed ? "#b42c12" : "#dc3e20",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  })}
+                >
+                  <Plus color="white" size={26} />
+                </Pressable>
+              )}
             </View>
-            <Text style={s.sub}>
-              Field test · {thread.messages.length} private notes. This preview
-              excludes customer details and cannot change the work order.
-            </Text>
-            <Pressable
-              style={[s.pill, { backgroundColor: blue }]}
-              accessibilityRole="button"
-              accessibilityLabel="Open notes"
-              onPress={() => {
-                direct(false);
-                show(false);
+          )}
+          {!job && tab === "More" ? (
+            menu
+          ) : !job && tab === "Schedule" && tools ? (
+            <Planner {...tools} />
+          ) : !job ? (
+            <Inbox
+              key={tab}
+              data={filtered}
+              chat={chat}
+              privateNotes={!room}
+              canStaff={canStaff}
+              worker={account?.role === "worker"}
+              manager={account?.role === "owner" || account?.role === "admin"}
+              prefs={prefs}
+              save={change}
+              onOpen={visit}
+              assistant={tools ? () => assist(true) : undefined}
+              filters={options}
+              filter={active}
+              select={select}
+              query={query}
+              search={search}
+              offset={offsets.current[tab]}
+              scroll={(v) => {
+                offsets.current[tab] = v;
               }}
+              busy={busy}
+              refresh={refresh}
+            />
+          ) : Room && room && job.id ? (
+            <Room
+              key={job.id}
+              jobId={job.id}
+              api={room}
+              initial={mode}
+              onSection={setInChat}
+              onUpdate={(content, created_at) => {
+                const key = jobKey(job);
+                setPosted((old) => ({
+                  ...old,
+                  [key]: { content, created_at },
+                }));
+                change(key, { seen: created_at, unread: false });
+              }}
+            />
+          ) : details ? (
+            <ScrollView contentContainerStyle={{ padding: 18, gap: 16 }}>
+              <Text style={[s.title, { fontSize: 26 }]}>{job.number}</Text>
+              <View style={s.card}>
+                <CalendarDays color={blue} />
+                <View style={{ flex: 1 }}>
+                  <Text style={s.title}>{label(job)}</Text>
+                  <Text style={s.sub}>{date(job)}</Text>
+                </View>
+              </View>
+              <Text style={s.sub}>
+                Field test · {thread.messages.length} private notes. This
+                preview excludes customer details and cannot change the work
+                order.
+              </Text>
+              <Pressable
+                style={[s.pill, { backgroundColor: blue }]}
+                accessibilityRole="button"
+                accessibilityLabel="Open notes"
+                onPress={() => {
+                  direct(false);
+                  show(false);
+                }}
+              >
+                <Text style={s.white}>Open notes</Text>
+              </Pressable>
+            </ScrollView>
+          ) : (
+            <Chat
+              number={job.number}
+              status={label(job)}
+              date={date(job)}
+              onJob={() => show(true)}
+              messages={thread.messages}
+              draft={thread.draft}
+              setMessages={(fn) => {
+                prioritize((old) => [
+                  jobKey(job),
+                  ...old.filter((n) => n !== jobKey(job)),
+                ]);
+                patch((t) => ({ messages: fn(t.messages) }));
+              }}
+              updateDraft={(d) =>
+                patch((t) => ({ draft: { ...t.draft, ...d } }))
+              }
+            />
+          )}
+          {adding &&
+            room &&
+            created &&
+            account &&
+            account.role !== "viewer" && (
+              <QuickAdd
+                role={account.role}
+                business={account.name}
+                jobs={jobs}
+                onStaff={
+                  canStaff && staff?.canWrite
+                    ? () => {
+                        add(false);
+                        staffOpen({ create: true });
+                      }
+                    : undefined
+                }
+                onPick={pick}
+                onClose={() => add(false)}
+                onCreate={async (title, address, date) => {
+                  const signature = JSON.stringify([title, address, date]);
+                  if (attempt.current?.signature !== signature)
+                    attempt.current = { signature, key: room.requestId() };
+                  const result = await room.draft(
+                    title,
+                    address,
+                    date,
+                    attempt.current.key,
+                  );
+                  attempt.current = null;
+                  created(result);
+                  pick(result.id, "Chat");
+                }}
+              />
+            )}
+          {sheet && (
+            <Modal
+              visible
+              transparent
+              animationType="slide"
+              onRequestClose={() => expand(false)}
             >
-              <Text style={s.white}>Open notes</Text>
-            </Pressable>
-          </ScrollView>
-        ) : (
-          <Chat
-            number={job.number}
-            status={label(job)}
-            date={date(job)}
-            onJob={() => show(true)}
-            messages={thread.messages}
-            draft={thread.draft}
-            setMessages={(fn) => {
-              prioritize((old) => [
-                jobKey(job),
-                ...old.filter((n) => n !== jobKey(job)),
-              ]);
-              patch((t) => ({ messages: fn(t.messages) }));
-            }}
-            updateDraft={(d) => patch((t) => ({ draft: { ...t.draft, ...d } }))}
-          />
-        )}
-        {adding && room && created && account && account.role !== "viewer" && (
-          <QuickAdd
-            role={account.role}
-            business={account.name}
-            jobs={jobs}
-            onPick={pick}
-            onClose={() => add(false)}
-            onCreate={async (title, address, date) => {
-              const signature = JSON.stringify([title, address, date]);
-              if (attempt.current?.signature !== signature)
-                attempt.current = { signature, key: room.requestId() };
-              const result = await room.draft(
-                title,
-                address,
-                date,
-                attempt.current.key,
-              );
-              attempt.current = null;
-              created(result);
-              pick(result.id, "Chat");
-            }}
-          />
-        )}
-        {!job && <Navigation active={tab} onChange={switchTab} />}
-      </KeyboardAvoidingView>
+              <View
+                style={{
+                  flex: 1,
+                  justifyContent: "flex-end",
+                  backgroundColor: "#08152677",
+                }}
+              >
+                <Pressable
+                  style={StyleSheet.absoluteFillObject}
+                  accessibilityLabel="Dismiss menu"
+                  onPress={() => expand(false)}
+                />
+                {menu}
+              </View>
+            </Modal>
+          )}
+          {(!job || room) && (
+            <Navigation
+              active={job ? (inChat ? "Chats" : "Jobs") : tab}
+              onChange={navigate}
+            />
+          )}
+        </KeyboardAvoidingView>
+      </SafeAreaView>
     </SafeAreaView>
   );
 }

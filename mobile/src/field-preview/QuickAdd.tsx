@@ -33,6 +33,7 @@ type Props = {
     title?: string;
     property_address?: string | null;
   }[];
+  onStaff?: () => void;
   onPick: (jobId: string, action: "Chat" | "Task") => void;
   onClose: () => void;
   onCreate: (
@@ -66,6 +67,7 @@ export default function QuickAdd({
   business,
   jobs,
   onPick,
+  onStaff,
   onClose,
   onCreate,
 }: Props) {
@@ -255,6 +257,14 @@ export default function QuickAdd({
                       <Text style={s.explanation}>
                         Start a job conversation or add to an existing job.
                       </Text>
+                      {onStaff && (
+                        <Action
+                          label="Staff chat"
+                          hint="Direct or group conversation with your team."
+                          icon={<MessageSquare size={23} color={C.blue} />}
+                          onPress={onStaff}
+                        />
+                      )}
                       {manager && (
                         <Action
                           label="New job chat"

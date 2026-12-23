@@ -1,0 +1,11 @@
+{
+ "owner":"web-lead",
+ "outcome":"Restore the approved chat-first Kirei interface and working job and staff journeys in the authenticated field app.",
+ "scope":"Native inbox, job room, planner, assistant, scoped updates and previously reviewed additive staff conversations. No remote migration or distribution.",
+ "risks":"Membership changes, mixed company and private records, accidental writes and unverified device layout.",
+ "recovery":"Withhold distribution. Keep existing business records and prior field binary intact.",
+ "acceptance":{
+ "Verify scope and branch isolation before remote tests.":["guard","specs"],
+ "Check latest updates, staff participant isolation, navigation from inbox and planner to tasks and materials, viewer restrictions and both platform exports.":["unit","browser","database","build","bundle","typecheck","changed-lint"]
+ }
+}

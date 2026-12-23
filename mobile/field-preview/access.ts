@@ -15,6 +15,8 @@ export type AccountData = {
     property_address: string | null;
     status: string;
     scheduled_date: string | null;
+    created_at?: string;
+    latest?: { content: string; created_at: string } | null;
   }[];
   asOf: string;
 };
@@ -109,9 +111,16 @@ export async function accountJobs(
   const { data } = await client
     .from("work_orders")
     .select(
-      "id,number,title,property_address,status,scheduled_date,assigned_to_profile_id",
+      "id,number,title,property_address,status,scheduled_date,assigned_to_profile_id,created_at,work_order_updates(content,created_at)",
     )
     .eq("business_id", business.id)
+    .eq("work_order_updates.business_id", business.id)
+    .order("created_at", {
+      referencedTable: "work_order_updates",
+      ascending: false,
+    })
+    .order("id", { referencedTable: "work_order_updates" })
+    .limit(1, { referencedTable: "work_order_updates" })
     .order("created_at", { ascending: false })
     .limit(200)
     .throwOnError();
@@ -146,7 +155,18 @@ export async function accountJobs(
     business,
     asOf: new Date().toISOString(),
     jobs: rows.map(
-      ({ id, number, title, property_address, status, scheduled_date }) => ({
+      ({
+        id,
+        number,
+        title,
+        property_address,
+        status,
+        scheduled_date,
+        created_at,
+        work_order_updates,
+      }) => ({
+        created_at,
+        latest: work_order_updates[0] ?? null,
         title,
         property_address,
         id,
