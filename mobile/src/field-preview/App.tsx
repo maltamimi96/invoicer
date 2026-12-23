@@ -92,6 +92,7 @@ type Controls = {
     messaging?: ThreadConfig;
     jobId: string;
     initial: Mode;
+    initialOrder?: string;
     exitGuard?: ExitGuard;
     onSection?: (chat: boolean) => void;
     onJobChange?: (
@@ -228,7 +229,12 @@ function Workspace({
     remember((old) => ({ ...old, [id]: { ...old[id], ...patch } }));
   }
   const attempt = React.useRef<{ signature: string; key: string } | null>(null);
+  const [orderFromChat, setOrderFromChat] = useState<{
+    job: string;
+    text: string;
+  }>();
   function pick(id: string, next: Mode) {
+    setOrderFromChat(undefined);
     add(false);
     assist(false);
     setFocus(undefined);
@@ -363,6 +369,18 @@ function Workspace({
         focus,
         onRead: read,
         navigate: go,
+        orderForJob:
+          room?.purchasing &&
+          (account?.role === "owner" || account?.role === "admin")
+            ? (id, text) => {
+                if (!jobs.some((j) => j.id === id)) return;
+                guarded(() => {
+                  staffOpen(null);
+                  pick(id, "Overview");
+                  setOrderFromChat({ job: id, text });
+                });
+              }
+            : undefined,
         choices: [
           ...destinations,
           ...members.map((m) => ({
@@ -1089,6 +1107,9 @@ function Workspace({
               api={room}
               messaging={messaging}
               initial={mode}
+              initialOrder={
+                orderFromChat?.job === job.id ? orderFromChat.text : undefined
+              }
               renderHeader={jobHeader}
               exitGuard={exitGuard}
               onSection={setInChat}

@@ -1,0 +1,12 @@
+{
+ "outcome":"Allow authorised staff to review an editable preliminary material request from a message.",
+ "scope":"Offline intent classification and extraction. Email composer and native sharing only after review.",
+ "owner":"web-lead",
+ "risks":"Mistaking a cancellation for a request, disclosing a private message or ordering guessed products.",
+ "recovery":"Withhold the client bundle and revert the worksheet. No worksheet schema or automatic transmission.",
+ "acceptance":{
+ "Extract separate quantities and flag uncertain matches without converting cancellations to orders.":["unit","typecheck"],
+ "Review each line and destination before user-initiated copy, share or email draft. Preserve existing single product approval.":["browser","bundle"],
+ "Verify role gates, app checks and deployment isolation for the combined candidate.":["database","guard","specs","build","changed-lint"]
+ }
+}

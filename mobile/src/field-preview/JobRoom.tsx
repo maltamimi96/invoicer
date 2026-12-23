@@ -44,6 +44,7 @@ type Props = {
   messaging?: ThreadConfig;
   api: RoomAPI;
   jobId: string;
+  initialOrder?: string;
   initial: "Chat" | "Overview" | "Task" | "Tasks" | "Materials";
   exitGuard?: ExitGuard;
   onSection?: (chat: boolean) => void;
@@ -135,12 +136,13 @@ function Room({
   renderHeader,
   jobId,
   initial,
+  initialOrder,
   onJobChange,
   onUpdate,
   onSection,
   exitGuard,
 }: Props) {
-  const [orderText, setOrderText] = useState("");
+  const [orderText, setOrderText] = useState(initialOrder || "");
   type Section =
     | "Chat"
     | "Overview"
@@ -283,6 +285,16 @@ function Room({
     setTab(initial === "Task" ? "Tasks" : initial);
     if (initial === "Task") setTaskOpen(true);
   }, [initial]);
+  const openedOrder = useRef(false);
+  useEffect(() => {
+    if (!initialOrder || openedOrder.current || !data) return;
+    openedOrder.current = true;
+    if (data.canAssign && api.purchasing) setTab("Orders");
+    else {
+      setOrderText("");
+      setError("You don’t have permission to prepare orders on this job.");
+    }
+  }, [initialOrder, data, api]);
   async function change(
     label: string,
     action: () => Promise<void>,
@@ -785,8 +797,13 @@ function Room({
       ) : (
         <ScrollView
           key={tab}
+          scrollEnabled={tab !== "Orders"}
           style={s.flex}
-          contentContainerStyle={s.overview}
+          contentContainerStyle={
+            tab === "Orders"
+              ? { flex: 1, backgroundColor: "#101a2a" }
+              : s.overview
+          }
           keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl

@@ -13,7 +13,7 @@ const root = path.resolve(
 );
 const mock = `
 import React from "react"
-export const RefreshControl=()=>null,Modal=({children,visible})=>visible===false?null:children,Image=()=>null,ActivityIndicator=()=>null,useSafeAreaInsets=()=>({bottom:0}),AppState={currentState:"active",addEventListener:(_,fn)=>{listeners.add(fn);return {remove:()=>listeners.delete(fn)}}}
+export const Clipboard={},Share={},Linking={};export const RefreshControl=()=>null,Modal=({children,visible})=>visible===false?null:children,Image=()=>null,ActivityIndicator=()=>null,useSafeAreaInsets=()=>({bottom:0}),AppState={currentState:"active",addEventListener:(_,fn)=>{listeners.add(fn);return {remove:()=>listeners.delete(fn)}}}
 const listeners=new Set()
 window.setState=state=>{AppState.currentState=state;listeners.forEach(fn=>fn(state))}
 export const Alert={alert(a,b,actions){window.dismiss=actions}},StyleSheet={create:s=>s},Platform={OS:"android"},useWindowDimensions=()=>({width:innerWidth,fontScale:1})

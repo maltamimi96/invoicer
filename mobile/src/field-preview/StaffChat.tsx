@@ -1,7 +1,7 @@
 import { Avatar, PersonAvatar, teamItem } from "./Inbox";
 import GlassHeader from "./GlassHeader";
 import type { ThreadConfig } from "../../field-preview/messaging";
-import { useExitGuard, type ExitGuard } from "./ScreenSafety";
+import { PrivateSheet, useExitGuard, type ExitGuard } from "./ScreenSafety";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -142,7 +142,10 @@ function Chat({
     ),
     !!busy || rich.saving,
   );
+  const [orderSource, setOrderSource] = useState("");
+  const [jobQuery, filterJobs] = useState("");
   function wipe() {
+    setOrderSource("");
     setDirectory(null);
     setMessages([]);
     setDrafts({});
@@ -195,6 +198,7 @@ function Chat({
         });
         setSelected(null);
         selectedRef.current = null;
+        setOrderSource("");
         setManaging(false);
         setDetailsOpen(false);
         setRevokeId(null);
@@ -373,6 +377,85 @@ function Chat({
     ) || [];
   return (
     <View style={s.root}>
+      {orderSource && thread && messaging?.orderForJob && !stale ? (
+        <PrivateSheet
+          visible
+          animationType="slide"
+          onRequestClose={() => setOrderSource("")}
+        >
+          <View
+            style={{
+              flex: 1,
+              paddingHorizontal: 18,
+              paddingTop: 54,
+              gap: 12,
+              backgroundColor: "#f4f7fb",
+            }}
+          >
+            <Button label="Cancel" onPress={() => setOrderSource("")} />
+            <Text style={{ fontSize: 22, fontWeight: "700", color: "#14233c" }}>
+              Choose a job
+            </Text>
+            <Text style={{ color: "#435775", lineHeight: 20 }}>
+              Only you see this draft. The message stays in this chat.
+            </Text>
+            <TextInput
+              value={jobQuery}
+              onChangeText={filterJobs}
+              placeholder="Find a job"
+              accessibilityLabel="Find a job for this order"
+              style={{
+                backgroundColor: "#fff",
+                color: "#162339",
+                fontSize: 16,
+                padding: 14,
+                borderRadius: 16,
+              }}
+            />
+            <ScrollView keyboardShouldPersistTaps="handled">
+              {messaging.destinations
+                .filter(
+                  (t) =>
+                    t.kind === "job" &&
+                    (t.label + " " + t.hint)
+                      .toLowerCase()
+                      .includes(jobQuery.toLowerCase().trim()),
+                )
+                .map((t) => (
+                  <Pressable
+                    key={t.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={"Prepare order for " + t.label}
+                    disabled={disabled}
+                    style={{
+                      padding: 16,
+                      marginBottom: 6,
+                      backgroundColor: "#fff",
+                      borderRadius: 14,
+                    }}
+                    onPress={() => {
+                      setOrderSource("");
+                      messaging.orderForJob?.(t.id, orderSource);
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: "#15253a",
+                        fontSize: 16,
+                        fontWeight: "600",
+                      }}
+                    >
+                      {t.label}
+                    </Text>
+                    <Text style={{ color: "#526681", marginTop: 4 }}>
+                      {t.hint}
+                    </Text>
+                  </Pressable>
+                ))}
+            </ScrollView>
+          </View>
+        </PrivateSheet>
+      ) : null}
       {selected && !creating ? (
         <GlassHeader
           title={thread?.title || "Conversation"}
@@ -784,7 +867,16 @@ function Chat({
                 reply_id: m.reply_to_id,
               }))}
               writable={api.canWrite}
-              disabled={disabled || detailsOpen}
+              disabled={disabled || detailsOpen || !!orderSource}
+              prepareOrder={
+                messaging.orderForJob &&
+                messaging.destinations.some((t) => t.kind === "job")
+                  ? (text) => {
+                      filterJobs("");
+                      setOrderSource(text);
+                    }
+                  : undefined
+              }
               loading={loading}
               refresh={() => refresh(selectedRef.current, false, true)}
               extra={[]}

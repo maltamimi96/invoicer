@@ -100,6 +100,7 @@ export type MessagingContext = {
   focus?: { target: Target; id: string };
   onRead: (ids: string[]) => void;
   navigate: (to: Target) => void;
+  orderForJob?: (id: string, text: string) => void;
 };
 const extension: Record<string, string> = {
   "image/jpeg": "jpg",

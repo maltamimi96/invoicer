@@ -1,3 +1,6 @@
+import { materialIntent } from "./materialIntent";
+import OrderWorksheet from "./OrderWorksheet";
+import { extractOrder } from "./orderExtraction";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -112,7 +115,18 @@ function Purchases({
   onChanged,
   onDenied,
 }: Props) {
-  const parsed = parsePurchaseSeed(seed),
+  const [worksheet, setWorksheet] = useState(false);
+  const parsed = React.useMemo(() => {
+      // Never treat a cancellation, changed quantity or multiple items as a
+      // single purchase. Fall back to the review sheet before pre-filling.
+      if (
+        !seed ||
+        materialIntent(seed) !== "request" ||
+        extractOrder(seed, []).length !== 1
+      )
+        return { quantity: null, term: "" };
+      return parsePurchaseSeed(seed);
+    }, [seed]),
     [data, setData] = useState<PurchaseSnapshot | null>(null),
     [productId, setProduct] = useState(""),
     [requested, setRequested] = useState(
@@ -153,6 +167,7 @@ function Purchases({
     setReceipts({});
     setOrderDates({});
     setReviewing(false);
+    setWorksheet(false);
     setPending(null);
     setNotice("");
     setSearch("");
@@ -174,6 +189,13 @@ function Purchases({
       setError("");
       if (!seeded.current) {
         seeded.current = true;
+        if (
+          seed &&
+          (!parsed.quantity || !suggestedProduct(next.products, parsed.term))
+        ) {
+          setWorksheet(true);
+          return;
+        }
         const pick = suggestedProduct(next.products, parsed.term);
         if (pick) setProduct(pick);
         else if (next.products.length === 1) setProduct(next.products[0].id);
@@ -303,548 +325,580 @@ function Purchases({
   const productName = (id: string) =>
     data.products.find((p) => p.id === id)?.name || "Product unavailable";
   return (
-    <ScrollView
-      style={s.root}
-      contentContainerStyle={s.content}
-      keyboardShouldPersistTaps="handled"
-    >
-      <View style={s.row}>
-        <View style={s.grow}>
-          <Text style={s.eyebrow}>MATERIALS & PURCHASING</Text>
-          <Text style={s.heading}>Plan the next delivery</Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Refresh purchasing"
-          disabled={busy}
-          onPress={() => void load()}
-          style={s.icon}
-        >
-          <RefreshCw size={20} color="#b9cef2" />
-        </Pressable>
-      </View>
-      {pending && !reviewing && (
-        <View style={s.card}>
-          <Text style={s.hint}>
-            A change is waiting for confirmation. Retry it before making another
-            change.
-          </Text>
-          <Button
-            label="Review pending change"
-            onPress={() => setReviewing(true)}
-          />
-        </View>
-      )}
-      {!!notice && (
-        <Text accessibilityLiveRegion="polite" style={s.success}>
-          {notice}
-        </Text>
-      )}
-      {!!error && !pending && (
-        <Text accessibilityRole="alert" style={s.error}>
-          {error}
-        </Text>
-      )}
-      <View style={s.costs}>
-        {[
-          ["Drafts", costs.draft],
-          ["Committed", costs.committed],
-          ["Received", costs.received],
-        ].map(([label, value]) => (
-          <View key={label} style={s.grow}>
-            <Text style={s.meta}>{label}</Text>
-            <Text style={s.cost}>{money(Number(value))}</Text>
-          </View>
-        ))}
-      </View>
-      <Text style={s.hint}>
-        Received value and remaining commitments are separate. Stock use is not
-        added again.
-      </Text>
-      <View style={s.card}>
-        <View style={s.row}>
-          <Package size={20} color="#9dbcf5" />
-          <Text style={s.section}>Choose stock</Text>
-        </View>
-        {!!seed && <Text style={s.hint}>From chat: {seed.slice(0, 240)}</Text>}
-        <Field
-          label="Find a product"
-          value={search}
-          change={setSearch}
-          disabled={blocked}
+    <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, display: worksheet ? "flex" : "none" }}>
+        <OrderWorksheet
+          source={seed || ""}
+          products={data.products}
+          disabled={blocked || !worksheet}
+          onClose={() => setWorksheet(false)}
+          onUse={(line) => {
+            if (blocked || !line.productId) return;
+            setProduct(line.productId);
+            setRequested(line.quantity);
+            setOffer("");
+            setUsage("");
+            setWorksheet(false);
+            setNotice(
+              "Reviewed line selected. Check supplier, specifications and delivery before saving a separate product draft. No order has been placed.",
+            );
+          }}
         />
-        {!data.products.length && (
-          <Text style={s.hint}>
-            No stock products are available. Add products in the product
-            catalogue first.
+      </View>
+      <ScrollView
+        style={[s.root, worksheet && { display: "none" }]}
+        contentContainerStyle={s.content}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={s.row}>
+          <View style={s.grow}>
+            <Text style={s.eyebrow}>MATERIALS & PURCHASING</Text>
+            <Text style={s.heading}>Plan the next delivery</Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Refresh purchasing"
+            disabled={busy}
+            onPress={() => void load()}
+            style={s.icon}
+          >
+            <RefreshCw size={20} color="#b9cef2" />
+          </Pressable>
+        </View>
+        <Button
+          label="Preliminary order worksheet"
+          disabled={blocked}
+          onPress={() => setWorksheet(true)}
+        />
+        {pending && !reviewing && (
+          <View style={s.card}>
+            <Text style={s.hint}>
+              A change is waiting for confirmation. Retry it before making
+              another change.
+            </Text>
+            <Button
+              label="Review pending change"
+              onPress={() => setReviewing(true)}
+            />
+          </View>
+        )}
+        {!!notice && (
+          <Text accessibilityLiveRegion="polite" style={s.success}>
+            {notice}
           </Text>
         )}
-        {data.products
-          .filter((p) =>
-            `${p.name} ${p.sku || ""}`
-              .toLowerCase()
-              .includes(search.toLowerCase()),
-          )
-          .map((p) => (
-            <Pressable
-              key={p.id}
-              accessibilityRole="button"
-              accessibilityLabel={`Select ${p.name}`}
-              accessibilityState={{
-                selected: p.id === productId,
-                disabled: blocked,
-              }}
-              disabled={blocked}
-              onPress={() => {
-                setProduct(p.id);
-                setOffer("");
-                setUsage("");
-              }}
-              style={[s.product, p.id === productId && s.selected]}
-            >
-              <View style={s.grow}>
-                <Text style={s.title}>{p.name}</Text>
-                <Text style={s.meta}>
-                  {p.sku ? `${p.sku} · ` : ""}
-                  {p.stock} {p.unit || "units"} available
-                </Text>
-              </View>
-              {p.id === productId && <Check size={20} color="#b2cbff" />}
-            </Pressable>
+        {!!error && !pending && (
+          <Text accessibilityRole="alert" style={s.error}>
+            {error}
+          </Text>
+        )}
+        <View style={s.costs}>
+          {[
+            ["Drafts", costs.draft],
+            ["Committed", costs.committed],
+            ["Received", costs.received],
+          ].map(([label, value]) => (
+            <View key={label} style={s.grow}>
+              <Text style={s.meta}>{label}</Text>
+              <Text style={s.cost}>{money(Number(value))}</Text>
+            </View>
           ))}
-      </View>
-      {product && plan && (
-        <>
-          <View style={s.card}>
-            <Text style={s.section}>{product.name}</Text>
-            <Field
-              label={`Quantity needed (${product.unit || "units"})`}
-              value={requested}
-              change={setRequested}
-              numeric
-              disabled={blocked}
-            />
-            {!!requested && wanted === null && (
-              <Text style={s.error}>
-                Enter a positive quantity, with up to 3 decimal places.
-              </Text>
-            )}
-            <View style={s.split}>
-              <View style={s.grow}>
-                <Text style={s.meta}>Available now</Text>
-                <Text style={s.number}>{plan.stock}</Text>
-              </View>
-              <View style={s.grow}>
-                <Text style={s.meta}>Planned / on order</Text>
-                <Text style={s.number}>{plan.outstanding}</Text>
-              </View>
-              <View style={s.grow}>
-                <Text style={s.meta}>Still needed</Text>
-                <Text style={[s.number, { color: "#a7c6ff" }]}>
-                  {wanted === null ? "—" : plan.missing}
-                </Text>
-              </View>
-            </View>
-            <Text style={s.hint}>
-              Includes outstanding drafts and orders for this job. Current stock
-              includes received deliveries.
-            </Text>
+        </View>
+        <Text style={s.hint}>
+          Received value and remaining commitments are separate. Stock use is
+          not added again.
+        </Text>
+        <View style={s.card}>
+          <View style={s.row}>
+            <Package size={20} color="#9dbcf5" />
+            <Text style={s.section}>Choose stock</Text>
           </View>
-          <View style={s.card}>
-            <View style={s.row}>
-              <Text style={[s.section, s.grow]}>Compare suppliers</Text>
-              <Button
-                label={offerForm ? "Close price form" : "Add price"}
-                disabled={blocked}
-                onPress={() => setOfferForm(!offerForm)}
-              />
-            </View>
-            {!offers.length && (
-              <Text style={s.hint}>
-                No supplier prices recorded for this product.
-              </Text>
-            )}
-            {offers.map((o, i) => (
+          {!!seed && (
+            <Text style={s.hint}>From chat: {seed.slice(0, 240)}</Text>
+          )}
+          <Field
+            label="Find a product"
+            value={search}
+            change={setSearch}
+            disabled={blocked}
+          />
+          {!data.products.length && (
+            <Text style={s.hint}>
+              No stock products are available. Add products in the product
+              catalogue first.
+            </Text>
+          )}
+          {data.products
+            .filter((p) =>
+              `${p.name} ${p.sku || ""}`
+                .toLowerCase()
+                .includes(search.toLowerCase()),
+            )
+            .map((p) => (
               <Pressable
-                key={o.id}
+                key={p.id}
                 accessibilityRole="button"
-                accessibilityLabel={`Choose supplier ${o.supplier}`}
+                accessibilityLabel={`Select ${p.name}`}
                 accessibilityState={{
-                  selected: offer?.id === o.id,
+                  selected: p.id === productId,
                   disabled: blocked,
                 }}
                 disabled={blocked}
-                onPress={() => setOffer(o.id)}
-                style={[s.product, offer?.id === o.id && s.selected]}
+                onPress={() => {
+                  setProduct(p.id);
+                  setOffer("");
+                  setUsage("");
+                }}
+                style={[s.product, p.id === productId && s.selected]}
               >
                 <View style={s.grow}>
-                  <Text style={s.title}>{o.supplier}</Text>
+                  <Text style={s.title}>{p.name}</Text>
                   <Text style={s.meta}>
-                    {o.lead_days === null
-                      ? "Lead time not recorded"
-                      : `${o.lead_days} day${o.lead_days === 1 ? "" : "s"} lead time`}
-                    {i === 0 ? " · Lowest recorded price" : ""}
+                    {p.sku ? `${p.sku} · ` : ""}
+                    {p.stock} {p.unit || "units"} available
                   </Text>
                 </View>
-                <View>
-                  <Text style={s.cost}>{money(o.unit_cost)}</Text>
-                  <Text style={s.meta}>per {product.unit || "unit"}</Text>
-                </View>
+                {p.id === productId && <Check size={20} color="#b2cbff" />}
               </Pressable>
             ))}
-            {offerForm && (
-              <View style={s.form}>
-                <Field
-                  label="Supplier name"
-                  value={supplier}
-                  change={setSupplier}
-                  disabled={blocked}
-                />
-                <Field
-                  label={`Unit price (${currency})`}
-                  value={price}
-                  change={setPrice}
-                  numeric
-                  disabled={blocked}
-                />
-                <Field
-                  label="Lead time (days)"
-                  value={lead}
-                  change={setLead}
-                  numeric
-                  disabled={blocked}
-                />
-                <Button
-                  label="Save supplier price"
-                  primary
-                  disabled={
-                    blocked ||
-                    !supplier.trim() ||
-                    supplier.trim().length > 160 ||
-                    quantity(price, true) === null ||
-                    !/^\d+$/.test(lead) ||
-                    Number(lead) > 365
-                  }
-                  onPress={() =>
-                    ask(
-                      "offer",
-                      {
-                        product_id: product.id,
-                        supplier: supplier.trim(),
-                        unit_cost: quantity(price, true),
-                        lead_days: Number(lead),
-                      },
-                      "Save supplier price?",
-                      `${supplier.trim()} · ${money(Number(price))} per ${product.unit || "unit"} · ${lead} days`,
-                    )
-                  }
-                />
-              </View>
-            )}
-            <Field
-              label="Delivery date (YYYY-MM-DD, optional)"
-              value={due}
-              change={setDue}
-              disabled={blocked}
-            />
-            {!validDue(due) && (
-              <Text style={s.error}>Enter a valid calendar date.</Text>
-            )}
-            {wanted !== null && plan.missing === 0 && (
-              <Text style={s.success}>
-                Stock and planned orders cover this quantity.
-              </Text>
-            )}
-            {offer && wanted !== null && plan.missing > 0 && (
-              <Text style={s.total}>
-                {plan.missing} {product.unit || "units"} ×{" "}
-                {money(offer.unit_cost)} ={" "}
-                {money(plan.missing * offer.unit_cost)}
-              </Text>
-            )}
-            <Button
-              label="Create order draft"
-              primary
-              disabled={
-                blocked ||
-                !offer ||
-                wanted === null ||
-                plan.missing <= 0 ||
-                !validDue(due)
-              }
-              onPress={() =>
-                offer &&
-                ask(
-                  "draft",
-                  {
-                    offer_id: offer.id,
-                    quantity: plan.missing,
-                    due_date: due || null,
-                  },
-                  "Create order draft?",
-                  `${plan.missing} ${product.unit || "units"} of ${product.name} from ${offer.supplier} · ${money(plan.missing * offer.unit_cost)}. Approval is still required.`,
-                )
-              }
-            />
-          </View>
-          <View style={s.card}>
-            <View style={s.row}>
-              <ArrowDownToLine size={20} color="#9dbcf5" />
-              <Text style={s.section}>Log stock used on this job</Text>
-            </View>
-            <Text style={s.hint}>
-              This reduces available stock. It does not create another purchase.
-            </Text>
-            <Field
-              label={`Quantity used (${product.unit || "units"})`}
-              value={usage}
-              change={setUsage}
-              numeric
-              disabled={blocked}
-            />
-            <Button
-              label="Record stock use"
-              disabled={
-                blocked ||
-                quantity(usage) === null ||
-                !canUse(product.stock, Number(usage))
-              }
-              onPress={() =>
-                ask(
-                  "use",
-                  { product_id: product.id, quantity: Number(usage) },
-                  "Record stock use?",
-                  `Use ${usage} ${product.unit || "units"} of ${product.name}. ${Math.max(0, product.stock - Number(usage))} will remain in stock.`,
-                )
-              }
-            />
-            {quantity(usage) !== null && Number(usage) > product.stock && (
-              <Text style={s.error}>Usage exceeds available stock.</Text>
-            )}
-          </View>
-        </>
-      )}
-      <Text style={s.heading}>Orders for this job</Text>
-      {!data.orders.length && (
-        <Text style={s.hint}>No purchase orders recorded.</Text>
-      )}
-      {data.orders.map((o) => {
-        const amount = quantity(receipts[o.id] || ""),
-          balance = remaining(o);
-        return (
-          <View key={o.id} style={s.card}>
-            <View style={s.row}>
-              <Truck size={20} color="#9dbcf5" />
-              <View style={s.grow}>
-                <Text style={s.title}>{o.reference || "Purchase order"}</Text>
-                <Text style={s.meta}>
-                  {o.status[0].toUpperCase() + o.status.slice(1)} · {o.supplier}
-                </Text>
-              </View>
-            </View>
-            <Text style={s.section}>{productName(o.product_id)}</Text>
-            <Text style={s.hint}>
-              {o.received} of {o.quantity} received · {balance} remaining
-            </Text>
-            <Text style={s.total}>
-              {money(o.unit_cost)} per unit · {money(o.quantity * o.unit_cost)}{" "}
-              order value
-            </Text>
-            <Text style={s.meta}>
-              {o.due_date ? `Due ${o.due_date}` : "No delivery date recorded"}
-            </Text>
-            {o.status === "draft" && (
-              <Button
-                label="Approve order"
-                primary
+        </View>
+        {product && plan && (
+          <>
+            <View style={s.card}>
+              <Text style={s.section}>{product.name}</Text>
+              <Field
+                label={`Quantity needed (${product.unit || "units"})`}
+                value={requested}
+                change={setRequested}
+                numeric
                 disabled={blocked}
-                onPress={() =>
-                  ask(
-                    "approve",
-                    { order_id: o.id },
-                    "Approve order?",
-                    `Approve ${o.reference || productName(o.product_id)} for ${money(o.quantity * o.unit_cost)}. This does not contact the supplier.`,
-                  )
-                }
               />
-            )}
-            {o.status === "approved" && (
-              <View style={s.form}>
-                <Field
-                  label={`Placement delivery date for ${o.reference || o.id.slice(0, 8)} (optional)`}
-                  value={orderDates[o.id] ?? o.due_date ?? ""}
-                  change={(v) =>
-                    setOrderDates((prev) => ({ ...prev, [o.id]: v }))
-                  }
-                  disabled={blocked}
-                />
-                {!validDue(orderDates[o.id] ?? o.due_date ?? "") && (
-                  <Text style={s.error}>Enter a valid date as YYYY-MM-DD.</Text>
-                )}
+              {!!requested && wanted === null && (
+                <Text style={s.error}>
+                  Enter a positive quantity, with up to 3 decimal places.
+                </Text>
+              )}
+              <View style={s.split}>
+                <View style={s.grow}>
+                  <Text style={s.meta}>Available now</Text>
+                  <Text style={s.number}>{plan.stock}</Text>
+                </View>
+                <View style={s.grow}>
+                  <Text style={s.meta}>Planned / on order</Text>
+                  <Text style={s.number}>{plan.outstanding}</Text>
+                </View>
+                <View style={s.grow}>
+                  <Text style={s.meta}>Still needed</Text>
+                  <Text style={[s.number, { color: "#a7c6ff" }]}>
+                    {wanted === null ? "—" : plan.missing}
+                  </Text>
+                </View>
+              </View>
+              <Text style={s.hint}>
+                Includes outstanding drafts and orders for this job. Current
+                stock includes received deliveries.
+              </Text>
+            </View>
+            <View style={s.card}>
+              <View style={s.row}>
+                <Text style={[s.section, s.grow]}>Compare suppliers</Text>
                 <Button
-                  label="Record order placed"
-                  primary
-                  disabled={
-                    blocked || !validDue(orderDates[o.id] ?? o.due_date ?? "")
-                  }
-                  onPress={() =>
-                    ask(
-                      "ordered",
-                      {
-                        order_id: o.id,
-                        ...((orderDates[o.id] ?? o.due_date)
-                          ? { due_date: orderDates[o.id] ?? o.due_date }
-                          : {}),
-                      },
-                      "Record manual placement?",
-                      `Confirm you already placed this order with ${o.supplier}. Kirei does not send it to the supplier.${(orderDates[o.id] ?? o.due_date) ? ` Delivery date: ${orderDates[o.id] ?? o.due_date}.` : ""}`,
-                    )
-                  }
+                  label={offerForm ? "Close price form" : "Add price"}
+                  disabled={blocked}
+                  onPress={() => setOfferForm(!offerForm)}
                 />
               </View>
-            )}
-            {["ordered", "partial"].includes(o.status) && (
-              <View style={s.form}>
-                <Field
-                  label={`Receipt quantity for ${o.reference || o.id.slice(0, 8)}`}
-                  value={receipts[o.id] || ""}
-                  change={(v) =>
-                    setReceipts((prev) => ({ ...prev, [o.id]: v }))
-                  }
-                  numeric
+              {!offers.length && (
+                <Text style={s.hint}>
+                  No supplier prices recorded for this product.
+                </Text>
+              )}
+              {offers.map((o, i) => (
+                <Pressable
+                  key={o.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Choose supplier ${o.supplier}`}
+                  accessibilityState={{
+                    selected: offer?.id === o.id,
+                    disabled: blocked,
+                  }}
                   disabled={blocked}
-                />
-                <View style={s.row}>
-                  <Button
-                    label="Fill remaining quantity"
+                  onPress={() => setOffer(o.id)}
+                  style={[s.product, offer?.id === o.id && s.selected]}
+                >
+                  <View style={s.grow}>
+                    <Text style={s.title}>{o.supplier}</Text>
+                    <Text style={s.meta}>
+                      {o.lead_days === null
+                        ? "Lead time not recorded"
+                        : `${o.lead_days} day${o.lead_days === 1 ? "" : "s"} lead time`}
+                      {i === 0 ? " · Lowest recorded price" : ""}
+                    </Text>
+                  </View>
+                  <View>
+                    <Text style={s.cost}>{money(o.unit_cost)}</Text>
+                    <Text style={s.meta}>per {product.unit || "unit"}</Text>
+                  </View>
+                </Pressable>
+              ))}
+              {offerForm && (
+                <View style={s.form}>
+                  <Field
+                    label="Supplier name"
+                    value={supplier}
+                    change={setSupplier}
                     disabled={blocked}
-                    onPress={() =>
-                      setReceipts((prev) => ({
-                        ...prev,
-                        [o.id]: String(balance),
-                      }))
-                    }
+                  />
+                  <Field
+                    label={`Unit price (${currency})`}
+                    value={price}
+                    change={setPrice}
+                    numeric
+                    disabled={blocked}
+                  />
+                  <Field
+                    label="Lead time (days)"
+                    value={lead}
+                    change={setLead}
+                    numeric
+                    disabled={blocked}
                   />
                   <Button
-                    label="Record receipt"
+                    label="Save supplier price"
                     primary
                     disabled={
-                      blocked || amount === null || !canReceive(o, amount)
+                      blocked ||
+                      !supplier.trim() ||
+                      supplier.trim().length > 160 ||
+                      quantity(price, true) === null ||
+                      !/^\d+$/.test(lead) ||
+                      Number(lead) > 365
                     }
                     onPress={() =>
                       ask(
-                        "receive",
-                        { order_id: o.id, quantity: amount },
-                        "Confirm goods received?",
-                        `Record ${amount} units received from ${o.supplier}. Check the goods first; stock will increase by this quantity.`,
+                        "offer",
+                        {
+                          product_id: product.id,
+                          supplier: supplier.trim(),
+                          unit_cost: quantity(price, true),
+                          lead_days: Number(lead),
+                        },
+                        "Save supplier price?",
+                        `${supplier.trim()} · ${money(Number(price))} per ${product.unit || "unit"} · ${lead} days`,
                       )
                     }
                   />
                 </View>
-                {amount !== null && amount > balance && (
-                  <Text style={s.error}>
-                    Receipt exceeds the remaining order quantity.
-                  </Text>
-                )}
+              )}
+              <Field
+                label="Delivery date (YYYY-MM-DD, optional)"
+                value={due}
+                change={setDue}
+                disabled={blocked}
+              />
+              {!validDue(due) && (
+                <Text style={s.error}>Enter a valid calendar date.</Text>
+              )}
+              {wanted !== null && plan.missing === 0 && (
+                <Text style={s.success}>
+                  Stock and planned orders cover this quantity.
+                </Text>
+              )}
+              {offer && wanted !== null && plan.missing > 0 && (
+                <Text style={s.total}>
+                  {plan.missing} {product.unit || "units"} ×{" "}
+                  {money(offer.unit_cost)} ={" "}
+                  {money(plan.missing * offer.unit_cost)}
+                </Text>
+              )}
+              <Button
+                label="Create order draft"
+                primary
+                disabled={
+                  blocked ||
+                  !offer ||
+                  wanted === null ||
+                  plan.missing <= 0 ||
+                  !validDue(due)
+                }
+                onPress={() =>
+                  offer &&
+                  ask(
+                    "draft",
+                    {
+                      offer_id: offer.id,
+                      quantity: plan.missing,
+                      due_date: due || null,
+                    },
+                    "Create order draft?",
+                    `${plan.missing} ${product.unit || "units"} of ${product.name} from ${offer.supplier} · ${money(plan.missing * offer.unit_cost)}. Approval is still required.`,
+                  )
+                }
+              />
+            </View>
+            <View style={s.card}>
+              <View style={s.row}>
+                <ArrowDownToLine size={20} color="#9dbcf5" />
+                <Text style={s.section}>Log stock used on this job</Text>
               </View>
-            )}
-            {["draft", "approved", "ordered"].includes(o.status) &&
-              o.received === 0 && (
+              <Text style={s.hint}>
+                This reduces available stock. It does not create another
+                purchase.
+              </Text>
+              <Field
+                label={`Quantity used (${product.unit || "units"})`}
+                value={usage}
+                change={setUsage}
+                numeric
+                disabled={blocked}
+              />
+              <Button
+                label="Record stock use"
+                disabled={
+                  blocked ||
+                  quantity(usage) === null ||
+                  !canUse(product.stock, Number(usage))
+                }
+                onPress={() =>
+                  ask(
+                    "use",
+                    { product_id: product.id, quantity: Number(usage) },
+                    "Record stock use?",
+                    `Use ${usage} ${product.unit || "units"} of ${product.name}. ${Math.max(0, product.stock - Number(usage))} will remain in stock.`,
+                  )
+                }
+              />
+              {quantity(usage) !== null && Number(usage) > product.stock && (
+                <Text style={s.error}>Usage exceeds available stock.</Text>
+              )}
+            </View>
+          </>
+        )}
+        <Text style={s.heading}>Orders for this job</Text>
+        {!data.orders.length && (
+          <Text style={s.hint}>No purchase orders recorded.</Text>
+        )}
+        {data.orders.map((o) => {
+          const amount = quantity(receipts[o.id] || ""),
+            balance = remaining(o);
+          return (
+            <View key={o.id} style={s.card}>
+              <View style={s.row}>
+                <Truck size={20} color="#9dbcf5" />
+                <View style={s.grow}>
+                  <Text style={s.title}>{o.reference || "Purchase order"}</Text>
+                  <Text style={s.meta}>
+                    {o.status[0].toUpperCase() + o.status.slice(1)} ·{" "}
+                    {o.supplier}
+                  </Text>
+                </View>
+              </View>
+              <Text style={s.section}>{productName(o.product_id)}</Text>
+              <Text style={s.hint}>
+                {o.received} of {o.quantity} received · {balance} remaining
+              </Text>
+              <Text style={s.total}>
+                {money(o.unit_cost)} per unit ·{" "}
+                {money(o.quantity * o.unit_cost)} order value
+              </Text>
+              <Text style={s.meta}>
+                {o.due_date ? `Due ${o.due_date}` : "No delivery date recorded"}
+              </Text>
+              {o.status === "draft" && (
                 <Button
-                  label="Cancel order"
+                  label="Approve order"
+                  primary
                   disabled={blocked}
                   onPress={() =>
                     ask(
-                      "cancel",
+                      "approve",
                       { order_id: o.id },
-                      "Cancel this order?",
-                      `Cancel ${o.reference || productName(o.product_id)} in Kirei. If placed, arrange cancellation with ${o.supplier} separately.`,
+                      "Approve order?",
+                      `Approve ${o.reference || productName(o.product_id)} for ${money(o.quantity * o.unit_cost)}. This does not contact the supplier.`,
                     )
                   }
                 />
               )}
-          </View>
-        );
-      })}
-      <Text style={s.heading}>Stock movement history</Text>
-      {!data.movements.length && (
-        <Text style={s.hint}>No stock movements recorded for this job.</Text>
-      )}
-      {data.movements.map((m) => (
-        <View key={m.id} style={s.movement}>
-          <View style={s.grow}>
-            <Text style={s.title}>{productName(m.product_id)}</Text>
-            <Text style={s.meta}>
-              {m.reason.replace(/_/g, " ")} ·{" "}
-              {new Date(m.created_at).toLocaleString()}
-            </Text>
-            {!!m.note && <Text style={s.hint}>{m.note}</Text>}
-          </View>
-          <Text
-            style={[s.cost, { color: m.delta < 0 ? "#ffc09e" : "#a6dfc7" }]}
-          >
-            {m.delta > 0 ? "+" : ""}
-            {m.delta}
-          </Text>
-        </View>
-      ))}
-      <PrivateSheet
-        visible={!!pending && reviewing}
-        transparent
-        animationType="slide"
-        onRequestClose={() => {
-          if (!busy) {
-            setReviewing(false);
-            if (!pending?.attempted) setPending(null);
-          }
-        }}
-      >
-        <View style={s.scrim}>
-          <ScrollView
-            style={s.sheet}
-            contentContainerStyle={s.sheetContent}
-            keyboardShouldPersistTaps="handled"
-          >
-            <Text style={s.heading}>{pending?.title}</Text>
-            <Text style={s.hint}>{pending?.summary}</Text>
-            {!!error && (
-              <Text accessibilityRole="alert" style={s.error}>
-                {error}
+              {o.status === "approved" && (
+                <View style={s.form}>
+                  <Field
+                    label={`Placement delivery date for ${o.reference || o.id.slice(0, 8)} (optional)`}
+                    value={orderDates[o.id] ?? o.due_date ?? ""}
+                    change={(v) =>
+                      setOrderDates((prev) => ({ ...prev, [o.id]: v }))
+                    }
+                    disabled={blocked}
+                  />
+                  {!validDue(orderDates[o.id] ?? o.due_date ?? "") && (
+                    <Text style={s.error}>
+                      Enter a valid date as YYYY-MM-DD.
+                    </Text>
+                  )}
+                  <Button
+                    label="Record order placed"
+                    primary
+                    disabled={
+                      blocked || !validDue(orderDates[o.id] ?? o.due_date ?? "")
+                    }
+                    onPress={() =>
+                      ask(
+                        "ordered",
+                        {
+                          order_id: o.id,
+                          ...((orderDates[o.id] ?? o.due_date)
+                            ? { due_date: orderDates[o.id] ?? o.due_date }
+                            : {}),
+                        },
+                        "Record manual placement?",
+                        `Confirm you already placed this order with ${o.supplier}. Kirei does not send it to the supplier.${(orderDates[o.id] ?? o.due_date) ? ` Delivery date: ${orderDates[o.id] ?? o.due_date}.` : ""}`,
+                      )
+                    }
+                  />
+                </View>
+              )}
+              {["ordered", "partial"].includes(o.status) && (
+                <View style={s.form}>
+                  <Field
+                    label={`Receipt quantity for ${o.reference || o.id.slice(0, 8)}`}
+                    value={receipts[o.id] || ""}
+                    change={(v) =>
+                      setReceipts((prev) => ({ ...prev, [o.id]: v }))
+                    }
+                    numeric
+                    disabled={blocked}
+                  />
+                  <View style={s.row}>
+                    <Button
+                      label="Fill remaining quantity"
+                      disabled={blocked}
+                      onPress={() =>
+                        setReceipts((prev) => ({
+                          ...prev,
+                          [o.id]: String(balance),
+                        }))
+                      }
+                    />
+                    <Button
+                      label="Record receipt"
+                      primary
+                      disabled={
+                        blocked || amount === null || !canReceive(o, amount)
+                      }
+                      onPress={() =>
+                        ask(
+                          "receive",
+                          { order_id: o.id, quantity: amount },
+                          "Confirm goods received?",
+                          `Record ${amount} units received from ${o.supplier}. Check the goods first; stock will increase by this quantity.`,
+                        )
+                      }
+                    />
+                  </View>
+                  {amount !== null && amount > balance && (
+                    <Text style={s.error}>
+                      Receipt exceeds the remaining order quantity.
+                    </Text>
+                  )}
+                </View>
+              )}
+              {["draft", "approved", "ordered"].includes(o.status) &&
+                o.received === 0 && (
+                  <Button
+                    label="Cancel order"
+                    disabled={blocked}
+                    onPress={() =>
+                      ask(
+                        "cancel",
+                        { order_id: o.id },
+                        "Cancel this order?",
+                        `Cancel ${o.reference || productName(o.product_id)} in Kirei. If placed, arrange cancellation with ${o.supplier} separately.`,
+                      )
+                    }
+                  />
+                )}
+            </View>
+          );
+        })}
+        <Text style={s.heading}>Stock movement history</Text>
+        {!data.movements.length && (
+          <Text style={s.hint}>No stock movements recorded for this job.</Text>
+        )}
+        {data.movements.map((m) => (
+          <View key={m.id} style={s.movement}>
+            <View style={s.grow}>
+              <Text style={s.title}>{productName(m.product_id)}</Text>
+              <Text style={s.meta}>
+                {m.reason.replace(/_/g, " ")} ·{" "}
+                {new Date(m.created_at).toLocaleString()}
               </Text>
-            )}
-            <Button
-              label={
-                busy
-                  ? "Saving…"
-                  : pending?.attempted
-                    ? "Retry same request"
-                    : "Confirm"
-              }
-              disabled={busy}
-              primary
-              onPress={() => void confirm()}
-            />
-            {!pending?.attempted && (
-              <Button
-                label="Keep editing"
-                disabled={busy}
-                onPress={() => setPending(null)}
-              />
-            )}
-            {pending?.attempted && (
-              <Button
-                label="Close review"
-                disabled={busy}
-                onPress={() => setReviewing(false)}
-              />
-            )}
-            <Text style={s.meta}>
-              Changes apply to this job and shared stock.
+              {!!m.note && <Text style={s.hint}>{m.note}</Text>}
+            </View>
+            <Text
+              style={[s.cost, { color: m.delta < 0 ? "#ffc09e" : "#a6dfc7" }]}
+            >
+              {m.delta > 0 ? "+" : ""}
+              {m.delta}
             </Text>
-          </ScrollView>
-        </View>
-      </PrivateSheet>
-    </ScrollView>
+          </View>
+        ))}
+        <PrivateSheet
+          visible={!!pending && reviewing}
+          transparent
+          animationType="slide"
+          onRequestClose={() => {
+            if (!busy) {
+              setReviewing(false);
+              if (!pending?.attempted) setPending(null);
+            }
+          }}
+        >
+          <View style={s.scrim}>
+            <ScrollView
+              style={s.sheet}
+              contentContainerStyle={s.sheetContent}
+              keyboardShouldPersistTaps="handled"
+            >
+              <Text style={s.heading}>{pending?.title}</Text>
+              <Text style={s.hint}>{pending?.summary}</Text>
+              {!!error && (
+                <Text accessibilityRole="alert" style={s.error}>
+                  {error}
+                </Text>
+              )}
+              <Button
+                label={
+                  busy
+                    ? "Saving…"
+                    : pending?.attempted
+                      ? "Retry same request"
+                      : "Confirm"
+                }
+                disabled={busy}
+                primary
+                onPress={() => void confirm()}
+              />
+              {!pending?.attempted && (
+                <Button
+                  label="Keep editing"
+                  disabled={busy}
+                  onPress={() => setPending(null)}
+                />
+              )}
+              {pending?.attempted && (
+                <Button
+                  label="Close review"
+                  disabled={busy}
+                  onPress={() => setReviewing(false)}
+                />
+              )}
+              <Text style={s.meta}>
+                Changes apply to this job and shared stock.
+              </Text>
+            </ScrollView>
+          </View>
+        </PrivateSheet>
+      </ScrollView>
+    </View>
   );
 }
 const s = StyleSheet.create({

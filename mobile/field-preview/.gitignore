@@ -30,3 +30,5 @@
 !history.test.mjs
 !conversationStore.test.mjs
 !playback.test.mjs
+!materialIntent.test.mjs
+!orderExtraction.test.mjs

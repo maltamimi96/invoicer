@@ -46,3 +46,7 @@ Use a compact translucent header, inline typing and optional original foreground
 ### Phase 1, conversation reliability
 
 Dots only, a generic accessibility announcement, full-recipient ticks and message details. Open one 100-row history page at a time, carry one boundary row and preserve database timestamps. Keep a bounded text queue and draft per authenticated business and thread using device-only secure storage. Only retry active-session transient failures. Require a deliberate retry after reopening, always with the original request ID. Never background-upload attachments or silently replay a recorded clip. Validate on devices and through isolated hosted checks before release.
+
+### Preliminary material requests
+
+Use the local, English-focused intent classifier and deterministic quantity extraction only to suggest editable lines. Treat incoming text as untrusted. Flag unknown specifications instead of inferring them. Owners and admins select the job when starting from staff chat. Validate access again on entering purchasing. Do not copy chat history into an outgoing email. Only show a system mail draft or share sheet on a deliberate action after checking items and audience. The preliminary worksheet is session-only, independent from approved, persisted orders and receiving.
