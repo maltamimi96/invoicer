@@ -70,6 +70,8 @@ for (const p of [
   "src/field-preview/BrandLoading.tsx",
   "src/field-preview/Wallpaper.tsx",
   "src/field-preview/Swipe.tsx",
+  "src/field-preview/useActivity.ts",
+  "src/field-preview/activityRules.ts",
   "src/field-preview/swipeRules.ts",
   "src/field-preview/chatPreferences.ts",
   "babel.config.js",

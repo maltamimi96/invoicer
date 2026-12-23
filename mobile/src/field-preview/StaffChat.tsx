@@ -42,10 +42,10 @@ type Props = {
 type Draft = { text: string; reply: string | null; key: string | null };
 const blank = (): Draft => ({ text: "", reply: null, key: null });
 const C = {
-  navy: "#162339",
-  blue: "#0666ed",
-  red: "#df4a36",
-  light: "#f3f6fa",
+  navy: "#12233F",
+  blue: "#3382ff",
+  red: "#ff4329",
+  light: "#E8EFF8",
   line: "#dce5f0",
   muted: "#536780",
 };
@@ -110,6 +110,7 @@ function Chat({
     [stale, setStale] = useState(false),
     [error, setError] = useState(""),
     [busy, setBusy] = useState("");
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [managing, setManaging] = useState(false),
     [revokeId, setRevokeId] = useState<string | null>(null);
   const alive = useRef(true),
@@ -150,6 +151,7 @@ function Chat({
     setSelected(null);
     selectedRef.current = null;
     setManaging(false);
+    setDetailsOpen(false);
     setRevokeId(null);
     startKey.current = null;
   }
@@ -189,6 +191,7 @@ function Chat({
         setSelected(null);
         selectedRef.current = null;
         setManaging(false);
+        setDetailsOpen(false);
         setRevokeId(null);
         setError(
           "This conversation is no longer available. Its draft has been cleared.",
@@ -234,6 +237,7 @@ function Chat({
     setCreating(false);
     setMessages([]);
     setManaging(false);
+    setDetailsOpen(false);
     setRevokeId(null);
     setQuery("");
     follow.current = true;
@@ -248,6 +252,7 @@ function Chat({
     setMessages([]);
     setCreating(false);
     setManaging(false);
+    setDetailsOpen(false);
     setRevokeId(null);
     setQuery("");
     void refresh(null);
@@ -372,26 +377,52 @@ function Chat({
           onPress={selected || creating ? back : onClose}
           style={s.icon}
         >
-          <ArrowLeft color="#0666ed" size={23} />
+          <ArrowLeft color="#ffffff" size={23} />
         </Pressable>
         {thread &&
           (directPerson ? (
-            <PersonAvatar person={personFor(directPerson.id)} size={42} />
+            <PersonAvatar person={personFor(directPerson.id)} size={36} />
           ) : (
-            <Avatar item={teamItem(thread)} size={42} />
+            <Avatar item={teamItem(thread)} size={36} />
           ))}
-        <View style={s.headerCopy}>
+        <Pressable
+          style={s.headerCopy}
+          accessibilityRole="button"
+          accessibilityLabel={
+            thread?.kind === "group" &&
+            thread.created_by === api.userId &&
+            api.canWrite
+              ? detailsOpen
+                ? "Hide participants"
+                : "Manage participants"
+              : "Conversation details"
+          }
+          accessibilityState={{ expanded: detailsOpen }}
+          disabled={!thread || !!busy}
+          onPress={() => {
+            setDetailsOpen(!detailsOpen);
+            setManaging(
+              !detailsOpen &&
+                thread?.kind === "group" &&
+                thread.created_by === api.userId &&
+                api.canWrite,
+            );
+          }}
+        >
           <Text style={s.heading} numberOfLines={1}>
             {creating
               ? "New conversation"
               : thread?.title || "Staff conversations"}
           </Text>
-          <Text style={[s.hint, { color: "#646975" }]}>
+          <Text
+            numberOfLines={1}
+            style={[s.hint, { color: "#bacbe2", fontSize: 11 }]}
+          >
             {thread
               ? `${thread.participants.length} participants · ${thread.kind === "group" ? "Group" : "Direct"}`
               : "Participant-only staff messaging"}
           </Text>
-        </View>
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Refresh staff conversations"
@@ -400,9 +431,9 @@ function Chat({
           style={s.icon}
         >
           {loading ? (
-            <ActivityIndicator color="#0666ed" />
+            <ActivityIndicator color="#b9d4ff" />
           ) : (
-            <RefreshCw size={19} color="#0666ed" />
+            <RefreshCw size={19} color="#b9d4ff" />
           )}
         </Pressable>
         {!selected && !creating && api.canWrite && !!directory && (
@@ -577,7 +608,7 @@ function Chat({
         </ScrollView>
       ) : selected ? (
         <>
-          {thread && (
+          {thread && detailsOpen && (
             <View style={s.threadInfo}>
               <ScrollView
                 horizontal
@@ -591,17 +622,6 @@ function Chat({
                   </View>
                 ))}
               </ScrollView>
-              {thread.kind === "group" &&
-                thread.created_by === api.userId &&
-                api.canWrite && (
-                  <Button
-                    label={
-                      managing ? "Hide participants" : "Manage participants"
-                    }
-                    disabled={disabled}
-                    onPress={() => setManaging(!managing)}
-                  />
-                )}
             </View>
           )}
           {managing && thread && (
@@ -704,7 +724,7 @@ function Chat({
                 reply_id: m.reply_to_id,
               }))}
               writable={api.canWrite}
-              disabled={disabled}
+              disabled={disabled || detailsOpen}
               loading={loading}
               refresh={() => refresh()}
               extra={[]}
@@ -933,19 +953,27 @@ function Chat({
   );
 }
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#fff" },
+  root: { flex: 1, backgroundColor: C.light },
   flex: { flex: 1 },
   header: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    padding: 10,
-    backgroundColor: "white",
+    paddingHorizontal: 6,
+    paddingVertical: 5,
+    minHeight: 56,
+    backgroundColor: C.navy,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: C.line,
   },
-  headerCopy: { flex: 1, minWidth: 0 },
-  heading: { fontSize: 18, fontWeight: "700", color: C.navy },
+  headerCopy: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 44,
+    justifyContent: "center",
+    gap: 2,
+  },
+  heading: { fontSize: 16, fontWeight: "600", color: "#fff" },
   hint: { fontSize: 12, lineHeight: 18, color: C.muted },
   icon: {
     width: 44,
@@ -970,7 +998,7 @@ const s = StyleSheet.create({
   },
   content: { padding: 18, gap: 14 },
   input: {
-    backgroundColor: "#fff",
+    backgroundColor: "#f1f5fb",
     borderWidth: 1,
     borderColor: "#e7ebf0",
     borderRadius: 14,
@@ -984,7 +1012,7 @@ const s = StyleSheet.create({
     alignItems: "center",
     gap: 11,
     paddingVertical: 16,
-    backgroundColor: "#fff",
+    backgroundColor: "#f1f5fb",
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: C.line,
   },
@@ -1001,8 +1029,8 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  buttonText: { fontSize: 12, fontWeight: "600", color: C.blue },
-  primary: { backgroundColor: C.blue },
+  buttonText: { fontSize: 12, fontWeight: "600", color: "#1e5fc4" },
+  primary: { backgroundColor: "#246bd8" },
   white: { color: "#fff" },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.65 },
@@ -1045,7 +1073,7 @@ const s = StyleSheet.create({
     gap: 9,
   },
   body: { fontSize: 14, lineHeight: 21, color: C.navy },
-  threadInfo: { padding: 12, backgroundColor: "#fff", gap: 8 },
+  threadInfo: { padding: 10, backgroundColor: "#dce7f5", gap: 8 },
   members: { gap: 8 },
   memberChip: {
     flexDirection: "row",
@@ -1077,7 +1105,7 @@ const s = StyleSheet.create({
     maxWidth: "94%",
     padding: 12,
     gap: 6,
-    backgroundColor: "#fff",
+    backgroundColor: "#f1f5fb",
     borderWidth: 1,
     borderColor: C.line,
     borderRadius: 14,
@@ -1107,7 +1135,7 @@ const s = StyleSheet.create({
   composer: {
     padding: 10,
     gap: 5,
-    backgroundColor: "#fff",
+    backgroundColor: "#f1f5fb",
     borderTopWidth: 1,
     borderColor: C.line,
   },
@@ -1137,6 +1165,6 @@ const s = StyleSheet.create({
     padding: 14,
     color: C.muted,
     fontSize: 12,
-    backgroundColor: "#fff",
+    backgroundColor: "#f1f5fb",
   },
 });

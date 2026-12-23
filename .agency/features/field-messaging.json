@@ -5,6 +5,7 @@
  "risks":"Cross-business disclosure, draft loss, duplicates after retry, device permissions, revoked access to attachments or alerts.",
  "recovery":"Withhold rollout, stop the opt-in worker and preserve messaging records and private attachments. Never push this bundle to the previous runtime.",
  "acceptance":{
+ "Keep headers compact and preserve audience, job and participant actions. Typing carries no draft content, expires and stops on exit. Only acknowledge delivered after receipt by an authenticated client, and seen after sustained foreground visibility. Ignore alert read state and enforce thread, sender, assignment and tenant boundaries.":["browser","unit","typecheck","bundle","database"],
  "Profile uploads save only bounded PNG thumbnails for the current user in the current business. Deny anonymous, foreign and revoked access and edits of other people. Verify picker masking, preview, replace, remove, cache scope and stale responses.":["database","unit","typecheck","bundle","browser"],
  "Respect vertical scroll, long hold, cancellation and reduced motion. Commit only intentional horizontal swipes with equivalent buttons. Require a destination before forwarding. Preserve message stars and wallpaper per account, business and thread on this device.":["unit","browser","typecheck","bundle"],
  "Show staff portraits from active profiles by user ID in direct, group and job chat with a fallback for absent or untrusted art. Limit covers to visible jobs.":["unit","typecheck","browser","bundle"],

@@ -1,3 +1,7 @@
+import type {
+  Activity,
+  ActivityRequest,
+} from "../src/field-preview/activityRules";
 export type LocalMedia = {
   uri: string;
   name: string;
@@ -35,6 +39,9 @@ export type Outgoing = {
 };
 export type RichProps = {
   scope: string;
+  status: (request: ActivityRequest) => Promise<Activity>;
+  markVisible: (ids: string[]) => Promise<void>;
+  lostAccess: () => void;
   target: Target;
   messages: Message[];
   writable: boolean;
@@ -269,6 +276,24 @@ export function createMessaging(
         { ...scope(t), p_message_id: id, p_emoji: emoji },
         true,
       ),
+    async status(t: Target, request: ActivityRequest) {
+      const result = await rpc<Activity>(
+        "field_chat_status",
+        {
+          ...scope(t),
+          p_message_ids: request.mine,
+          p_delivered: request.delivered,
+          p_seen: request.seen,
+          p_typing: request.typing,
+        },
+        request.typing === true,
+      );
+      if (!Array.isArray(result?.receipts) || !Array.isArray(result?.typing))
+        throw Error("REQUEST");
+      return result;
+    },
+    delivered: (ids: string[]) =>
+      rpc<void>("field_chat_delivered", { p_alert_ids: ids }),
     async alerts() {
       const rows = await rpc<ChatAlert[]>("field_alerts", {});
       if (!Array.isArray(rows)) throw Error("REQUEST");

@@ -9,7 +9,7 @@ const options = {
 };
 let pending = Promise.resolve();
 export function useChatPreferences(key: string) {
-  const [prefs, set] = useState<Prefs>({ theme: "linen", stars: [] });
+  const [prefs, set] = useState<Prefs>({ theme: "midnight", stars: [] });
   const [warning, warn] = useState("");
   const [ready, loaded] = useState(false);
   const current = useRef(prefs);

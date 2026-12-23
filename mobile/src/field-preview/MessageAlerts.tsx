@@ -123,6 +123,9 @@ export default function MessageAlerts(props: AlertProps) {
     }
   }, [props.openCount]);
   useEffect(() => {
+    // A fetched envelope reached this signed-in app. Push-provider success
+    // alone says nothing about a recipient device. Never advance Seen here.
+    let acknowledged = new Set<string>();
     let alive = true,
       reading = false,
       refreshAfterTap = false;
@@ -132,6 +135,15 @@ export default function MessageAlerts(props: AlertProps) {
       try {
         const data = await api.alerts();
         if (alive && !refreshAfterTap) {
+          const ids = data.map((a) => a.id);
+          const fresh = ids.filter((id) => !acknowledged.has(id));
+          if (fresh.length && AppState.currentState === "active")
+            void api
+              .delivered(fresh)
+              .then(() => {
+                if (alive) acknowledged = new Set(ids);
+              })
+              .catch(() => {});
           set(data);
           newest.current.onAlerts(data);
           fail(false);

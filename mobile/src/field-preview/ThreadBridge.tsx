@@ -1,11 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  AppState,
-  Pressable,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import type {
   BridgeProps,
   Choice,
@@ -40,14 +34,6 @@ export default function ThreadBridge(props: BridgeProps) {
         if (seq !== serial.current) return;
         set(new Map(result.map((row) => [row.id, row])));
         fail("");
-        if (visible.length && AppState.currentState === "active") {
-          const alerted = await api.read(target, visible).then(
-            () => true,
-            () => false,
-          );
-          if (alerted && seq === serial.current)
-            latest.current.context.onRead(visible);
-        }
       } catch (e) {
         if (seq !== serial.current) return;
         if (e instanceof Error && e.message === "ACCESS") {
@@ -126,6 +112,16 @@ export default function ThreadBridge(props: BridgeProps) {
       )}
       {details ? (
         <RichThread
+          status={(request) => api.status(target, request)}
+          lostAccess={props.revocation}
+          markVisible={async (ids) => {
+            await api.read(target, ids);
+            if (
+              latest.current.target.id === target.id &&
+              latest.current.target.kind === target.kind
+            )
+              context.onRead(ids);
+          }}
           scope={api.uid + "." + api.businessId}
           target={target}
           messages={messages.map((m) => ({ ...m, ...details.get(m.id) }))}

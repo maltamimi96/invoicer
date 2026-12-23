@@ -359,7 +359,7 @@ export function Inbox({
               <View
                 style={[
                   s.filter,
-                  { backgroundColor: f === filter ? "#075be3" : "#f2f3f6" },
+                  { backgroundColor: f === filter ? "#246bd8" : "#dce6f3" },
                 ]}
               >
                 <Text
@@ -761,8 +761,8 @@ export function Inbox({
   );
 }
 const s = StyleSheet.create({
-  inbox: { flex: 1, backgroundColor: "white" },
-  toolbar: { gap: 5, paddingTop: 3, paddingHorizontal: 17, paddingBottom: 2 },
+  inbox: { flex: 1, backgroundColor: "#E8EFF8" },
+  toolbar: { gap: 5, paddingTop: 8, paddingHorizontal: 17, paddingBottom: 2 },
   assistant: {
     width: 44,
     height: 44,
@@ -821,7 +821,7 @@ const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 6 },
   center: { alignItems: "center", justifyContent: "center" },
   search: {
-    backgroundColor: "#f2f3f6",
+    backgroundColor: "#dce6f3",
     paddingHorizontal: 14,
     borderRadius: 22,
     gap: 8,
@@ -834,7 +834,7 @@ const s = StyleSheet.create({
     color: navy,
   },
   meta: { fontSize: 12, lineHeight: 17, color: "#686d76", flexShrink: 1 },
-  tile: { backgroundColor: "#fff" },
+  tile: { backgroundColor: "#f1f5fb" },
   dot: {
     position: "absolute",
     top: 1,

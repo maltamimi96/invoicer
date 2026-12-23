@@ -1,3 +1,5 @@
+import { useActivity } from "./useActivity";
+import { receiptLabel } from "./activityRules";
 import { PersonAvatar } from "./Inbox";
 import Wallpaper, { WallpaperChoices } from "./Wallpaper";
 import Swipe from "./Swipe";
@@ -23,6 +25,8 @@ import {
 } from "react-native";
 import {
   AtSign,
+  Check,
+  CheckCheck,
   Search,
   Star,
   Palette,
@@ -187,6 +191,21 @@ function Thread(p: RichProps) {
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [highlight, setHighlight] = useState<string | null>(null);
+  const activity = useActivity(
+    p,
+    !!(
+      tools ||
+      actionId ||
+      add ||
+      media ||
+      reference ||
+      forwardId ||
+      preview ||
+      p.loading ||
+      p.disabled
+    ),
+  );
+  const dark = prefs.theme === "midnight";
   const mounted = useRef(true),
     lock = useRef(false),
     owned = useRef(new Map<string, LocalMedia>()),
@@ -429,6 +448,7 @@ function Thread(p: RichProps) {
     body.length <= limit;
   async function send() {
     if (!canSend) return;
+    activity.edit(false);
     const draft = payload(),
       signature = JSON.stringify(draft);
     if (sendKey.current?.signature !== signature)
@@ -537,6 +557,9 @@ function Thread(p: RichProps) {
       </View>
     );
   }
+  const selectedReceipt = message?.mine
+    ? activity.receipts.get(message.id)
+    : undefined;
   const feedback = (
     <>
       {!!prefs.warning && <Text style={s.error}>{prefs.warning}</Text>}
@@ -556,33 +579,48 @@ function Thread(p: RichProps) {
     <View style={s.root}>
       <Wallpaper value={prefs.theme} />
       <View style={s.toolbar}>
-        <Text style={s.audience} numberOfLines={2}>
-          {p.target.kind === "job" ? "Company · Job chat" : "Participants only"}
-          {p.messages.length === 100 ? " · Latest 100" : ""}
-        </Text>
+        {activity.label ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            numberOfLines={1}
+            style={[s.audience, { color: "#65F5CE", fontWeight: "600" }]}
+          >
+            {activity.label}
+          </Text>
+        ) : (
+          <Text style={s.audience} numberOfLines={1}>
+            {p.target.kind === "job"
+              ? "Company · Job chat"
+              : "Participants only"}
+            {p.messages.length === 100 ? " · Latest 100" : ""}
+          </Text>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Search messages"
-          style={s.icon}
+          style={s.tool}
+          hitSlop={{ top: 4, bottom: 4 }}
           onPress={() => openTools("Search")}
         >
-          <Search color="#1655ce" size={19} />
+          <Search color="#D3E6FF" size={19} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Starred messages"
-          style={s.icon}
+          style={s.tool}
+          hitSlop={{ top: 4, bottom: 4 }}
           onPress={() => openTools("Starred")}
         >
-          <Star color="#1655ce" size={19} />
+          <Star color="#D3E6FF" size={19} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Chat wallpaper"
-          style={s.icon}
+          style={s.tool}
+          hitSlop={{ top: 4, bottom: 4 }}
           onPress={() => openTools("Wallpaper")}
         >
-          <Palette color="#1655ce" size={20} />
+          <Palette color="#D3E6FF" size={20} />
         </Pressable>
       </View>
       {feedback}
@@ -600,12 +638,14 @@ function Thread(p: RichProps) {
         onScroll={(event) => {
           const { contentOffset, layoutMeasurement, contentSize } =
             event.nativeEvent;
+          activity.resize(layoutMeasurement.height, contentOffset.y);
           follow.current =
             layoutMeasurement.height + contentOffset.y >=
             contentSize.height - 75;
         }}
         scrollEventThrottle={100}
-        onLayout={() => {
+        onLayout={(event) => {
+          activity.resize(event.nativeEvent.layout.height);
           // Keep the newest bubble above the keyboard unless reading history.
           if (follow.current) log.current?.scrollToEnd({ animated: false });
         }}
@@ -622,7 +662,7 @@ function Thread(p: RichProps) {
         }}
       >
         {!p.messages.length && !p.loading && (
-          <Text style={s.empty}>No messages yet.</Text>
+          <Text style={[s.empty, dark && s.white]}>No messages yet.</Text>
         )}
         {p.messages.map((item, index) => {
           const date = new Date(item.created_at);
@@ -639,7 +679,9 @@ function Thread(p: RichProps) {
             new Date(p.messages[index - 1].created_at).toDateString() !==
               date.toDateString();
           const audio = item.file?.mime === "audio/mp4" && !!downloads[item.id];
-          const ink = item.mine ? "#ffffff" : C.muted;
+          const ink = item.mine ? "#ffffff" : dark ? "#b8cce8" : C.muted;
+          const receipt = activity.receipts.get(item.id);
+          const state = receiptLabel(receipt);
           const original = p.messages.find((m) => m.id === item.reply_id);
           // Older jobs stored their quoted excerpts as text. Keep them inert.
           const legacy =
@@ -654,6 +696,11 @@ function Thread(p: RichProps) {
               key={item.id}
               onLayout={(event) => {
                 positions.current.set(item.id, event.nativeEvent.layout.y);
+                activity.row(
+                  item.id,
+                  event.nativeEvent.layout.y,
+                  event.nativeEvent.layout.height,
+                );
                 if (p.focusId === item.id && lastFocus.current !== item.id) {
                   lastFocus.current = item.id;
                   jump(item.id);
@@ -688,6 +735,7 @@ function Thread(p: RichProps) {
                     accessibilityLabel={`Message from ${item.author}`}
                     style={[
                       s.bubble,
+                      dark && !item.mine && s.incomingDark,
                       item.mine && s.own,
                       item.file && s.hasFile,
                       highlight === item.id && s.highlight,
@@ -716,13 +764,27 @@ function Thread(p: RichProps) {
                             size={24}
                           />
                         )}
-                        <Text style={s.author}>{item.author}</Text>
+                        <Text style={[s.author, dark && { color: "#82deff" }]}>
+                          {item.author}
+                        </Text>
                       </View>
                     )}
                     {legacy && (
-                      <View style={s.quote}>
-                        <Text style={s.quoteAuthor}>{legacy[1]}</Text>
-                        <Text numberOfLines={3} style={s.quoteText}>
+                      <View
+                        style={[
+                          s.quote,
+                          dark && {
+                            backgroundColor: item.mine ? "#104eae" : "#152b46",
+                          },
+                        ]}
+                      >
+                        <Text style={[s.quoteAuthor, dark && s.nightLabel]}>
+                          {legacy[1]}
+                        </Text>
+                        <Text
+                          numberOfLines={3}
+                          style={[s.quoteText, dark && { color: "#e1eeff" }]}
+                        >
                           {legacy[2]}
                         </Text>
                       </View>
@@ -732,12 +794,20 @@ function Thread(p: RichProps) {
                         accessibilityRole="button"
                         accessibilityLabel="Jump to original message"
                         onPress={() => jump(item.reply_id!)}
-                        style={s.quote}
+                        style={[
+                          s.quote,
+                          dark && {
+                            backgroundColor: item.mine ? "#104eae" : "#152b46",
+                          },
+                        ]}
                       >
-                        <Text style={s.quoteAuthor}>
+                        <Text style={[s.quoteAuthor, dark && s.nightLabel]}>
                           {original?.author || "Earlier message"}
                         </Text>
-                        <Text numberOfLines={2} style={s.quoteText}>
+                        <Text
+                          numberOfLines={2}
+                          style={[s.quoteText, dark && { color: "#e1eeff" }]}
+                        >
                           {original?.content ||
                             "Original message is outside the loaded history"}
                         </Text>
@@ -777,7 +847,7 @@ function Thread(p: RichProps) {
                             Transcript
                           </Text>
                         )}
-                        <Text style={[s.body, item.mine && s.white]}>
+                        <Text style={[s.body, (item.mine || dark) && s.white]}>
                           {caption}
                         </Text>
                       </>
@@ -798,6 +868,35 @@ function Thread(p: RichProps) {
                           minute: "2-digit",
                         })}
                       </Text>
+                      {item.mine && (
+                        <View
+                          accessible
+                          accessibilityLabel={state}
+                          style={s.receipt}
+                        >
+                          {receipt && receipt.delivered === receipt.total ? (
+                            <CheckCheck
+                              size={17}
+                              color={
+                                receipt.seen === receipt.total
+                                  ? "#80FFCE"
+                                  : "#E5F0FF"
+                              }
+                              strokeWidth={2.7}
+                            />
+                          ) : (
+                            <Check size={15} color="#E5F0FF" />
+                          )}
+                          {receipt &&
+                          receipt.total > 1 &&
+                          receipt.seen > 0 &&
+                          receipt.seen < receipt.total ? (
+                            <Text style={s.count}>
+                              Seen {receipt.seen}/{receipt.total}
+                            </Text>
+                          ) : null}
+                        </View>
+                      )}
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={`Message actions ${item.id}`}
@@ -855,13 +954,13 @@ function Thread(p: RichProps) {
           {!!replyId && (
             <Animated.View
               entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)}
-              style={s.replyPreview}
+              style={[s.replyPreview, dark && s.incomingDark]}
             >
               <View style={s.grow}>
-                <Text style={s.quoteAuthor}>
+                <Text style={[s.quoteAuthor, dark && s.nightLabel]}>
                   Replying to {quoted?.author || "earlier message"}
                 </Text>
-                <Text numberOfLines={2} style={s.quoteText}>
+                <Text numberOfLines={2} style={[s.quoteText, dark && s.white]}>
                   {quoted?.content || "Attachment"}
                 </Text>
               </View>
@@ -875,7 +974,7 @@ function Thread(p: RichProps) {
                 }}
                 style={s.icon}
               >
-                <X size={18} color={C.muted} />
+                <X size={18} color={dark ? "#c1d9ff" : C.muted} />
               </Pressable>
             </Animated.View>
           )}
@@ -894,7 +993,7 @@ function Thread(p: RichProps) {
             </View>
           )}
           {!!refs.length && referenceChips(refs, true)}
-          <View style={s.composeRow}>
+          <View style={[s.composeRow, dark && s.nightComposer]}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Add attachment"
@@ -902,15 +1001,17 @@ function Thread(p: RichProps) {
               onPress={() => setAdd(true)}
               style={s.icon}
             >
-              <Plus size={23} color={C.muted} />
+              <Plus size={23} color={dark ? "#c1d9ff" : C.muted} />
             </Pressable>
             <TextInput
               ref={input}
               accessibilityLabel={file ? "Message caption" : "Message"}
               placeholder={file ? "Add a caption…" : "Message"}
-              placeholderTextColor={C.muted}
+              placeholderTextColor={dark ? "#b9cfe8" : C.muted}
               value={body}
+              onBlur={() => activity.edit(false)}
               onChangeText={(value) => {
+                activity.edit(!!value.trim());
                 setBody(value);
                 invalidate();
                 const mention = value.match(/(?:^|\s)@([^@\n]*)$/);
@@ -924,7 +1025,7 @@ function Thread(p: RichProps) {
               multiline
               numberOfLines={Platform.OS === "web" ? 1 : undefined}
               maxLength={limit}
-              style={s.input}
+              style={[s.input, dark && s.white]}
             />
             <Pressable
               accessibilityRole="button"
@@ -937,7 +1038,7 @@ function Thread(p: RichProps) {
               }}
               style={s.icon}
             >
-              <AtSign size={21} color={C.muted} />
+              <AtSign size={21} color={dark ? "#c1d9ff" : C.muted} />
             </Pressable>
             {!file && !body.trim() && (
               <Pressable
@@ -947,7 +1048,7 @@ function Thread(p: RichProps) {
                 onPress={() => setMedia("camera")}
                 style={s.icon}
               >
-                <Camera size={21} color={C.muted} />
+                <Camera size={21} color={dark ? "#c1d9ff" : C.muted} />
               </Pressable>
             )}
             <Pressable
@@ -1111,6 +1212,13 @@ function Thread(p: RichProps) {
                   timeStyle: "short",
                 })}
               </Text>
+              {message.mine && (
+                <Text style={s.status}>
+                  {selectedReceipt && selectedReceipt.total > 1
+                    ? `Delivered to ${selectedReceipt.delivered} of ${selectedReceipt.total} · Seen by ${selectedReceipt.seen} of ${selectedReceipt.total}`
+                    : receiptLabel(selectedReceipt)}
+                </Text>
+              )}
               <Text
                 selectable
                 numberOfLines={expanded ? undefined : 4}
@@ -1390,14 +1498,31 @@ function Thread(p: RichProps) {
   );
 }
 const s = StyleSheet.create({
+  tool: {
+    height: 34,
+    width: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  nightComposer: { backgroundColor: "#1B3352", borderColor: "#395574" },
+  nightLabel: { color: "#88e6ff" },
+  incomingDark: { backgroundColor: "#243b57", borderColor: "#344d6c" },
+  receipt: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    marginLeft: 3,
+  },
+  count: { fontSize: 10, color: "#CBFFEC", fontWeight: "600" },
+  status: { fontSize: 13, fontWeight: "600", color: "#0759c5" },
   toolbar: {
-    backgroundColor: "#fff",
+    backgroundColor: "#12233F",
     paddingLeft: 16,
     paddingRight: 8,
     flexDirection: "row",
     alignItems: "center",
   },
-  audience: { color: "#606675", fontSize: 12, fontWeight: "500", flex: 1 },
+  audience: { color: "#BCD1E9", fontSize: 12, fontWeight: "500", flex: 1 },
   root: { flex: 1, backgroundColor: "#f5f7fa" },
   flex: { flex: 1 },
   grow: { flex: 1, minWidth: 0 },
@@ -1438,7 +1563,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 0,
-    backgroundColor: "#ffffff",
+    backgroundColor: "#f1f6ff",
     borderRadius: 22,
     borderBottomLeftRadius: 8,
     borderWidth: 1,
@@ -1480,6 +1605,7 @@ const s = StyleSheet.create({
   },
   quoteText: { fontSize: 12, lineHeight: 18, color: C.muted },
   meta: {
+    flexWrap: "wrap",
     flexDirection: "row",
     alignItems: "center",
     gap: 2,
@@ -1531,9 +1657,9 @@ const s = StyleSheet.create({
     gap: 0,
     padding: 5,
     borderRadius: 28,
-    backgroundColor: "#fff",
+    backgroundColor: "#edf4ff",
     borderWidth: 1,
-    borderColor: "#e3e9f1",
+    borderColor: "#d5e3f7",
     shadowColor: "#24364f",
     shadowOffset: { width: 0, height: 3 },
     shadowRadius: 12,

@@ -11,6 +11,7 @@ import { KIcon, Navigation, type Tab } from "./Navigation";
 import release from "./version.json";
 import React, { useState } from "react";
 import {
+  ActivityIndicator,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -66,8 +67,8 @@ import type { StaffThread } from "../../field-preview/staff";
 const jobKey = (j: Job) => j.id ?? j.number;
 type Thread = { messages: Message[]; draft: Draft };
 const empty: Thread = { messages: [], draft: { text: "", replyId: null } };
-const navy = "#162339",
-  blue = "#1456cf";
+const navy = "#12233F",
+  blue = "#3382ff";
 const date = (j: Job) =>
   j.scheduled_date
     ? new Date(j.scheduled_date + "T12:00:00").toLocaleDateString("en-AU", {
@@ -81,6 +82,11 @@ type Controls = {
   profile?: React.ReactNode;
   integration?: Integration;
   Room?: React.ComponentType<{
+    renderHeader?: (controls: {
+      onView: () => void;
+      onRefresh: () => void;
+      busy: boolean;
+    }) => React.ReactNode;
     api: RoomAPI;
     messaging?: ThreadConfig;
     jobId: string;
@@ -392,8 +398,8 @@ function Workspace({
     );
   if (staff && staffMode)
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: "white" }}>
-        <StatusBar barStyle="dark-content" />
+      <SafeAreaView style={{ flex: 1, backgroundColor: navy }}>
+        <StatusBar barStyle="light-content" />
         {notifications}
         <View style={{ flex: 1 }}>
           <StaffChat
@@ -799,75 +805,115 @@ function Workspace({
       </Text>
     </ScrollView>
   );
+  const jobHeader = (controls?: {
+    onView: () => void;
+    onRefresh: () => void;
+    busy: boolean;
+  }) =>
+    job ? (
+      <View
+        style={[
+          s.row,
+          {
+            backgroundColor: navy,
+            paddingHorizontal: 8,
+            paddingVertical: 5,
+            minHeight: 56,
+            gap: 9,
+          },
+        ]}
+      >
+        <Pressable
+          accessibilityLabel={
+            details && !fromList ? "Back to notes" : "Back to " + tab
+          }
+          accessibilityRole="button"
+          style={{
+            width: 44,
+            height: 44,
+            justifyContent: "center",
+            alignItems: "center",
+          }}
+          onPress={() => guarded(back)}
+        >
+          <ChevronLeft color="#ffffff" size={25} />
+        </Pressable>
+        <Avatar item={jobItem(job)} size={36} />
+        <Pressable
+          style={{
+            flex: 1,
+            minWidth: 0,
+            gap: 2,
+            minHeight: 44,
+            justifyContent: "center",
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="View job"
+          disabled={!!controls?.busy}
+          onPress={() =>
+            controls ? controls.onView() : guarded(() => show(true))
+          }
+        >
+          <Text style={s.chatTitle} numberOfLines={1}>
+            {job.title || job.number}
+          </Text>
+          <Text numberOfLines={1} style={{ fontSize: 11, color: "#bacbe2" }}>
+            {job.property_address || [job.number, label(job)].join(" · ")}
+          </Text>
+        </Pressable>
+        {controls && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Refresh job"
+            disabled={controls.busy}
+            onPress={controls.onRefresh}
+            style={{
+              width: 44,
+              height: 44,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            {controls.busy ? (
+              <ActivityIndicator color="#b9d4ff" />
+            ) : (
+              <RefreshCw size={19} color="#b9d4ff" />
+            )}
+          </Pressable>
+        )}
+        {account && <BusinessLogo business={account} size={32} />}
+      </View>
+    ) : null;
   return (
     <SafeAreaView
       edges={["top", "left", "right"]}
-      style={{ flex: 1, backgroundColor: "#fff" }}
+      style={{ flex: 1, backgroundColor: navy }}
     >
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle="light-content" />
       {notifications}
       <SafeAreaView
         edges={["bottom"]}
-        style={{ flex: 1, backgroundColor: "white" }}
+        style={{ flex: 1, backgroundColor: "#E8EFF8" }}
       >
-        <View style={{ flex: 1, backgroundColor: "#fff" }}>
+        <View style={{ flex: 1, backgroundColor: "#E8EFF8" }}>
           {job ? (
-            <View
-              style={[
-                s.row,
-                {
-                  backgroundColor: "#fff",
-                  paddingHorizontal: 8,
-                  paddingVertical: 8,
-                  gap: 9,
-                },
-              ]}
-            >
-              <Pressable
-                accessibilityLabel={
-                  details && !fromList ? "Back to notes" : "Back to " + tab
-                }
-                accessibilityRole="button"
-                style={{
-                  width: 44,
-                  height: 44,
-                  justifyContent: "center",
-                  alignItems: "center",
-                }}
-                onPress={() => guarded(back)}
-              >
-                <ChevronLeft color="#0666ed" size={25} />
-              </Pressable>
-              <Avatar item={jobItem(job)} size={40} />
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={s.chatTitle} numberOfLines={1}>
-                  {job.title || job.number}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={{ fontSize: 12, color: "#646975" }}
-                >
-                  {job.number} · {label(job)}
-                </Text>
-              </View>
-              {account && <BusinessLogo business={account} size={32} />}
-            </View>
+            Room && room && job.id ? null : (
+              jobHeader()
+            )
           ) : (
             <View
               style={[
                 s.row,
                 {
-                  backgroundColor: "#fff",
-                  paddingHorizontal: 18,
-
-                  minHeight: 86,
-                  alignItems: "flex-start",
-                  paddingTop: 4,
-                  paddingBottom: 6,
+                  backgroundColor: navy,
+                  paddingHorizontal: 12,
+                  minHeight: 58,
+                  alignItems: "center",
+                  paddingVertical: 5,
                 },
               ]}
             >
-              <View style={{ flex: 1, gap: 6 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 {account && (
                   <Pressable
                     accessibilityLabel={
@@ -884,15 +930,22 @@ function Workspace({
                     ]}
                   >
                     <BusinessLogo business={account} size={36} />
-                    <Text style={s.company} numberOfLines={1}>
-                      {account.name}
-                    </Text>
-                    <ChevronDown color="#626975" size={15} />
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <Text accessibilityRole="header" style={s.largeTitle}>
+                        {tab}
+                      </Text>
+                      <Text style={s.company} numberOfLines={1}>
+                        {account.name}
+                      </Text>
+                    </View>
+                    <ChevronDown color="#bacbe2" size={15} />
                   </Pressable>
                 )}
-                <Text accessibilityRole="header" style={s.largeTitle}>
-                  {tab}
-                </Text>
+                {!account && (
+                  <Text accessibilityRole="header" style={s.largeTitle}>
+                    {tab}
+                  </Text>
+                )}
               </View>
               {integration && (
                 <Pressable
@@ -903,7 +956,7 @@ function Workspace({
                   style={s.bell}
                   onPress={() => openNotifications((n) => n + 1)}
                 >
-                  <Bell size={21} color="#16191e" strokeWidth={1.9} />
+                  <Bell size={21} color="#dbe8ff" strokeWidth={1.9} />
                   {unreadCount > 0 && (
                     <View style={s.badge}>
                       <Text
@@ -933,7 +986,7 @@ function Workspace({
                     shadowRadius: 7,
                     shadowOffset: { width: 0, height: 4 },
                     elevation: 3,
-                    backgroundColor: pressed ? "#b42c12" : "#ed3218",
+                    backgroundColor: pressed ? "#cf321c" : "#ff4329",
                     alignItems: "center",
                     justifyContent: "center",
                   })}
@@ -1004,6 +1057,7 @@ function Workspace({
               api={room}
               messaging={messaging}
               initial={mode}
+              renderHeader={jobHeader}
               exitGuard={exitGuard}
               onSection={setInChat}
               onUpdate={(content, created_at) => {
@@ -1132,9 +1186,9 @@ function Workspace({
 const s = StyleSheet.create({
   company: {
     fontWeight: "600",
-    fontSize: 15,
-    letterSpacing: -0.25,
-    color: "#17191f",
+    fontSize: 11,
+    letterSpacing: -0.1,
+    color: "#bacbe2",
     flexShrink: 1,
   },
   businessSwitch: {
@@ -1146,20 +1200,20 @@ const s = StyleSheet.create({
     maxWidth: "100%",
   },
   largeTitle: {
-    fontSize: 35,
-    letterSpacing: -1.25,
+    fontSize: 18,
+    letterSpacing: -0.3,
     fontWeight: "700",
-    lineHeight: 42,
-    color: "#101115",
+    lineHeight: 22,
+    color: "#ffffff",
   },
   chatTitle: {
     fontWeight: "600",
-    fontSize: 17,
+    fontSize: 16,
     letterSpacing: -0.2,
-    color: "#111318",
+    color: "#ffffff",
   },
   bell: {
-    backgroundColor: "#f2f3f6",
+    backgroundColor: "#243b5c",
     borderRadius: 22,
     width: 44,
     height: 44,

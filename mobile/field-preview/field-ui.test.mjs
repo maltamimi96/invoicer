@@ -287,3 +287,101 @@ test("portraits read by exact business, member and revision. Writes stay self-on
   await assert.rejects(stale, /ACCESS/);
   await assert.rejects(api.save(photoPNG), /ACCESS/);
 });
+
+import {
+  inView,
+  receiptLabel,
+  typingLabel,
+} from "../src/field-preview/activityRules.ts";
+import { createMessaging } from "./messaging.ts";
+
+test("receipts distinguish partial group progress and never infer seen from delivery", () => {
+  const row = { id: "m", seen: 0, total: 2, delivered: 0 };
+  assert.equal(receiptLabel(), "Sent");
+  assert.equal(receiptLabel(row), "Sent");
+  assert.equal(receiptLabel({ ...row, delivered: 1 }), "Delivered to 1 of 2");
+  assert.equal(receiptLabel({ ...row, delivered: 2 }), "Delivered");
+  assert.equal(
+    receiptLabel({ ...row, delivered: 2, seen: 1 }),
+    "Seen by 1 of 2",
+  );
+  assert.equal(receiptLabel({ ...row, delivered: 2, seen: 2 }), "Seen");
+  assert.equal(receiptLabel({ ...row, seen: 2 }), "Sent");
+  assert.equal(receiptLabel({ ...row, total: 0 }), "Sent");
+});
+
+test("only a substantial visible portion counts, including oversized messages", () => {
+  assert.ok(inView(0, 40, 0, 500));
+  assert.ok(!inView(481, 40, 0, 500));
+  assert.ok(!inView(10, 80, 46, 480));
+  assert.ok(inView(10, 80, 42, 480));
+  assert.ok(inView(0, 1200, 100, 280));
+  assert.ok(!inView(0, 110, 0, 0));
+  assert.ok(!inView(0, NaN, 0, 250));
+});
+
+test("typing uses member labels, never raw identifiers or email fallbacks", () => {
+  const contacts = [
+    { id: "a", label: "Ahmed Ali", kind: "person" },
+    { id: "b", label: "Mia Patel", kind: "person" },
+    { id: "c", label: "someone@example.invalid", kind: "person" },
+  ];
+  assert.equal(typingLabel([], contacts), "");
+  assert.equal(typingLabel(["a"], contacts), "Ahmed is typing…");
+  assert.equal(typingLabel(["a", "b"], contacts), "Ahmed and Mia are typing…");
+  assert.equal(typingLabel(["c"], contacts), "Typing…");
+  assert.equal(typingLabel(["unknown"], contacts), "Typing…");
+});
+
+test("status RPC transmits no draft, separates alert delivery and seen, rejects stale sessions and viewer typing", async () => {
+  let active = true;
+  const calls = [];
+  const make = (role) =>
+    createMessaging(
+      {
+        rpc: async (name, args) => {
+          calls.push({ name, args });
+          return { data: { typing: [], receipts: [], latest_id: null } };
+        },
+      },
+      "self",
+      { role, id: "b" },
+      () => active,
+      () => "",
+      {},
+    );
+  const target = { id: "t", kind: "staff" };
+  const req = {
+    mine: ["m"],
+    typing: true,
+    delivered: ["d"],
+    seen: [],
+    body: "private draft",
+  };
+  await assert.rejects(make("viewer").status(target, req), /ACCESS/);
+  assert.equal(calls.length, 0);
+  const worker = make("worker");
+  await worker.status(target, req);
+  await worker.delivered(["a"]);
+  assert.deepEqual(calls, [
+    {
+      name: "field_chat_status",
+      args: {
+        p_business_id: "b",
+        p_kind: "staff",
+        p_thread_id: "t",
+        p_message_ids: ["m"],
+        p_delivered: ["d"],
+        p_seen: [],
+        p_typing: true,
+      },
+    },
+    {
+      name: "field_chat_delivered",
+      args: { p_business_id: "b", p_alert_ids: ["a"] },
+    },
+  ]);
+  const delayed = worker.status(target, req);
+  active = false;
+  await assert.rejects(delayed, /ACCESS/);
+});

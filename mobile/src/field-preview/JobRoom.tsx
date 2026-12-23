@@ -33,6 +33,11 @@ import {
 import type { RoomAPI, RoomData } from "../../field-preview/room";
 
 type Props = {
+  renderHeader?: (controls: {
+    onView: () => void;
+    onRefresh: () => void;
+    busy: boolean;
+  }) => React.ReactNode;
   messaging?: ThreadConfig;
   api: RoomAPI;
   jobId: string;
@@ -42,10 +47,10 @@ type Props = {
   onUpdate?: (text: string, createdAt: string) => void;
 };
 const C = {
-  navy: "#162339",
+  navy: "#12233F",
   blue: "#2459bd",
   red: "#c03924",
-  light: "#f3f6fa",
+  light: "#E8EFF8",
   line: "#dce5f0",
   muted: "#536780",
 };
@@ -123,6 +128,7 @@ export default function JobRoom(props: Props) {
 function Room({
   messaging,
   api,
+  renderHeader,
   jobId,
   initial,
   onUpdate,
@@ -345,27 +351,36 @@ function Room({
       return `${data?.currency || ""} ${value.toFixed(2)}`;
     }
   };
+  const header = renderHeader?.({
+    onView: () => showSection("Overview"),
+    onRefresh: () => void refresh(),
+    busy: !!busy || loading,
+  });
   if (!data)
     return (
-      <View style={s.empty}>
-        {loading ? (
-          <>
-            <ActivityIndicator color={C.blue} />
-            <Text style={s.muted}>Loading job…</Text>
-          </>
-        ) : (
-          <>
-            <Text accessibilityRole="alert" style={s.error}>
-              {error || "Job unavailable."}
-            </Text>
-            <Button label="Retry job" onPress={() => void refresh()} />
-          </>
-        )}
+      <View style={s.root}>
+        {header}
+        <View style={s.empty}>
+          {loading ? (
+            <>
+              <ActivityIndicator color={C.blue} />
+              <Text style={s.muted}>Loading job…</Text>
+            </>
+          ) : (
+            <>
+              <Text accessibilityRole="alert" style={s.error}>
+                {error || "Job unavailable."}
+              </Text>
+              <Button label="Retry job" onPress={() => void refresh()} />
+            </>
+          )}
+        </View>
       </View>
     );
   return (
     <View style={s.root}>
-      {tab === "Chat" && (
+      {header}
+      {tab === "Chat" && !renderHeader && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="View job"
@@ -397,19 +412,21 @@ function Room({
               </Pressable>
             ),
           )}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Refresh job"
-            disabled={!!busy || loading}
-            onPress={() => void refresh()}
-            style={s.refresh}
-          >
-            {loading ? (
-              <ActivityIndicator color={C.blue} />
-            ) : (
-              <RefreshCw size={19} color={C.blue} />
-            )}
-          </Pressable>
+          {!renderHeader && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Refresh job"
+              disabled={!!busy || loading}
+              onPress={() => void refresh()}
+              style={s.refresh}
+            >
+              {loading ? (
+                <ActivityIndicator color={C.blue} />
+              ) : (
+                <RefreshCw size={19} color={C.blue} />
+              )}
+            </Pressable>
+          )}
         </View>
       )}
       {!!error && (

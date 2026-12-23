@@ -1,0 +1,241 @@
+import { useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
+import type { RichProps } from "../../field-preview/messaging";
+import { inView, typingLabel, type Receipt } from "./activityRules";
+
+// One controller per keyed thread. No text, device tokens or profile photos
+// are passed to the activity RPC. Poll only while this conversation is open.
+export function useActivity(p: RichProps, covered: boolean) {
+  const props = useRef(p);
+  props.current = p;
+  const hidden = useRef(covered);
+  hidden.current = covered;
+  const [who, show] = useState<string[]>([]);
+  const [receipts, set] = useState<Map<string, Receipt>>(new Map());
+  const viewport = useRef({ offset: 0, height: 0 });
+  const frames = useRef(
+    new Map<string, { y: number; height: number }>(),
+  ).current;
+  const actions = useRef({
+    changed: () => {},
+    wake: () => {},
+    typing: (_active: boolean) => {},
+  });
+  useEffect(() => {
+    let alive = true,
+      busy = false,
+      queued = false,
+      session = 0,
+      unavailable = false;
+    let typing = false,
+      published = false,
+      lastBeat = 0,
+      refreshing = "";
+    const delivered = new Set<string>(),
+      seen = new Set<string>(),
+      read = new Set<string>();
+    let visible: string[] = [];
+    let dwell: ReturnType<typeof setTimeout> | undefined,
+      stop: ReturnType<typeof setTimeout> | undefined,
+      expire: ReturnType<typeof setTimeout> | undefined;
+    const active = () =>
+      alive && AppState.currentState === "active" && !hidden.current;
+    const clearSignal = () => {
+      typing = false;
+      clearTimeout(stop);
+      if (!published) return;
+      published = false;
+      void props.current
+        .status({ mine: [], delivered: [], seen: [], typing: false })
+        .catch(() => {});
+    };
+    const pause = () => {
+      session++;
+      queued = false;
+      clearTimeout(dwell);
+      clearTimeout(expire);
+      visible = [];
+      clearSignal();
+      if (alive) show((prev) => (prev.length ? [] : prev));
+    };
+    async function sync() {
+      if (!active()) return;
+      if (busy) {
+        queued = true;
+        return;
+      }
+      const current = props.current;
+      const ticket = session;
+      const valid = () => active() && ticket === session;
+      const unread = visible.filter((id) => !read.has(id));
+      busy = true;
+      if (unread.length) {
+        unread.forEach((id) => read.add(id));
+        void current
+          .markVisible(unread)
+          .catch(() => unread.forEach((id) => read.delete(id)));
+      }
+      try {
+        if (unavailable) return;
+        const arrived = current.messages
+          .filter((m) => !m.mine && !delivered.has(m.id))
+          .map((m) => m.id);
+        const viewed = visible.filter((id) => !seen.has(id));
+        const signal = typing && current.writable;
+        const beat = signal && (!published || Date.now() - lastBeat >= 2200);
+        const change = beat ? true : !signal && published ? false : null;
+        if (change !== null) {
+          published = change;
+          lastBeat = Date.now();
+        }
+        const mine = current.messages.filter((m) => m.mine).map((m) => m.id);
+        const result = await current.status({
+          mine,
+          delivered: arrived,
+          seen: viewed,
+          typing: change,
+        });
+        if (!valid()) return;
+        arrived.forEach((id) => delivered.add(id));
+        viewed.forEach((id) => seen.add(id));
+        show((prev) =>
+          prev.join() === result.typing.join() ? prev : result.typing,
+        );
+        clearTimeout(expire);
+        if (result.typing.length)
+          expire = setTimeout(() => {
+            if (valid()) show([]);
+          }, 6500);
+        set((prev) => {
+          if (
+            prev.size === result.receipts.length &&
+            result.receipts.every((r) => {
+              const before = prev.get(r.id);
+              return (
+                before &&
+                before.delivered === r.delivered &&
+                before.seen === r.seen &&
+                before.total === r.total
+              );
+            })
+          )
+            return prev;
+          return new Map(result.receipts.map((r) => [r.id, r]));
+        });
+        // Refresh the full, permission-checked source only on a new message.
+        const next = result.latest_id;
+        if (
+          next &&
+          next !== refreshing &&
+          !props.current.messages.some((m) => m.id === next)
+        ) {
+          refreshing = next;
+          void props.current
+            .refresh()
+            .catch(() => {})
+            .finally(() => {
+              refreshing = "";
+            });
+        }
+      } catch (error) {
+        if (!valid()) return;
+        if (error instanceof Error && error.message === "ACCESS") {
+          pause();
+          props.current.lostAccess();
+        } else if (error instanceof Error && error.message === "UNAVAILABLE") {
+          unavailable = true;
+        }
+      } finally {
+        busy = false;
+        if (queued) {
+          queued = false;
+          void sync();
+        }
+      }
+    }
+    const changed = () => {
+      visible = [];
+      clearTimeout(dwell);
+      if (!active()) return;
+      // Wait for initial scroll-to-end, resizing, swiping and navigation to
+      // settle. A fetched message or an inbox "mark read" is not a view.
+      dwell = setTimeout(() => {
+        if (!active()) return;
+        const box = viewport.current;
+        visible = props.current.messages
+          .filter((m) => {
+            const row = frames.get(m.id);
+            return (
+              !m.mine &&
+              row &&
+              inView(row.y, row.height, box.offset, box.height)
+            );
+          })
+          .map((m) => m.id);
+        if (
+          visible.some((id) => (!unavailable && !seen.has(id)) || !read.has(id))
+        )
+          void sync();
+      }, 550);
+    };
+    function edit(writing: boolean) {
+      clearTimeout(stop);
+      const next = writing && active() && props.current.writable;
+      if (next) stop = setTimeout(() => edit(false), 3600);
+      if (next !== typing) {
+        typing = next;
+        void sync();
+      }
+    }
+    actions.current = {
+      changed,
+      typing: edit,
+      wake: () => {
+        if (!active()) {
+          pause();
+          return;
+        }
+        changed();
+        void sync();
+      },
+    };
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active") {
+        pause();
+        return;
+      }
+      changed();
+      void sync();
+    });
+    const timer = setInterval(() => {
+      if (!unavailable || visible.some((id) => !read.has(id))) void sync();
+    }, 2600);
+    return () => {
+      alive = false;
+      pause();
+      clearInterval(timer);
+      sub.remove();
+      actions.current = { changed: () => {}, wake: () => {}, typing: () => {} };
+    };
+  }, [frames]);
+  const keys = p.messages.map((m) => m.id).join(",");
+  useEffect(() => {
+    if (covered || !p.writable) actions.current.typing(false);
+    const ids = new Set(keys.split(","));
+    for (const id of frames.keys()) if (!ids.has(id)) frames.delete(id);
+    actions.current.wake();
+  }, [keys, covered, p.writable, frames]);
+  return {
+    label: typingLabel(who, p.choices),
+    receipts,
+    edit: (active: boolean) => actions.current.typing(active),
+    row: (id: string, y: number, height: number) => {
+      frames.set(id, { y, height });
+      actions.current.changed();
+    },
+    resize: (height: number, offset = viewport.current.offset) => {
+      viewport.current = { height, offset };
+      actions.current.changed();
+    },
+  };
+}
