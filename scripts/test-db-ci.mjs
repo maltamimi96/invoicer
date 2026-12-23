@@ -1,5 +1,5 @@
 import "./require-hosted-db.mjs";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -84,6 +84,36 @@ try {
     throw new Error(`Refusing non-isolated Supabase target: ${apiUrl.href}`);
   }
   for (const key of ["ANON_KEY", "SERVICE_ROLE_KEY"]) if (!local[key]) throw new Error(`Local Supabase did not report ${key}.`);
+  // Rehearse only the three field migrations on the older schema in the
+  // disposable runner. The full reset and complete suite below still run.
+  const tests = path.join(tempRoot, "supabase", "tests");
+  const allTests = path.join(tempRoot, "all-tests");
+  const marker = "-- CI: install standalone messaging here after seeding the earlier schema.";
+  const suite = readFileSync(path.join(tests, "field_messaging.sql"), "utf8");
+  if (suite.split(marker).length !== 2) throw new Error("Missing standalone field messaging fixture boundary.");
+  const migrations = [
+    "20261218120000_staff_conversations.sql",
+    "20261219000000_field_messaging.sql",
+    "20261219010000_field_push.sql",
+  ].map(file => readFileSync(path.join(tempRoot, "supabase", "migrations", file), "utf8")).join("\n");
+  const snapshot = `SELECT jsonb_build_object(
+    'tasks', (SELECT jsonb_agg(t ORDER BY t.id) FROM public.tasks t),
+    'jobs', (SELECT jsonb_agg(w ORDER BY w.id) FROM public.work_orders w),
+    'updates', (SELECT jsonb_agg(u ORDER BY u.id) FROM public.work_order_updates u)
+  ) AS records`;
+  const install = `\\set standalone_messaging true
+    CREATE TEMP TABLE before_install AS ${snapshot};
+    ${migrations}
+    SELECT is((${snapshot}), (SELECT records FROM before_install), 'install preserves existing job, task and update rows');`;
+  command(supabaseBin, ["db", "reset", "--local", "--version", "20260813100000", "--no-seed", "--workdir", tempRoot]);
+  renameSync(tests, allTests);
+  mkdirSync(tests);
+  const rehearsal = path.join(tests, "field_messaging_standalone.sql");
+  writeFileSync(rehearsal, suite.replace(marker, () => install));
+  command(supabaseBin, ["test", "db", "--workdir", tempRoot]);
+  renameSync(tests, path.join(tempRoot, "standalone-tests"));
+  renameSync(allTests, tests);
+
   command(supabaseBin, ["db", "reset", "--local", "--workdir", tempRoot]);
   command(supabaseBin, ["test", "db", "--workdir", tempRoot]);
 

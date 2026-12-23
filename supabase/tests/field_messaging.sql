@@ -29,6 +29,10 @@ INSERT INTO public.job_materials(id,business_id,work_order_id,name) VALUES
 INSERT INTO public.tasks(id,business_id,title,created_by,assignee_user_id,related_work_order_id) VALUES
  ('e8000000-0000-0000-0000-000000000001','e2000000-0000-0000-0000-000000000001','Allowed task','e1000000-0000-0000-0000-000000000001','e1000000-0000-0000-0000-000000000002','e4000000-0000-0000-0000-000000000001'),
  ('e8000000-0000-0000-0000-000000000002','e2000000-0000-0000-0000-000000000001','Other assignee task','e1000000-0000-0000-0000-000000000001','e1000000-0000-0000-0000-000000000001','e4000000-0000-0000-0000-000000000001');
+INSERT INTO public.tasks(id,business_id,title,created_by,assignee_user_id,related_work_order_id) VALUES
+ ('e8000000-0000-0000-0000-000000000003','e2000000-0000-0000-0000-000000000001','Other job','e1000000-0000-0000-0000-000000000001','e1000000-0000-0000-0000-000000000002','e4000000-0000-0000-0000-000000000002'),
+ ('e8000000-0000-0000-0000-000000000004','e2000000-0000-0000-0000-000000000002','Other company','e1000000-0000-0000-0000-000000000004',NULL,NULL);
+-- CI: install standalone messaging here after seeding the earlier schema.
 SELECT is((SELECT public FROM storage.buckets WHERE id='field-chat'),false,'attachment bucket is private');
 SELECT is((SELECT file_size_limit FROM storage.buckets WHERE id='field-chat'),8388608::bigint,'attachment bucket enforces 8 MiB');
 SET LOCAL ROLE authenticated;
@@ -108,7 +112,60 @@ SELECT ok(EXISTS(SELECT 1 FROM jsonb_array_elements(public.field_alerts('e200000
 SELECT public.staff_revoke_participant('e2000000-0000-0000-0000-000000000001',:'crew_id','e1000000-0000-0000-0000-000000000002');
 SELECT set_config('request.jwt.claims','{"role":"authenticated","sub":"e1000000-0000-0000-0000-000000000002"}',true);
 SELECT is(public.field_alerts('e2000000-0000-0000-0000-000000000001'),'[]'::jsonb,'revoked participation removes stale staff alerts');
+SELECT public.field_send_message(
+ 'e2000000-0000-0000-0000-000000000001','job','e4000000-0000-0000-0000-000000000001',
+ gen_random_uuid(),'Assigned task before follow-ups',NULL,NULL,
+ '[{"kind":"task","id":"e8000000-0000-0000-0000-000000000001"}]'
+) AS id \gset legacy_task_
+SELECT is(public.field_message_details(
+ 'e2000000-0000-0000-0000-000000000001','job','e4000000-0000-0000-0000-000000000001',
+ ARRAY[:'legacy_task_id'::uuid])->0->'refs',
+ '[{"kind":"task","id":"e8000000-0000-0000-0000-000000000001"}]'::jsonb,
+ 'worker can send and read assigned job-only task references');
+SELECT throws_ok($$SELECT public.field_send_message(
+ 'e2000000-0000-0000-0000-000000000001','job','e4000000-0000-0000-0000-000000000001',
+ gen_random_uuid(),'Wrong job',NULL,NULL,
+ '[{"kind":"task","id":"e8000000-0000-0000-0000-000000000003"}]')$$,
+ '42501','Reference access denied','worker needs access to the linked job');
+SELECT set_config('request.jwt.claims','{"role":"authenticated","sub":"e1000000-0000-0000-0000-000000000001"}',true);
+SELECT throws_ok($$SELECT public.field_send_message(
+ 'e2000000-0000-0000-0000-000000000001','job','e4000000-0000-0000-0000-000000000001',
+ gen_random_uuid(),'Wrong business',NULL,NULL,
+ '[{"kind":"task","id":"e8000000-0000-0000-0000-000000000004"}]')$$,
+ '42501','Reference access denied','even an owner cannot reference another business task');
+SELECT set_config('request.jwt.claims','{"role":"authenticated","sub":"e1000000-0000-0000-0000-000000000002"}',true);
 RESET ROLE;
+\if :{?standalone_messaging}
+SELECT hasnt_column('public','tasks','related_lead_id','standalone messaging leaves the original task schema intact');
+\else
+SELECT has_column('public','tasks','related_lead_id','full suite includes lead follow-ups');
+-- An editor can be assigned lead work and later become a worker on the same job.
+INSERT INTO public.leads(id,business_id,user_id,name,status,source_type) VALUES
+ ('e9000000-0000-0000-0000-000000000001','e2000000-0000-0000-0000-000000000001',
+  'e1000000-0000-0000-0000-000000000001','Lead fixture','new','manual');
+UPDATE public.business_members SET role='editor'
+ WHERE business_id='e2000000-0000-0000-0000-000000000001' AND user_id='e1000000-0000-0000-0000-000000000002';
+UPDATE public.tasks SET related_lead_id='e9000000-0000-0000-0000-000000000001',due_date=current_date
+ WHERE id='e8000000-0000-0000-0000-000000000001';
+SET LOCAL ROLE authenticated;
+SELECT is(jsonb_array_length(public.field_message_details(
+ 'e2000000-0000-0000-0000-000000000001','job','e4000000-0000-0000-0000-000000000001',
+ ARRAY[:'legacy_task_id'::uuid])->0->'refs'),1,'editor can still see the lead-linked task');
+RESET ROLE;
+UPDATE public.business_members SET role='worker'
+ WHERE business_id='e2000000-0000-0000-0000-000000000001' AND user_id='e1000000-0000-0000-0000-000000000002';
+SET LOCAL ROLE authenticated;
+SELECT is(public.field_message_details(
+ 'e2000000-0000-0000-0000-000000000001','job','e4000000-0000-0000-0000-000000000001',
+ ARRAY[:'legacy_task_id'::uuid])->0->'refs','[]'::jsonb,
+ 'role downgrade hides existing lead references even on assigned jobs');
+SELECT throws_ok($$SELECT public.field_send_message(
+ 'e2000000-0000-0000-0000-000000000001','job','e4000000-0000-0000-0000-000000000001',
+ gen_random_uuid(),'Hidden follow-up',NULL,NULL,
+ '[{"kind":"task","id":"e8000000-0000-0000-0000-000000000001"}]')$$,
+ '42501','Reference access denied','worker cannot send a lead-linked task even when assigned');
+RESET ROLE;
+\endif
 UPDATE public.work_orders SET assigned_to_profile_id=NULL WHERE id='e4000000-0000-0000-0000-000000000001';
 SET LOCAL ROLE authenticated;
 SELECT is((SELECT count(*) FROM storage.objects WHERE bucket_id='field-chat'),0::bigint,'assignment removal revokes file access');

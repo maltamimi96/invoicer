@@ -20,3 +20,5 @@ Use the approved phone source at 83c3c58 for the field inbox, thread, job summar
 
 ### Field messaging
 Use one thread for jobs and participant chats. Recheck recipient access for replies, references, private media, unread counts and phone alerts. Forward copies only after confirmation. Phone delivery is separately gated, opt-in, generic and disabled by default. Keep the worker secret off phones. Native pickers and microphone integration require the isolated messaging r2 runtime and device review. Do not update the installed older runtime. Keep both additive migrations unapplied pending hosted checks, independent review, a verified restore point and release approval.
+
+Field chat can be installed before the optional lead follow-up module. Read the optional lead ID from the matched task row as JSON, retaining typed business, assignee and job checks. Only the absence of that optional field or a null value is compatible with worker access. Keep task ownership and lead schema changes outside messaging releases.

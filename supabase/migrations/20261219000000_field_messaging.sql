@@ -76,7 +76,16 @@ BEGIN
  WHEN 'person' THEN public.staff_chat_member(p_business_id,v_id,false)
  WHEN 'job' THEN public.field_access(p_business_id,'job',v_id,p_user_id)
  WHEN 'staff' THEN public.field_access(p_business_id,'staff',v_id,p_user_id)
- WHEN 'task' THEN EXISTS (SELECT 1 FROM public.tasks t WHERE t.business_id=p_business_id AND t.id=v_id AND (v_nonworker OR (t.related_lead_id IS NULL AND t.assignee_user_id=p_user_id AND public.field_access(p_business_id,'job',t.related_work_order_id,p_user_id))))
+ WHEN 'task' THEN EXISTS (
+  SELECT 1 FROM public.tasks t WHERE t.business_id=p_business_id AND t.id=v_id
+   AND (v_nonworker OR (
+    t.assignee_user_id=p_user_id
+    -- The optional lead module adds this column. A direct column reference
+    -- would break *every* kind in this CASE on older task schemas.
+    AND (to_jsonb(t)->>'related_lead_id') IS NULL
+    AND public.field_access(p_business_id,'job',t.related_work_order_id,p_user_id)
+   ))
+ )
  WHEN 'material' THEN EXISTS (SELECT 1 FROM public.job_materials m WHERE m.business_id=p_business_id AND m.id=v_id AND public.field_access(p_business_id,'job',m.work_order_id,p_user_id))
  ELSE false END;
 END;
