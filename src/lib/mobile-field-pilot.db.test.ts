@@ -290,15 +290,32 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     await expect(ownerRoom.createTask(job,"Invalid date",worker.id,"2027-02-30",randomUUID())).rejects.toThrow("INVALID");
     const mine = (await workerRoom.load(job)).tasks;
     expect(mine).toHaveLength(1);
-    expect(mine[0]).toMatchObject({id:task,assignee:"You",due_date:"2027-01-12",canUpdate:false});
-    await expect(workerRoom.setDone(job,task,mine[0].updated_at,true)).rejects.toThrow("ACCESS");
+    expect(mine[0]).toMatchObject({id:task,assignee:"You",due_date:"2027-01-12",canUpdate:true});
+    await expect(workerRoom.setDone(otherJob,task,mine[0].updated_at,true)).rejects.toThrow("ACCESS");
+    await expect(viewerRoom.setDone(job,task,mine[0].updated_at,true)).rejects.toThrow("ACCESS");
     await expect(ownerRoom.setDone(otherJob,task,mine[0].updated_at,true)).rejects.toThrow("CONFLICT");
     await adminRoom.setDone(job,task,mine[0].updated_at,true);
     const done = (await ownerRoom.load(job)).tasks[0];
     expect(done.status).toBe("done");
     await expect(ownerRoom.setDone(job,task,mine[0].updated_at,false)).rejects.toThrow("CONFLICT");
     await ownerRoom.setDone(job,task,done.updated_at,false);
-    expect((await workerRoom.load(job)).tasks[0].status).toBe("todo");
+    const reopened = (await workerRoom.load(job)).tasks[0];
+    expect(reopened.status).toBe("todo");
+
+    // Dispatch permits only the worker assigned to both this job and this task.
+    await workerRoom.setDone(job, task, reopened.updated_at, true);
+    const completed = (await ownerRoom.load(job)).tasks[0];
+    expect(completed).toMatchObject({ id: task, status: "done" });
+    await expect(workerRoom.setDone(job, task, reopened.updated_at, false)).rejects.toThrow("CONFLICT");
+    await workerRoom.setDone(job, task, completed.updated_at, false);
+    expect((await ownerRoom.load(job)).tasks[0].status).toBe("todo");
+
+    const separateTask = randomUUID();
+    await ownerRoom.createTask(job, "Review job", owner.id, null, separateTask);
+    const privateTask = (await ownerRoom.load(job)).tasks.find(t => t.id === separateTask)!;
+    expect((await workerRoom.load(job)).tasks.map(t => t.id)).toEqual([task]);
+    await expect(workerRoom.setDone(job, separateTask, privateTask.updated_at, true)).rejects.toThrow("ACCESS");
+    expect((await ownerRoom.load(job)).tasks.find(t => t.id === separateTask)?.status).toBe("todo");
     const closed = await room(owner, () => false);
     await expect(closed.post(job, "Stale", randomUUID())).rejects.toThrow("ACCESS");
     await admin.from("work_order_assignments").delete().eq("work_order_id",otherJob).eq("member_profile_id", profileId).throwOnError();
