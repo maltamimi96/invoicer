@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   AppState,
   Pressable,
   Text,
@@ -21,6 +20,12 @@ export default function ThreadBridge(props: BridgeProps) {
   const [details, set] = useState<Map<string, Partial<Message>> | null>(null);
   const [failed, fail] = useState("");
   const [version, bump] = useState(0);
+  const [info, setInfo] = useState<Choice | null>(null);
+  useEffect(() => {
+    if (!info) return;
+    const t = setTimeout(() => setInfo(null), 3500);
+    return () => clearTimeout(t);
+  }, [info]);
   const serial = useRef(0);
   const latest = useRef(props);
   latest.current = props;
@@ -76,22 +81,17 @@ export default function ThreadBridge(props: BridgeProps) {
   );
   function openRef(c: Choice) {
     if (c.kind === "person") {
-      Alert.alert(c.label, c.hint);
+      setInfo(c);
       return;
     }
     if (c.kind === "task" || c.kind === "material") {
-      Alert.alert(c.label, c.hint, [
-        { text: "Close" },
-        {
-          text: c.kind === "task" ? "Open tasks" : "Open materials",
-          onPress: () => openJob?.(c.kind === "task" ? "Tasks" : "Materials"),
-        },
-      ]);
+      if (openJob) openJob(c.kind === "task" ? "Tasks" : "Materials");
+      else setInfo(c);
       return;
     }
     if (c.kind === target.kind && c.id === target.id) {
       if (c.kind === "job") openJob?.("Overview");
-      else Alert.alert(c.label, "You’re in this conversation.");
+
       return;
     }
     context.navigate({ kind: c.kind, id: c.id });
@@ -103,19 +103,13 @@ export default function ThreadBridge(props: BridgeProps) {
       : undefined;
   return (
     <View style={{ flex: 1, backgroundColor: "#f5f7fa" }}>
-      <Text
-        style={{
-          fontSize: 11,
-          color: "#506783",
-          textAlign: "center",
-          paddingVertical: 5,
-        }}
-      >
-        {target.kind === "job"
-          ? "Company-visible job updates"
-          : "Participants only"}
-        {count === 100 ? " · Latest 100" : ""}
-      </Text>
+      {info && (
+        <Pressable onPress={() => setInfo(null)}>
+          <Text style={{ textAlign: "center", padding: 7, color: "#162339" }}>
+            {info.label} · {info.hint}
+          </Text>
+        </Pressable>
+      )}
       {focused && count === 100 && !messages.some((m) => m.id === focused) && (
         <Text style={{ color: "#754521", padding: 8 }}>
           That message is outside the latest 100 messages.
@@ -132,6 +126,7 @@ export default function ThreadBridge(props: BridgeProps) {
       )}
       {details ? (
         <RichThread
+          scope={api.uid + "." + api.businessId}
           target={target}
           messages={messages.map((m) => ({ ...m, ...details.get(m.id) }))}
           writable={props.writable}

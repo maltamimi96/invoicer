@@ -1,6 +1,16 @@
+import { PersonAvatar } from "./Inbox";
+import Wallpaper, { WallpaperChoices } from "./Wallpaper";
+import Swipe from "./Swipe";
+import { useChatPreferences } from "./chatPreferences";
+import Animated, {
+  FadeIn,
+  ReduceMotion,
+  useReducedMotion,
+} from "react-native-reanimated";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Clipboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -13,6 +23,9 @@ import {
 } from "react-native";
 import {
   AtSign,
+  Search,
+  Star,
+  Palette,
   Camera,
   ChevronRight,
   FileText,
@@ -89,11 +102,12 @@ function Sheet({
   close: () => void;
   busy?: boolean;
 }) {
+  const reduced = useReducedMotion();
   return (
     <PrivateSheet
       visible
       transparent
-      animationType="slide"
+      animationType={reduced ? "none" : "slide"}
       onRequestClose={() => !busy && close()}
     >
       <KeyboardAvoidingView
@@ -134,9 +148,27 @@ function Sheet({
   );
 }
 export default function RichThread(props: RichProps) {
-  return <Thread key={`${props.target.kind}:${props.target.id}`} {...props} />;
+  return (
+    <Thread
+      key={`${props.scope}:${props.target.kind}:${props.target.id}`}
+      {...props}
+    />
+  );
 }
 function Thread(p: RichProps) {
+  const prefs = useChatPreferences(
+    [p.scope, p.target.kind, p.target.id].join("."),
+  );
+  const [tools, setTools] = useState<
+    "Search" | "Starred" | "Media" | "Wallpaper" | null
+  >(null);
+  const [query, find] = useState("");
+  const [expanded, expand] = useState(false);
+  const openTools = (mode: typeof tools) => {
+    find("");
+    setTools(mode);
+  };
+
   const [body, setBody] = useState(""),
     [replyId, setReplyId] = useState<string | undefined>(),
     [refs, setRefs] = useState<Ref[]>([]),
@@ -239,6 +271,34 @@ function Thread(p: RichProps) {
   }, [previewKey, p.disabled, p.loading]);
   const blocked = p.disabled || p.loading || !!busy,
     writeBlocked = blocked || !p.writable;
+  function replyTo(id: string) {
+    if (writeBlocked || !p.messages.some((m) => m.id === id)) return;
+    setReplyId(id);
+    setActionId(null);
+    invalidate();
+    input.current?.focus();
+  }
+  function forwardTo(id: string) {
+    if (
+      writeBlocked ||
+      !p.messages.some((m) => m.id === id) ||
+      !p.destinations.length
+    )
+      return;
+    setForwardId(id);
+    setDestination(null);
+    forwardKey.current = null;
+    setActionId(null);
+    setSearch("");
+  }
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 2500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  useEffect(() => {
+    expand(false);
+  }, [actionId]);
   const limit = p.target.kind === "job" ? 2000 : 10000;
   const message = p.messages.find((item) => item.id === actionId),
     forwardMessage = p.messages.find((item) => item.id === forwardId),
@@ -479,11 +539,7 @@ function Thread(p: RichProps) {
   }
   const feedback = (
     <>
-      {!!busy && (
-        <Text accessibilityLiveRegion="polite" style={s.notice}>
-          {busy}…
-        </Text>
-      )}
+      {!!prefs.warning && <Text style={s.error}>{prefs.warning}</Text>}
       {!!error && (
         <Text accessibilityRole="alert" style={s.error}>
           {error}
@@ -498,6 +554,37 @@ function Thread(p: RichProps) {
   );
   return (
     <View style={s.root}>
+      <Wallpaper value={prefs.theme} />
+      <View style={s.toolbar}>
+        <Text style={s.audience} numberOfLines={2}>
+          {p.target.kind === "job" ? "Company · Job chat" : "Participants only"}
+          {p.messages.length === 100 ? " · Latest 100" : ""}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Search messages"
+          style={s.icon}
+          onPress={() => openTools("Search")}
+        >
+          <Search color="#1655ce" size={19} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Starred messages"
+          style={s.icon}
+          onPress={() => openTools("Starred")}
+        >
+          <Star color="#1655ce" size={19} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Chat wallpaper"
+          style={s.icon}
+          onPress={() => openTools("Wallpaper")}
+        >
+          <Palette color="#1655ce" size={20} />
+        </Pressable>
+      </View>
       {feedback}
       <ScrollView
         ref={log}
@@ -552,7 +639,7 @@ function Thread(p: RichProps) {
             new Date(p.messages[index - 1].created_at).toDateString() !==
               date.toDateString();
           const audio = item.file?.mime === "audio/mp4" && !!downloads[item.id];
-          const ink = C.muted;
+          const ink = item.mine ? "#ffffff" : C.muted;
           const original = p.messages.find((m) => m.id === item.reply_id);
           // Older jobs stored their quoted excerpts as text. Keep them inert.
           const legacy =
@@ -572,130 +659,192 @@ function Thread(p: RichProps) {
                   jump(item.id);
                 }
               }}
-              style={[s.messageRow, item.mine && s.ownRow]}
             >
-              {first && <Text style={s.day}>{heading}</Text>}
-              <Pressable
-                onLongPress={() => !blocked && setActionId(item.id)}
-                delayLongPress={400}
-                accessibilityLabel={`Message from ${item.author}`}
-                style={[
-                  s.bubble,
-                  item.mine && s.own,
-                  item.file && s.hasFile,
-                  highlight === item.id && s.highlight,
-                ]}
+              <Swipe
+                right={
+                  writeBlocked
+                    ? undefined
+                    : {
+                        label: "Reply",
+                        icon: "reply",
+                        action: () => replyTo(item.id),
+                      }
+                }
+                left={
+                  writeBlocked || !p.destinations.length
+                    ? undefined
+                    : {
+                        label: "Forward",
+                        icon: "forward",
+                        action: () => forwardTo(item.id),
+                      }
+                }
               >
-                {!!item.forwarded && (
-                  <Text style={[s.forwarded, { color: ink }]}>Forwarded</Text>
-                )}
-                {!item.mine && <Text style={s.author}>{item.author}</Text>}
-                {legacy && (
-                  <View style={s.quote}>
-                    <Text style={s.quoteAuthor}>{legacy[1]}</Text>
-                    <Text numberOfLines={3} style={s.quoteText}>
-                      {legacy[2]}
-                    </Text>
-                  </View>
-                )}
-                {!!item.reply_id && (
+                <View style={[s.messageRow, item.mine && s.ownRow]}>
+                  {first && <Text style={s.day}>{heading}</Text>}
                   <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Jump to original message"
-                    onPress={() => jump(item.reply_id!)}
-                    style={s.quote}
+                    onLongPress={() => !blocked && setActionId(item.id)}
+                    delayLongPress={400}
+                    accessibilityLabel={`Message from ${item.author}`}
+                    style={[
+                      s.bubble,
+                      item.mine && s.own,
+                      item.file && s.hasFile,
+                      highlight === item.id && s.highlight,
+                    ]}
                   >
-                    <Text style={s.quoteAuthor}>
-                      {original?.author || "Earlier message"}
-                    </Text>
-                    <Text numberOfLines={2} style={s.quoteText}>
-                      {original?.content ||
-                        "Original message is outside the loaded history"}
-                    </Text>
-                  </Pressable>
-                )}
-                {!!item.file &&
-                  (downloads[item.id] &&
-                  item.file.mime !== "application/pdf" ? (
-                    <MediaCard file={downloads[item.id]} compact />
-                  ) : (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Open attachment ${item.file.name}`}
-                      disabled={blocked}
-                      onPress={() => void download(item)}
-                      style={s.attachment}
-                    >
-                      <FileText color={C.blue} size={23} />
-                      <View style={s.grow}>
-                        <Text style={s.attachmentTitle}>{item.file.name}</Text>
-                        <Text style={s.hint}>Tap to open attachment</Text>
-                      </View>
-                    </Pressable>
-                  ))}
-                {!!item.content && item.content !== item.file?.name && (
-                  <>
-                    {audio && (
-                      <Text
-                        style={{ fontSize: 12, fontWeight: "600", color: ink }}
-                      >
-                        Transcript
+                    {!!item.forwarded && (
+                      <Text style={[s.forwarded, { color: ink }]}>
+                        Forwarded
                       </Text>
                     )}
-                    <Text style={s.body}>{caption}</Text>
-                  </>
-                )}
-                {!!item.refs?.length && referenceChips(item.refs)}
-                <View style={s.meta}>
-                  <Text style={[s.time, { color: ink }]}>
-                    {date.toLocaleTimeString(undefined, {
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })}
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Message actions ${item.id}`}
-                    disabled={blocked}
-                    onPress={() => setActionId(item.id)}
-                    hitSlop={6}
-                    style={s.menu}
-                  >
-                    <MoreHorizontal size={19} color={ink} />
-                  </Pressable>
-                </View>
-              </Pressable>
-              {!!item.reactions?.length && (
-                <View style={s.reactions}>
-                  {item.reactions
-                    .filter((r) => r.count > 0)
-                    .map((reaction) => (
-                      <Pressable
-                        key={reaction.emoji}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${reaction.emoji} reaction, ${reaction.count}${reaction.mine ? ", selected" : ""}`}
-                        accessibilityState={{
-                          selected: reaction.mine,
-                          disabled: writeBlocked,
+                    {!item.mine && (
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 6,
                         }}
-                        disabled={writeBlocked}
-                        onPress={() =>
-                          void run("Updating reaction", () =>
-                            p.react(
-                              item.id,
-                              reaction.mine ? null : reaction.emoji,
-                            ),
-                          )
-                        }
-                        style={[s.reaction, reaction.mine && s.reactionMine]}
                       >
-                        <Text>
-                          {reaction.emoji} {reaction.count}
+                        {item.portrait && (
+                          <PersonAvatar
+                            person={{
+                              name: item.author,
+                              portrait: item.portrait,
+                            }}
+                            size={24}
+                          />
+                        )}
+                        <Text style={s.author}>{item.author}</Text>
+                      </View>
+                    )}
+                    {legacy && (
+                      <View style={s.quote}>
+                        <Text style={s.quoteAuthor}>{legacy[1]}</Text>
+                        <Text numberOfLines={3} style={s.quoteText}>
+                          {legacy[2]}
+                        </Text>
+                      </View>
+                    )}
+                    {!!item.reply_id && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Jump to original message"
+                        onPress={() => jump(item.reply_id!)}
+                        style={s.quote}
+                      >
+                        <Text style={s.quoteAuthor}>
+                          {original?.author || "Earlier message"}
+                        </Text>
+                        <Text numberOfLines={2} style={s.quoteText}>
+                          {original?.content ||
+                            "Original message is outside the loaded history"}
                         </Text>
                       </Pressable>
-                    ))}
+                    )}
+                    {!!item.file &&
+                      (downloads[item.id] &&
+                      item.file.mime !== "application/pdf" ? (
+                        <MediaCard file={downloads[item.id]} compact />
+                      ) : (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open attachment ${item.file.name}`}
+                          disabled={blocked}
+                          onPress={() => void download(item)}
+                          style={s.attachment}
+                        >
+                          <FileText color={C.blue} size={23} />
+                          <View style={s.grow}>
+                            <Text style={s.attachmentTitle}>
+                              {item.file.name}
+                            </Text>
+                            <Text style={s.hint}>Tap to open attachment</Text>
+                          </View>
+                        </Pressable>
+                      ))}
+                    {!!item.content && item.content !== item.file?.name && (
+                      <>
+                        {audio && (
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              fontWeight: "600",
+                              color: ink,
+                            }}
+                          >
+                            Transcript
+                          </Text>
+                        )}
+                        <Text style={[s.body, item.mine && s.white]}>
+                          {caption}
+                        </Text>
+                      </>
+                    )}
+                    {!!item.refs?.length && referenceChips(item.refs)}
+                    <View style={s.meta}>
+                      {prefs.stars.includes(item.id) && (
+                        <Star
+                          accessibilityLabel="Starred"
+                          size={13}
+                          fill="#ffcb1c"
+                          color={ink}
+                        />
+                      )}
+                      <Text style={[s.time, { color: ink }]}>
+                        {date.toLocaleTimeString(undefined, {
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Message actions ${item.id}`}
+                        disabled={blocked}
+                        onPress={() => setActionId(item.id)}
+                        hitSlop={6}
+                        style={s.menu}
+                      >
+                        <MoreHorizontal size={19} color={ink} />
+                      </Pressable>
+                    </View>
+                  </Pressable>
+                  {!!item.reactions?.length && (
+                    <View style={s.reactions}>
+                      {item.reactions
+                        .filter((r) => r.count > 0)
+                        .map((reaction) => (
+                          <Pressable
+                            key={reaction.emoji}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${reaction.emoji} reaction, ${reaction.count}${reaction.mine ? ", selected" : ""}`}
+                            accessibilityState={{
+                              selected: reaction.mine,
+                              disabled: writeBlocked,
+                            }}
+                            disabled={writeBlocked}
+                            onPress={() =>
+                              void run("Updating reaction", () =>
+                                p.react(
+                                  item.id,
+                                  reaction.mine ? null : reaction.emoji,
+                                ),
+                              )
+                            }
+                            style={[
+                              s.reaction,
+                              reaction.mine && s.reactionMine,
+                            ]}
+                          >
+                            <Text>
+                              {reaction.emoji} {reaction.count}
+                            </Text>
+                          </Pressable>
+                        ))}
+                    </View>
+                  )}
                 </View>
-              )}
+              </Swipe>
             </View>
           );
         })}
@@ -703,7 +852,10 @@ function Thread(p: RichProps) {
       {p.writable ? (
         <View style={s.composer}>
           {!!replyId && (
-            <View style={s.replyPreview}>
+            <Animated.View
+              entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)}
+              style={s.replyPreview}
+            >
               <View style={s.grow}>
                 <Text style={s.quoteAuthor}>
                   Replying to {quoted?.author || "earlier message"}
@@ -724,7 +876,7 @@ function Thread(p: RichProps) {
               >
                 <X size={18} color={C.muted} />
               </Pressable>
-            </View>
+            </Animated.View>
           )}
           {file && (
             <View style={s.draftFile}>
@@ -827,6 +979,92 @@ function Thread(p: RichProps) {
           View only · You cannot post or react in this conversation.
         </Text>
       )}
+      {tools && (
+        <Sheet
+          title={tools === "Wallpaper" ? "Chat wallpaper" : "Find in chat"}
+          close={() => openTools(null)}
+        >
+          {tools === "Wallpaper" ? (
+            <>
+              <Text style={s.hint}>For this conversation on this device</Text>
+              {prefs.ready && (
+                <WallpaperChoices
+                  value={prefs.theme}
+                  onChange={(theme) => {
+                    prefs.save({ theme });
+                    openTools(null);
+                  }}
+                />
+              )}
+            </>
+          ) : (
+            <>
+              <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
+                {(["Search", "Starred", "Media"] as const).map((mode) => (
+                  <Button
+                    key={mode}
+                    primary={tools === mode}
+                    label={mode}
+                    onPress={() => openTools(mode)}
+                  />
+                ))}
+              </View>
+              <TextInput
+                style={[
+                  s.input,
+                  {
+                    flex: undefined,
+                    backgroundColor: "#eef2f7",
+                    borderRadius: 14,
+                    paddingHorizontal: 14,
+                  },
+                ]}
+                placeholder="Find in loaded messages"
+                placeholderTextColor={C.muted}
+                accessibilityLabel="Find in loaded messages"
+                value={query}
+                onChangeText={find}
+              />
+              {(() => {
+                const matches = p.messages
+                  .filter(
+                    (m) =>
+                      (tools !== "Starred" || prefs.stars.includes(m.id)) &&
+                      (tools !== "Media" || m.file) &&
+                      [m.author, m.content, m.file?.name]
+                        .join(" ")
+                        .toLowerCase()
+                        .includes(query.toLowerCase().trim()),
+                  )
+                  .reverse();
+                return matches.length ? (
+                  matches.map((m) => (
+                    <Pressable
+                      style={s.destination}
+                      accessibilityRole="button"
+                      key={m.id}
+                      onPress={() => {
+                        openTools(null);
+                        jump(m.id);
+                      }}
+                    >
+                      <View style={s.grow}>
+                        <Text style={s.destinationTitle}>{m.author}</Text>
+                        <Text numberOfLines={2} style={s.hint}>
+                          {m.content || m.file?.name}
+                        </Text>
+                      </View>
+                      <ChevronRight size={18} color={C.blue} />
+                    </Pressable>
+                  ))
+                ) : (
+                  <Text style={s.hint}>No matches in the loaded messages.</Text>
+                );
+              })()}
+            </>
+          )}
+        </Sheet>
+      )}
       {actionId && (
         <Sheet
           title="Message actions"
@@ -872,20 +1110,50 @@ function Thread(p: RichProps) {
                   timeStyle: "short",
                 })}
               </Text>
-              <Text numberOfLines={4} style={s.body}>
+              <Text
+                selectable
+                numberOfLines={expanded ? undefined : 4}
+                style={s.body}
+              >
                 {message.content || message.file?.name}
               </Text>
+              {message.content.length > 110 && (
+                <Button
+                  label={expanded ? "Show less" : "Read full message"}
+                  onPress={() => expand(!expanded)}
+                />
+              )}
+              <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                {!!message.content && (
+                  <Button
+                    label="Copy text"
+                    disabled={blocked}
+                    onPress={() => {
+                      Clipboard.setString(message.content);
+                      setActionId(null);
+                      setNotice("Copied");
+                    }}
+                  />
+                )}
+                <Button
+                  label={
+                    prefs.stars.includes(message.id)
+                      ? "Unstar message"
+                      : "Star message"
+                  }
+                  disabled={blocked || !prefs.ready}
+                  onPress={() => {
+                    prefs.toggleStar(message.id);
+                    setActionId(null);
+                  }}
+                />
+              </View>
               {p.writable && (
                 <>
                   <Button
                     label="Reply to message"
                     disabled={writeBlocked}
-                    onPress={() => {
-                      setReplyId(message.id);
-                      setActionId(null);
-                      invalidate();
-                      input.current?.focus();
-                    }}
+                    onPress={() => replyTo(message.id)}
                   />
                   <Button
                     label="Forward message"
@@ -895,13 +1163,7 @@ function Thread(p: RichProps) {
                         (d) => d.kind !== p.target.kind || d.id !== p.target.id,
                       )
                     }
-                    onPress={() => {
-                      setForwardId(message.id);
-                      setDestination(null);
-                      forwardKey.current = null;
-                      setActionId(null);
-                      setSearch("");
-                    }}
+                    onPress={() => forwardTo(message.id)}
                   />
                   {p.createTask &&
                     !message.forwarded &&
@@ -916,6 +1178,25 @@ function Thread(p: RichProps) {
                       />
                     )}
                 </>
+              )}
+              {p.openJob && (
+                <View
+                  style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}
+                >
+                  {(["Overview", "Tasks", "Materials"] as const).map(
+                    (section) => (
+                      <Button
+                        key={section}
+                        disabled={blocked}
+                        label={section === "Overview" ? "View job" : section}
+                        onPress={() => {
+                          setActionId(null);
+                          p.openJob?.(section);
+                        }}
+                      />
+                    ),
+                  )}
+                </View>
               )}
               {message.file && (
                 <Button
@@ -1038,18 +1319,14 @@ function Thread(p: RichProps) {
             <Text style={s.hint}>This message is no longer available.</Text>
           ) : destination ? (
             <>
-              <Text style={s.warning}>
-                Forward to {destination.label}?{" "}
-                {destination.kind === "job"
-                  ? "This destination is company-visible."
-                  : "This destination has its own participants."}
-              </Text>
-              <Text numberOfLines={8} style={s.body}>
-                {forwardMessage.content || forwardMessage.file?.name}
-              </Text>
+              <Text style={s.destinationTitle}>{destination.label}</Text>
               <Text style={s.hint}>
-                The message will be marked as forwarded. Referenced records
-                still require access.
+                {destination.kind === "job"
+                  ? "Company job chat"
+                  : "Participants only"}
+              </Text>
+              <Text numberOfLines={6} style={s.body}>
+                {forwardMessage.content || forwardMessage.file?.name}
               </Text>
               <Button
                 label={
@@ -1112,6 +1389,14 @@ function Thread(p: RichProps) {
   );
 }
 const s = StyleSheet.create({
+  toolbar: {
+    backgroundColor: "#fff",
+    paddingLeft: 16,
+    paddingRight: 8,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  audience: { color: "#606675", fontSize: 12, fontWeight: "500", flex: 1 },
   root: { flex: 1, backgroundColor: "#f5f7fa" },
   flex: { flex: 1 },
   grow: { flex: 1, minWidth: 0 },
@@ -1125,7 +1410,10 @@ const s = StyleSheet.create({
   empty: { textAlign: "center", padding: 24, fontSize: 13, color: C.muted },
   day: {
     alignSelf: "center",
-    color: "#64748b",
+    color: "#3a4351",
+    backgroundColor: "#ffffffed",
+    borderRadius: 10,
+    overflow: "hidden",
     paddingHorizontal: 12,
     paddingVertical: 4,
     fontSize: 11,
@@ -1162,8 +1450,8 @@ const s = StyleSheet.create({
     elevation: 1,
   },
   own: {
-    backgroundColor: "#e8f3ff",
-    borderColor: "#e0edfb",
+    backgroundColor: "#075be3",
+    borderColor: "#075be3",
     borderBottomLeftRadius: 22,
     borderBottomRightRadius: 8,
     shadowOpacity: 0,
@@ -1174,7 +1462,6 @@ const s = StyleSheet.create({
   body: { fontSize: 15, lineHeight: 23, color: C.navy },
   forwarded: { fontSize: 11, fontStyle: "italic", color: C.muted },
   quote: {
-    borderLeftWidth: 2,
     borderColor: "#8eb7e4",
     backgroundColor: "#f5f8fc",
     borderRadius: 10,
@@ -1270,12 +1557,11 @@ const s = StyleSheet.create({
     borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#2463d6",
+    backgroundColor: "#075be3",
   },
   replyPreview: {
     flexDirection: "row",
     alignItems: "center",
-    borderLeftWidth: 2,
     borderColor: "#8eb7e4",
     backgroundColor: "#fff",
     borderRadius: 12,
@@ -1327,9 +1613,15 @@ const s = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     padding: 10,
-    backgroundColor: "#fff0eb",
+    backgroundColor: "#ffffff",
   },
-  notice: { color: C.blue, fontSize: 12, lineHeight: 18, padding: 8 },
+  notice: {
+    color: C.blue,
+    backgroundColor: "white",
+    fontSize: 12,
+    lineHeight: 18,
+    padding: 8,
+  },
   overlay: {
     flex: 1,
     justifyContent: "flex-end",
@@ -1395,14 +1687,4 @@ const s = StyleSheet.create({
     borderColor: C.line,
   },
   destinationTitle: { fontSize: 14, fontWeight: "600", color: C.navy },
-  warning: {
-    color: C.navy,
-    fontSize: 14,
-    lineHeight: 21,
-    padding: 12,
-    backgroundColor: "#fff0eb",
-    borderLeftWidth: 3,
-    borderColor: C.red,
-    borderRadius: 7,
-  },
 });

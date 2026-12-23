@@ -1,3 +1,4 @@
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import type {
   Integration,
   ThreadConfig,
@@ -101,16 +102,18 @@ export default function App({
   ...controls
 }: { snapshot: Snapshot } & Controls) {
   return (
-    <SafeAreaProvider>
-      {/* Keyboard coordinates are window-relative. Avoid at the window root,
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        {/* Keyboard coordinates are window-relative. Avoid at the window root,
           before the top inset and nested bottom safe area shift the origin. */}
-      <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: navy }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <Workspace {...snapshot} {...controls} />
-      </KeyboardAvoidingView>
-    </SafeAreaProvider>
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: navy }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <Workspace {...snapshot} {...controls} />
+        </KeyboardAvoidingView>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 function Workspace({
@@ -411,7 +414,10 @@ function Workspace({
           "All",
           "Unread",
           "Jobs",
-          ...(canStaff ? ["Direct", "Groups"] : ["Pinned"]),
+          ...(canStaff ? ["Direct", "Groups"] : []),
+          "Pinned",
+          "Favourites",
+          "Archived",
         ]
       : filters;
   const active = options.includes(filter) ? filter : "All";
@@ -437,8 +443,12 @@ function Workspace({
   }
   const filtered = items.filter((i) => {
     const j = i.job;
+    if (chat && !!prefs[i.id]?.archived !== (active === "Archived"))
+      return false;
     const matches =
       active === "All" ||
+      active === "Archived" ||
+      (active === "Favourites" && prefs[i.id]?.favourite) ||
       (active === "Unread" && isUnread(i, displayPrefs[i.id])) ||
       (active === "Pinned" && prefs[i.id]?.pinned) ||
       (active === "Jobs" && j) ||
@@ -920,7 +930,7 @@ function Workspace({
                     shadowRadius: 7,
                     shadowOffset: { width: 0, height: 4 },
                     elevation: 3,
-                    backgroundColor: pressed ? "#b42c12" : "#dc3e20",
+                    backgroundColor: pressed ? "#b42c12" : "#ed3218",
                     alignItems: "center",
                     justifyContent: "center",
                   })}
@@ -1158,7 +1168,7 @@ const s = StyleSheet.create({
     top: 0,
     paddingHorizontal: 5,
     borderRadius: 12,
-    backgroundColor: "#c7361b",
+    backgroundColor: "#df2815",
     minWidth: 18,
     height: 19,
     alignItems: "center",

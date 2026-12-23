@@ -87,7 +87,7 @@ export function Navigation({
     <View accessibilityRole="tablist" style={s.dock}>
       {tabs.map((label) => {
         const selected = active === label,
-          color = selected ? "#095ddb" : "#343842",
+          color = selected ? "#fff" : "#343842",
           Icon = icons[label];
         return (
           <Pressable
@@ -149,6 +149,6 @@ const s = StyleSheet.create({
     minHeight: 53,
     borderRadius: 28,
   },
-  active: { backgroundColor: "#eaf2ff" },
+  active: { backgroundColor: "#075be3" },
   pressed: { backgroundColor: "#dbe9fc" },
 });

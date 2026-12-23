@@ -364,16 +364,9 @@ export default function QuickAdd({
                   )}
                   {mode === "create" && manager && (
                     <>
-                      <View style={s.notice}>
-                        <Text style={s.noticeTitle}>
-                          This creates a real draft work order
-                        </Text>
-                        <Text style={s.explanation}>
-                          The draft will be saved to {business} with a separate
-                          mobile reference. It will appear in the business job
-                          list.
-                        </Text>
-                      </View>
+                      <Text style={s.explanation}>
+                        Draft work order · {business}
+                      </Text>
                       {review ? (
                         <View style={s.review}>
                           <Text style={s.label}>Job title</Text>
@@ -644,7 +637,6 @@ const s = StyleSheet.create({
   jobTitle: { fontSize: 15, fontWeight: "600", color: C.navy, marginBottom: 3 },
   empty: { paddingVertical: 24, alignItems: "center", gap: 10 },
   notice: {
-    borderLeftWidth: 3,
     borderColor: C.red,
     padding: 12,
     borderRadius: 8,

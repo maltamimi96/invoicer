@@ -1,4 +1,4 @@
-import { Avatar, teamItem } from "./Inbox";
+import { Avatar, PersonAvatar, teamItem } from "./Inbox";
 import type { ThreadConfig } from "../../field-preview/messaging";
 import { useExitGuard, type ExitGuard } from "./ScreenSafety";
 import React, { useEffect, useRef, useState } from "react";
@@ -22,7 +22,6 @@ import {
   RefreshCw,
   Reply,
   Send,
-  Users,
   X,
 } from "lucide-react-native";
 import type {
@@ -44,8 +43,8 @@ type Draft = { text: string; reply: string | null; key: string | null };
 const blank = (): Draft => ({ text: "", reply: null, key: null });
 const C = {
   navy: "#162339",
-  blue: "#2459bd",
-  red: "#c03924",
+  blue: "#0666ed",
+  red: "#df4a36",
   light: "#f3f6fa",
   line: "#dce5f0",
   muted: "#536780",
@@ -105,8 +104,7 @@ function Chat({
     [query, setQuery] = useState("");
   const [kind, setKind] = useState<"direct" | "group">("direct"),
     [title, setTitle] = useState(""),
-    [people, setPeople] = useState<string[]>([]),
-    [review, setReview] = useState(false);
+    [people, setPeople] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({}),
     [loading, setLoading] = useState(true),
     [stale, setStale] = useState(false),
@@ -149,7 +147,6 @@ function Chat({
     setPeople([]);
     setTitle("");
     setQuery("");
-    setReview(false);
     setSelected(null);
     selectedRef.current = null;
     setManaging(false);
@@ -250,7 +247,6 @@ function Chat({
     selectedRef.current = null;
     setMessages([]);
     setCreating(false);
-    setReview(false);
     setManaging(false);
     setRevokeId(null);
     setQuery("");
@@ -336,7 +332,6 @@ function Chat({
       },
       () => {
         setCreating(false);
-        setReview(false);
         setPeople([]);
         setTitle("");
         startKey.current = null;
@@ -347,10 +342,18 @@ function Chat({
       },
     );
   }
-  const personName = (id: string) =>
-    thread?.participants.find((p) => p.id === id)?.name ||
-    directory?.people.find((p) => p.id === id)?.name ||
-    "Former participant";
+  const personFor = (id: string, fallback?: StaffPerson): StaffPerson =>
+    directory?.people.find((p) => p.id === id) ||
+    thread?.participants.find((p) => p.id === id) ||
+    fallback || {
+      id,
+      name: "Former participant",
+    };
+  const personName = (id: string) => personFor(id).name;
+  const directPerson =
+    thread?.kind === "direct"
+      ? thread.participants.find((p) => p.id !== api.userId)
+      : undefined;
   const rows =
     directory?.threads.filter((t) =>
       [t.title, ...t.participants.map((p) => p.name)].some((value) =>
@@ -371,7 +374,12 @@ function Chat({
         >
           <ArrowLeft color="#0666ed" size={23} />
         </Pressable>
-        {thread && <Avatar item={teamItem(thread)} size={40} />}
+        {thread &&
+          (directPerson ? (
+            <PersonAvatar person={personFor(directPerson.id)} size={42} />
+          ) : (
+            <Avatar item={teamItem(thread)} size={42} />
+          ))}
         <View style={s.headerCopy}>
           <Text style={s.heading} numberOfLines={1}>
             {creating
@@ -468,7 +476,6 @@ function Chat({
                     onPress={() => {
                       setKind(value);
                       setPeople([]);
-                      setReview(false);
                       startKey.current = null;
                     }}
                     style={[s.choice, kind === value && s.chosen]}
@@ -491,7 +498,6 @@ function Chat({
                     editable={!busy}
                     onChangeText={(value) => {
                       setTitle(value);
-                      setReview(false);
                       startKey.current = null;
                     }}
                     style={s.input}
@@ -535,11 +541,12 @@ function Chat({
                               ? [...old, person.id]
                               : old,
                       );
-                      setReview(false);
                       startKey.current = null;
                     }}
                     style={s.person}
                   >
+                    <PersonAvatar person={person} size={44} />
+                    <Text style={s.personName}>{person.name}</Text>
                     <View
                       style={[s.check, people.includes(person.id) && s.checkOn]}
                     >
@@ -547,7 +554,6 @@ function Chat({
                         <Check size={16} color="#fff" />
                       )}
                     </View>
-                    <Text style={s.personName}>{person.name}</Text>
                   </Pressable>
                 ))}
               {!candidates.length && (
@@ -556,47 +562,16 @@ function Chat({
               <Text style={s.hint}>
                 {people.length} selected · You are included automatically
               </Text>
-              {review ? (
-                <View style={s.confirm}>
-                  <Text style={s.label}>Confirm participants</Text>
-                  <Text style={s.body}>
-                    {people
-                      .map((id) => candidates.find((p) => p.id === id)?.name)
-                      .join(", ")}
-                  </Text>
-                  <Text style={s.hint}>
-                    An existing direct conversation may reopen.
-                  </Text>
-                  <Button
-                    label={
-                      busy === "Creating" ? "Creating…" : "Confirm conversation"
-                    }
-                    primary
-                    disabled={
-                      disabled ||
-                      !validPeople ||
-                      (kind === "group" && !title.trim())
-                    }
-                    onPress={create}
-                  />
-                  <Button
-                    label="Edit participants"
-                    disabled={!!busy}
-                    onPress={() => setReview(false)}
-                  />
-                </View>
-              ) : (
-                <Button
-                  label="Review conversation"
-                  primary
-                  disabled={
-                    disabled ||
-                    !validPeople ||
-                    (kind === "group" && !title.trim())
-                  }
-                  onPress={() => setReview(true)}
-                />
-              )}
+              <Button
+                label={busy === "Creating" ? "Starting…" : "Start chat"}
+                primary
+                disabled={
+                  disabled ||
+                  !validPeople ||
+                  (kind === "group" && !title.trim())
+                }
+                onPress={create}
+              />
             </>
           )}
         </ScrollView>
@@ -604,9 +579,18 @@ function Chat({
         <>
           {thread && (
             <View style={s.threadInfo}>
-              <Text style={s.hint}>
-                {thread.participants.map((p) => p.name).join(", ")}
-              </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={s.members}
+              >
+                {thread.participants.map((person) => (
+                  <View key={person.id} style={s.memberChip}>
+                    <PersonAvatar person={personFor(person.id)} size={26} />
+                    <Text style={s.memberName}>{person.name}</Text>
+                  </View>
+                ))}
+              </ScrollView>
               {thread.kind === "group" &&
                 thread.created_by === api.userId &&
                 api.canWrite && (
@@ -629,7 +613,10 @@ function Chat({
                 .filter((p) => p.id !== api.userId)
                 .map((person) => (
                   <View key={person.id} style={s.manageRow}>
-                    <Text style={s.personName}>{person.name}</Text>
+                    <View style={s.memberIdentity}>
+                      <PersonAvatar person={personFor(person.id)} size={42} />
+                      <Text style={s.personName}>{person.name}</Text>
+                    </View>
                     {revokeId === person.id ? (
                       <View style={s.confirm}>
                         <Text style={s.hint}>
@@ -710,6 +697,9 @@ function Chat({
                 created_at: m.created_at,
                 mine: m.sender_id === api.userId,
                 author: personName(m.sender_id),
+                portrait: thread.participants.find(
+                  (person) => person.id === m.sender_id,
+                )?.portrait,
                 reply_id: m.reply_to_id,
               }))}
               writable={api.canWrite}
@@ -763,9 +753,15 @@ function Chat({
                         message.sender_id === api.userId && s.own,
                       ]}
                     >
-                      <Text style={s.author}>
-                        {personName(message.sender_id)}
-                      </Text>
+                      <View style={s.memberIdentity}>
+                        <PersonAvatar
+                          person={personFor(message.sender_id)}
+                          size={26}
+                        />
+                        <Text style={s.author}>
+                          {personName(message.sender_id)}
+                        </Text>
+                      </View>
                       {message.reply_to_id && (
                         <View style={s.quote}>
                           <Text style={s.quoteText} numberOfLines={3}>
@@ -896,13 +892,18 @@ function Chat({
               onPress={() => open(item.id)}
               style={s.thread}
             >
-              <View style={s.avatar}>
-                {item.kind === "group" ? (
-                  <Users size={22} color={C.blue} />
-                ) : (
-                  <MessageSquare size={22} color={C.blue} />
-                )}
-              </View>
+              {item.kind === "direct" &&
+              item.participants.some((p) => p.id !== api.userId) ? (
+                <PersonAvatar
+                  person={personFor(
+                    item.participants.find((p) => p.id !== api.userId)!.id,
+                    item.participants.find((p) => p.id !== api.userId),
+                  )}
+                  size={52}
+                />
+              ) : (
+                <Avatar item={teamItem(item)} size={52} />
+              )}
               <View style={s.threadCopy}>
                 <Text style={s.threadTitle}>{item.title}</Text>
                 <Text numberOfLines={2} style={s.hint}>
@@ -931,7 +932,7 @@ function Chat({
   );
 }
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: C.light },
+  root: { flex: 1, backgroundColor: "#fff" },
   flex: { flex: 1 },
   header: {
     flexDirection: "row",
@@ -966,12 +967,12 @@ const s = StyleSheet.create({
     justifyContent: "center",
     gap: 14,
   },
-  content: { padding: 14, gap: 12 },
+  content: { padding: 18, gap: 14 },
   input: {
     backgroundColor: "#fff",
     borderWidth: 1,
-    borderColor: "#c5d3e5",
-    borderRadius: 11,
+    borderColor: "#e7ebf0",
+    borderRadius: 14,
     padding: 12,
     fontSize: 16,
     color: C.navy,
@@ -981,29 +982,20 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 11,
-    padding: 13,
+    paddingVertical: 16,
     backgroundColor: "#fff",
-    borderRadius: 13,
-    borderWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: C.line,
   },
-  avatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    backgroundColor: "#eaf1ff",
-    alignItems: "center",
-    justifyContent: "center",
-  },
   threadCopy: { flex: 1, minWidth: 0, gap: 4 },
-  threadTitle: { fontSize: 15, fontWeight: "600", color: C.navy },
+  threadTitle: { fontSize: 17, fontWeight: "600", color: C.navy },
   time: { fontSize: 10, color: C.muted },
   errorBox: { padding: 12, backgroundColor: "#fff0eb", gap: 7 },
   error: { fontSize: 13, lineHeight: 19, color: C.red },
   button: {
     minHeight: 44,
-    borderRadius: 9,
-    backgroundColor: "#eaf1ff",
+    borderRadius: 14,
+    backgroundColor: "#edf4ff",
     padding: 11,
     alignItems: "center",
     justifyContent: "center",
@@ -1029,16 +1021,16 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    minHeight: 48,
-    paddingVertical: 7,
-    borderBottomWidth: 1,
+    minHeight: 68,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: C.line,
   },
-  personName: { fontSize: 14, color: C.navy, flexShrink: 1 },
+  personName: { fontSize: 16, color: C.navy, flex: 1 },
   check: {
     width: 23,
     height: 23,
-    borderRadius: 6,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: "#b6c6db",
     alignItems: "center",
@@ -1052,7 +1044,19 @@ const s = StyleSheet.create({
     gap: 9,
   },
   body: { fontSize: 14, lineHeight: 21, color: C.navy },
-  threadInfo: { padding: 11, backgroundColor: "#eaf1ff", gap: 6 },
+  threadInfo: { padding: 12, backgroundColor: "#fff", gap: 8 },
+  members: { gap: 8 },
+  memberChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingRight: 9,
+    paddingVertical: 4,
+    borderRadius: 18,
+    backgroundColor: "#f4f7f9",
+  },
+  memberName: { fontSize: 12, color: "#49616a" },
+  memberIdentity: { flexDirection: "row", alignItems: "center", gap: 9 },
   manage: { padding: 12, gap: 10 },
   manageRow: {
     gap: 7,
@@ -1086,8 +1090,6 @@ const s = StyleSheet.create({
   },
   author: { fontSize: 12, fontWeight: "700", color: C.blue },
   quote: {
-    borderLeftWidth: 3,
-    borderColor: C.blue,
     backgroundColor: "#f3f7fe",
     padding: 8,
     borderRadius: 5,
@@ -1128,8 +1130,6 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingLeft: 9,
-    borderLeftWidth: 3,
-    borderColor: C.blue,
     backgroundColor: "#edf3ff",
   },
   readOnly: {

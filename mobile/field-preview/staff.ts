@@ -1,4 +1,4 @@
-export type StaffPerson = { id: string; name: string };
+export type StaffPerson = { id: string; name: string; portrait?: string };
 export type StaffThread = {
   portrait?: string;
   id: string;
@@ -141,18 +141,19 @@ export function staffAPI(
       for (const p of roster)
         if (p.user_id && p.name) names.set(p.user_id, p.name);
       names.set(userId, "You");
-      const person = (id: string) => ({
-        id,
-        name: names.get(id) || "Team member",
-      });
-      const people = [...names.keys()]
-        .filter((id) => id !== userId)
-        .map(person);
       const portraits = new Map<string, string>();
       for (const p of roster) {
         const uri = publicArtwork(client, p.avatar_url, "logos");
         if (p.user_id && uri) portraits.set(p.user_id, uri);
       }
+      const person = (id: string) => ({
+        id,
+        name: names.get(id) || "Team member",
+        ...(portraits.has(id) ? { portrait: portraits.get(id) } : {}),
+      });
+      const people = [...names.keys()]
+        .filter((id) => id !== userId)
+        .map(person);
       const threads: StaffThread[] = chats.map((c) => {
         const members = participants
           .filter((p) => p.conversation_id === c.id)

@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { photoMetadata, maxAttachmentBytes } from "./photo.ts";
 import { boundedLogo, staticLogo, maxLogoSize } from "./logo.ts";
-import { accountBusinesses, publicArtwork } from "./access.ts";
+import { swipeIntent, swipeRelease } from "../src/field-preview/swipeRules.ts";
+import { accountBusinesses, accountJobs, publicArtwork } from "./access.ts";
 
 test("picker respects the selected copy's bytes even with a stale HEIC name", () => {
   const jpeg = Uint8Array.of(255, 216, 255, 224).buffer;
@@ -125,4 +126,79 @@ test("job and staff images require the exact origin and the relevant public buck
     ])
       assert.equal(publicArtwork(client, invalid, bucket), undefined);
   }
+});
+
+test("swipes respect scrolling, holds, disabled actions and a deliberate release", () => {
+  for (const direction of [1, -1]) {
+    assert.equal(swipeIntent(5 * direction, 0, 25, true, true), "wait");
+    assert.equal(swipeIntent(90 * direction, 11, 50, true, true), "fail");
+    assert.equal(swipeIntent(90 * direction, 0, 351, true, true), "fail");
+    assert.equal(swipeIntent(16 * direction, 0, 99, true, true), "activate");
+    const disabled = [direction < 0, direction > 0];
+    assert.equal(swipeIntent(20 * direction, 0, 42, ...disabled), "fail");
+    assert.equal(swipeRelease(120 * direction, 0, ...disabled), 0);
+    assert.equal(swipeRelease(83 * direction, 0, true, true), 0);
+    assert.equal(swipeRelease(84 * direction, 0, true, true), direction);
+    assert.equal(swipeRelease(90 * direction, 60, true, true), 0);
+  }
+  assert.equal(swipeRelease(NaN, 0, true, true), 0);
+  assert.equal(swipeIntent(20, Infinity, 10, true, true), "fail");
+});
+
+test("job covers follow the worker assignment and trusted origin", async () => {
+  const base = "https://assets.invalid/storage/v1/object/public/";
+  const cover = base + "work-order-photos/fixture/job.png";
+  const data = {
+    business_members: [{ business_id: "b", role: "worker" }],
+    member_profiles: [{ id: "p" }],
+    work_order_assignments: [],
+    work_orders: ["p", "other"].map((id) => ({
+      id,
+      assigned_to_profile_id: id,
+      cover,
+      work_order_updates: [],
+    })),
+  };
+  const client = {
+    auth: { getUser: async () => ({ data: { user: { id: "u" } } }) },
+    storage: {
+      from: (bucket) => ({
+        getPublicUrl: () => ({ data: { publicUrl: base + bucket + "/asset" } }),
+      }),
+    },
+    from(table) {
+      let rows = data[table] ?? [];
+      return {
+        select() {
+          return this;
+        },
+        eq() {
+          return this;
+        },
+        order() {
+          return this;
+        },
+        limit() {
+          return this;
+        },
+        in() {
+          if (table === "businesses") rows = [{ id: "b", name: "Team" }];
+          return this;
+        },
+        throwOnError: async () => ({ data: rows }),
+      };
+    },
+  };
+  const read = async () => (await accountJobs(client, "u", "b")).jobs;
+  assert.deepEqual(
+    (await read()).map((j) => [j.id, j.cover]),
+    [["p", cover]],
+  );
+  data.work_orders[0].cover = cover.replace(
+    "assets.invalid",
+    "elsewhere.invalid",
+  );
+  assert.equal((await read())[0].cover, undefined);
+  data.member_profiles = [];
+  assert.deepEqual(await read(), []);
 });

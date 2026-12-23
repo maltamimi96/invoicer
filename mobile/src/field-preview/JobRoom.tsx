@@ -1317,8 +1317,6 @@ const s = StyleSheet.create({
   quotedMessage: {
     backgroundColor: "#eef3fa",
     borderRadius: 8,
-    borderLeftWidth: 3,
-    borderLeftColor: C.blue,
     padding: 9,
   },
   emptyThread: {
@@ -1398,7 +1396,6 @@ const s = StyleSheet.create({
   },
   messageExcerpt: {
     backgroundColor: C.light,
-    borderLeftWidth: 3,
     borderColor: C.blue,
     borderRadius: 9,
     padding: 12,
@@ -1537,7 +1534,6 @@ const s = StyleSheet.create({
   quote: {
     flexDirection: "row",
     alignItems: "center",
-    borderLeftWidth: 3,
     borderColor: C.blue,
     paddingLeft: 9,
     backgroundColor: "#edf3ff",

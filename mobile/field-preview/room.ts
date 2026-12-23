@@ -12,6 +12,7 @@ export type RoomData = {
   messages: {
     id: string;
     author: string;
+    portrait?: string;
     mine: boolean;
     content: string;
     created_at: string;
@@ -63,7 +64,7 @@ export type RoomAPI = {
 };
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { accountBusinesses, type Business } from "./access";
+import { accountBusinesses, publicArtwork, type Business } from "./access";
 
 const denied = (): never => {
   throw new Error("ACCESS");
@@ -122,7 +123,7 @@ export function jobRoom(
     if (assigned_to_profile_id) assigned.add(assigned_to_profile_id);
     const { data: profiles } = await client
       .from("member_profiles")
-      .select("id,user_id,name")
+      .select("id,user_id,name,avatar_url")
       .eq("business_id", bid)
       .eq("is_active", true)
       .throwOnError();
@@ -137,6 +138,11 @@ export function jobRoom(
         .filter((p) => p.user_id && p.name)
         .map((p) => [p.user_id, p.name]),
     );
+    const portraits = new Map<string, string>();
+    for (const profile of profiles) {
+      const uri = publicArtwork(client, profile.avatar_url, "logos");
+      if (profile.user_id && uri) portraits.set(profile.user_id, uri);
+    }
     const manager = isManager(role);
     const { data: company } = await client
       .from("businesses")
@@ -171,6 +177,7 @@ export function jobRoom(
       role,
       job,
       names,
+      portraits,
       people,
       manager,
       currency: company.currency as string,
@@ -266,7 +273,8 @@ export function jobRoom(
       return job;
     },
     async load(id) {
-      const { role, job, names, people, manager, currency } = await context(id);
+      const { role, job, names, portraits, people, manager, currency } =
+        await context(id);
       const tasks = client
         .from("tasks")
         .select("id,title,status,due_date,assignee_user_id,updated_at")
@@ -310,6 +318,7 @@ export function jobRoom(
         people: Array.from(people, ([id, name]) => ({ id, name })),
         messages: updates.data.reverse().map((m) => ({
           id: m.id,
+          portrait: portraits.get(m.author_user_id),
           author: names.get(m.author_user_id) || "Team member",
           mine: m.author_user_id === uid,
           content: m.content,

@@ -41,6 +41,8 @@ const result = await build({
       resolveId(id) {
         if (id === "react-native-svg/css" || id === "react-native-svg")
           return path.join(root, "mock-svg.js");
+        if (id === "react-native-gesture-handler" || id === "./Swipe")
+          return path.join(root, "mock-swipe.js");
         if (id === entry) return id;
         if (["react-native", "react-native-safe-area-context"].includes(id))
           return path.join(root, "mock-field.js");
@@ -48,6 +50,8 @@ const result = await build({
       load(id) {
         if (id.endsWith("/mock-svg.js"))
           return 'export const SvgCss=()=>null,Path="path",Rect="rect";export default "svg"';
+        if (id.endsWith("/mock-swipe.js"))
+          return "export const GestureHandlerRootView=({children})=>children; export default GestureHandlerRootView";
         if (id.endsWith("/mock-field.js")) return mock;
         if (id === entry)
           return `import React from 'react';import {createRoot} from 'react-dom/client';import App from './mobile/src/field-preview/App';import JobRoom from './mobile/src/field-preview/JobRoom';

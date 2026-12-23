@@ -369,8 +369,6 @@ const styles = StyleSheet.create({
   ownAuthor: { color: colors.blue },
   messageText: { color: colors.navy, fontSize: 15, lineHeight: 22 },
   quote: {
-    borderLeftWidth: 3,
-    borderLeftColor: colors.blue,
     borderRadius: 7,
     backgroundColor: "#f2f6fd",
     padding: 9,
@@ -446,8 +444,6 @@ const styles = StyleSheet.create({
   replyPreview: {
     flexDirection: "row",
     alignItems: "center",
-    borderLeftWidth: 3,
-    borderLeftColor: colors.blue,
     borderRadius: 7,
     backgroundColor: "#f2f6fd",
     marginBottom: 9,

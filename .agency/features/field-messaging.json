@@ -5,6 +5,8 @@
  "risks":"Cross-business disclosure, draft loss, duplicates after retry, device permissions, revoked access to attachments or alerts.",
  "recovery":"Withhold rollout, stop the opt-in worker and preserve messaging records and private attachments. Never push this bundle to the previous runtime.",
  "acceptance":{
+ "Respect vertical scroll, long hold, cancellation and reduced motion. Commit only intentional horizontal swipes with equivalent buttons. Require a destination before forwarding. Preserve message stars and wallpaper per account, business and thread on this device.":["unit","browser","typecheck","bundle"],
+ "Show staff portraits from active profiles by user ID in direct, group and job chat with a fallback for absent or untrusted art. Limit covers to visible jobs.":["unit","typecheck","browser","bundle"],
  "On cold or warm reopen prompt once with existing biometric consent, validate the authenticated user and restore only an authorised business. Keep picker, MFA, background and logout boundaries.":["unit","typecheck","bundle"],
  "Keep chat free of bottom navigation, normal sends one tap and forwards explicit. Show spacious white rows with type-coloured labels, authorized first job photos and active staff portraits from approved public storage, real job and team details and a branded loading state. Verify logo origin, static artwork and bounded converted photo bytes.":["browser","unit","typecheck","bundle"],
  "Accept only short-lived signed scheduler calls for the configured project. Keep the sender disabled by default and limit batches to two. Never expose credentials or message contents to recipients.":["unit","database","guard"],

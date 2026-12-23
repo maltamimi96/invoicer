@@ -16,6 +16,7 @@ export type Attachment = Omit<LocalMedia, "uri"> & { path: string };
 export type Message = {
   id: string;
   author: string;
+  portrait?: string;
   mine: boolean;
   content: string;
   created_at: string;
@@ -32,6 +33,7 @@ export type Outgoing = {
   refs: Ref[];
 };
 export type RichProps = {
+  scope: string;
   target: Target;
   messages: Message[];
   writable: boolean;

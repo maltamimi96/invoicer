@@ -1,3 +1,4 @@
+import Swipe from "./Swipe";
 import { PrivateSheet } from "./ScreenSafety";
 import React, { useState } from "react";
 import {
@@ -16,6 +17,8 @@ import {
   Ellipsis,
   MapPin,
   Pin,
+  Archive,
+  Star,
   Search,
   Users,
   X,
@@ -46,6 +49,8 @@ export type Item = {
 export type Pref = {
   color?: string;
   pinned?: boolean;
+  favourite?: boolean;
+  archived?: boolean;
   unread?: boolean;
   seen?: string;
 };
@@ -57,9 +62,9 @@ const navy = "#162339",
   red = "#bb3019";
 const tints = ["#ffffff", "#e2edff", "#ffebe5", "#e1f5ee", "#f3ebff"];
 const tones = {
-  Job: [blue, "#e5efff"],
-  Direct: ["#12665e", "#def3ed"],
-  Group: [red, "#ffebe5"],
+  Job: ["#0656e4", "#e5efff"],
+  Direct: ["#007c6e", "#def3ed"],
+  Group: ["#d32a12", "#ffebe5"],
 };
 
 function stamp(date?: string, time = false) {
@@ -107,16 +112,56 @@ export function teamItem(staff: StaffThread): Item {
     activity: staff.latest?.created_at || staff.updated_at,
   };
 }
+export function PersonAvatar({
+  person,
+  size = 40,
+}: {
+  person: { name: string; portrait?: string };
+  size?: number;
+}) {
+  const [failed, error] = useState<string>();
+  const shape = { width: size, height: size, borderRadius: size / 2 };
+  if (person.portrait && failed !== person.portrait)
+    return (
+      <Image
+        key={person.portrait}
+        source={{ uri: person.portrait }}
+        accessible={false}
+        style={shape}
+        resizeMode="cover"
+        onError={() => error(person.portrait)}
+      />
+    );
+  return (
+    <View style={[shape, s.center, { backgroundColor: tones.Direct[0] }]}>
+      <Text style={{ fontSize: size * 0.36, fontWeight: "600", color: "#fff" }}>
+        {person.name
+          .trim()
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((x) => x[0])
+          .join("")
+          .toUpperCase()}
+      </Text>
+    </View>
+  );
+}
 export function Avatar({ item, size = 48 }: { item: Item; size?: number }) {
-  const uri = item.job?.cover ?? item.staff?.portrait;
+  const uri = item.job?.cover;
   const [error, failed] = useState<string>();
-  const [ink, backgroundColor] = tones[item.kind];
   const shape = {
     width: size,
     height: size,
     borderRadius: size / 2,
-    backgroundColor,
+    backgroundColor: tones[item.kind][0],
   };
+  if (item.kind === "Direct")
+    return (
+      <PersonAvatar
+        person={{ name: item.title, portrait: item.staff?.portrait }}
+        size={size}
+      />
+    );
   if (uri && uri !== error)
     return (
       <Image
@@ -131,19 +176,9 @@ export function Avatar({ item, size = 48 }: { item: Item; size?: number }) {
   return (
     <View style={[shape, s.center]}>
       {item.job ? (
-        <BriefcaseBusiness size={size * 0.47} color={ink} strokeWidth={1.8} />
-      ) : item.kind === "Group" ? (
-        <Users size={size * 0.5} color={ink} strokeWidth={1.8} />
+        <BriefcaseBusiness size={size * 0.47} color="white" strokeWidth={1.8} />
       ) : (
-        <Text style={{ fontSize: size * 0.36, fontWeight: "600", color: ink }}>
-          {item.title
-            .trim()
-            .split(/\s+/)
-            .slice(0, 2)
-            .map((x) => x[0])
-            .join("")
-            .toUpperCase()}
-        </Text>
+        <Users size={size * 0.5} color="white" strokeWidth={1.8} />
       )}
     </View>
   );
@@ -319,7 +354,7 @@ export function Inbox({
               <View
                 style={[
                   s.filter,
-                  { backgroundColor: f === filter ? "#18191e" : "#f2f3f6" },
+                  { backgroundColor: f === filter ? "#075be3" : "#f2f3f6" },
                 ]}
               >
                 <Text
@@ -386,7 +421,7 @@ export function Inbox({
           const p = prefs[i.id],
             unread = chat && isUnread(i, p),
             job = i.job,
-            [ink, bg] = tones[i.kind];
+            [ink] = tones[i.kind];
           const when = job?.scheduled_date;
           const schedule = when
             ? stamp(when.length === 10 ? when + "T12:00:00" : when).replace(
@@ -404,116 +439,149 @@ export function Inbox({
               ? i.subtitle
               : "";
           return (
-            <View
-              style={[s.tile, p?.color ? { backgroundColor: p.color } : null]}
+            <Swipe
+              right={
+                !chat || privateNotes || busy
+                  ? undefined
+                  : {
+                      label: unread ? "Read" : "Unread",
+                      icon: unread ? "read" : "unread",
+                      action: () =>
+                        save(i.id, {
+                          unread: !unread,
+                          seen: i.activity || new Date().toISOString(),
+                        }),
+                    }
+              }
+              left={
+                privateNotes || busy
+                  ? undefined
+                  : { label: "More", icon: "more", action: () => choose(i.id) }
+              }
             >
-              <Pressable
-                accessibilityRole="button"
-                onLongPress={() => choose(i.id)}
-                onPress={() => onOpen(i, chat ? "Chat" : "Overview")}
-                style={({ pressed }) => [
-                  s.cardBody,
-                  pressed && { backgroundColor: "#f3f5f9" },
-                ]}
+              <View
+                style={[s.tile, p?.color ? { backgroundColor: p.color } : null]}
               >
-                <View style={{ marginTop: 2 }}>
-                  <Avatar item={i} size={62} />
-                  {unread && <View accessibilityLabel="Unread" style={s.dot} />}
-                </View>
-                <View style={s.cardHeading}>
-                  <View style={s.row}>
-                    <Text numberOfLines={2} style={s.cardTitle}>
-                      {i.title}
-                    </Text>
-                    {p?.pinned && (
-                      <Pin
-                        color={muted}
-                        size={13}
-                        accessibilityLabel="Pinned"
-                      />
-                    )}
-                    {!!i.activity && (
-                      <Text
-                        style={[
-                          s.time,
-                          unread && { color: blue, fontWeight: "700" },
-                        ]}
-                      >
-                        {stamp(i.activity, true)}
-                      </Text>
-                    )}
-                  </View>
-                  {chat && (
-                    <Text
-                      numberOfLines={2}
-                      style={[
-                        s.preview,
-                        !privateNotes && { paddingRight: 28 },
-                        unread && { color: navy, fontWeight: "600" },
-                      ]}
-                    >
-                      {i.snippet ||
-                        (privateNotes
-                          ? "No private notes"
-                          : job
-                            ? "No job updates yet"
-                            : "No messages yet")}
-                    </Text>
-                  )}
-                  <View style={[s.row, { paddingRight: 31, marginTop: 3 }]}>
-                    <View style={[s.tag, { backgroundColor: bg }]}>
-                      <Text style={[s.kind, { color: ink }]}>{i.kind}</Text>
-                    </View>
-                    {!!context && (
-                      <Text style={[s.meta, { flex: 1 }]} numberOfLines={1}>
-                        {context}
-                      </Text>
-                    )}
-                    {!context && !!i.created && (
-                      <Text style={s.meta} numberOfLines={1}>
-                        Since {stamp(i.created)}
-                      </Text>
-                    )}
-                  </View>
-                  {!!job?.property_address && (
-                    <View style={s.row}>
-                      <MapPin size={13} color={muted} />
-                      <Text numberOfLines={1} style={[s.meta, { flex: 1 }]}>
-                        {job.property_address}
-                      </Text>
-                    </View>
-                  )}
-                  {!!participants && (
-                    <Text numberOfLines={1} style={s.meta}>
-                      {participants}
-                    </Text>
-                  )}
-                  {!!context && (!!i.created || !!when) && (
-                    <View style={s.row}>
-                      {!!when && <CalendarDays size={13} color={ink} />}
-                      <Text numberOfLines={1} style={s.meta}>
-                        {[
-                          schedule,
-                          i.created ? "Created " + stamp(i.created) : "",
-                        ]
-                          .filter(Boolean)
-                          .join("  ·  ")}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-              </Pressable>
-              {!privateNotes && (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={"Options for " + i.title}
-                  onPress={() => choose(i.id)}
-                  style={[s.center, s.options]}
+                  onLongPress={() => choose(i.id)}
+                  onPress={() => onOpen(i, chat ? "Chat" : "Overview")}
+                  style={({ pressed }) => [
+                    s.cardBody,
+                    pressed && { backgroundColor: "#f3f5f9" },
+                  ]}
                 >
-                  <Ellipsis size={19} color="#828995" />
+                  <View style={{ marginTop: 2 }}>
+                    <Avatar item={i} size={62} />
+                    {unread && (
+                      <View accessibilityLabel="Unread" style={s.dot} />
+                    )}
+                  </View>
+                  <View style={s.cardHeading}>
+                    <View style={s.row}>
+                      <Text numberOfLines={2} style={s.cardTitle}>
+                        {i.title}
+                      </Text>
+                      {p?.favourite && (
+                        <Star
+                          size={14}
+                          color="#ad6600"
+                          fill="#ffbd12"
+                          accessibilityLabel="Favourite"
+                        />
+                      )}
+                      {p?.pinned && (
+                        <Pin
+                          color={muted}
+                          size={13}
+                          accessibilityLabel="Pinned"
+                        />
+                      )}
+                      {!!i.activity && (
+                        <Text
+                          style={[
+                            s.time,
+                            unread && { color: blue, fontWeight: "700" },
+                          ]}
+                        >
+                          {stamp(i.activity, true)}
+                        </Text>
+                      )}
+                    </View>
+                    {chat && (
+                      <Text
+                        numberOfLines={2}
+                        style={[
+                          s.preview,
+                          !privateNotes && { paddingRight: 28 },
+                          unread && { color: navy, fontWeight: "600" },
+                        ]}
+                      >
+                        {i.snippet ||
+                          (privateNotes
+                            ? "No private notes"
+                            : job
+                              ? "No job updates yet"
+                              : "No messages yet")}
+                      </Text>
+                    )}
+                    <View style={[s.row, { paddingRight: 31, marginTop: 3 }]}>
+                      <View style={[s.tag, { backgroundColor: ink }]}>
+                        <Text style={[s.kind, { color: "white" }]}>
+                          {i.kind}
+                        </Text>
+                      </View>
+                      {!!context && (
+                        <Text style={[s.meta, { flex: 1 }]} numberOfLines={1}>
+                          {context}
+                        </Text>
+                      )}
+                      {!context && !!i.created && (
+                        <Text style={s.meta} numberOfLines={1}>
+                          Since {stamp(i.created)}
+                        </Text>
+                      )}
+                    </View>
+                    {!!job?.property_address && (
+                      <View style={s.row}>
+                        <MapPin size={13} color={muted} />
+                        <Text numberOfLines={1} style={[s.meta, { flex: 1 }]}>
+                          {job.property_address}
+                        </Text>
+                      </View>
+                    )}
+                    {!!participants && (
+                      <Text numberOfLines={1} style={s.meta}>
+                        {participants}
+                      </Text>
+                    )}
+                    {!!context && (!!i.created || !!when) && (
+                      <View style={s.row}>
+                        {!!when && <CalendarDays size={13} color={ink} />}
+                        <Text numberOfLines={1} style={s.meta}>
+                          {[
+                            schedule,
+                            i.created ? "Created " + stamp(i.created) : "",
+                          ]
+                            .filter(Boolean)
+                            .join("  ·  ")}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
                 </Pressable>
-              )}
-            </View>
+                {!privateNotes && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={"Options for " + i.title}
+                    onPress={() => choose(i.id)}
+                    style={[s.center, s.options]}
+                  >
+                    <Ellipsis size={19} color="#828995" />
+                  </Pressable>
+                )}
+              </View>
+            </Swipe>
           );
         }}
       />
@@ -603,8 +671,24 @@ export function Inbox({
                     seen: current.activity || new Date().toISOString(),
                   }),
               )}
+              {chat && (
+                <>
+                  {action(
+                    <Star color={blue} size={20} />,
+                    pref.favourite
+                      ? "Remove from favourites"
+                      : "Add to favourites",
+                    () => save(chosen, { favourite: !pref.favourite }),
+                  )}
+                  {action(
+                    <Archive color={blue} size={20} />,
+                    pref.archived ? "Unarchive chat" : "Archive chat",
+                    () => save(chosen, { archived: !pref.archived }),
+                  )}
+                </>
+              )}
               <Text style={[s.meta, { marginVertical: 9 }]}>
-                Card colour · This session
+                Chat preferences · This session
               </Text>
               <View style={[s.row, { justifyContent: "space-between" }]}>
                 {tints.map((color, index) => (
@@ -750,7 +834,7 @@ const s = StyleSheet.create({
     position: "absolute",
     top: 1,
     right: 0,
-    backgroundColor: red,
+    backgroundColor: "#ed3218",
     width: 15,
     height: 15,
     borderRadius: 9,
