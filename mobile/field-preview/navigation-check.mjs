@@ -39,14 +39,15 @@ const result = await build({
       name: "standins",
       enforce: "pre",
       resolveId(id) {
-        if (id === "react-native-svg") return path.join(root, "mock-svg.js");
+        if (id === "react-native-svg/css" || id === "react-native-svg")
+          return path.join(root, "mock-svg.js");
         if (id === entry) return id;
         if (["react-native", "react-native-safe-area-context"].includes(id))
           return path.join(root, "mock-field.js");
       },
       load(id) {
         if (id.endsWith("/mock-svg.js"))
-          return 'export const Path="path",Rect="rect";export default "svg"';
+          return 'export const SvgCss=()=>null,Path="path",Rect="rect";export default "svg"';
         if (id.endsWith("/mock-field.js")) return mock;
         if (id === entry)
           return `import React from 'react';import {createRoot} from 'react-dom/client';import App from './mobile/src/field-preview/App';import JobRoom from './mobile/src/field-preview/JobRoom';
@@ -172,6 +173,7 @@ try {
   assert.equal(await rows.count(), 1);
   await p.getByText("Private message", { exact: true }).click();
   const staffDraft = p.getByPlaceholder("Message participants…");
+  assert.equal(await p.getByRole("tab", { name: "Schedule" }).count(), 0);
   await staffDraft.fill("Hold this draft");
   await button("Back to chats").click();
   assert.equal(await p.evaluate(() => window.dismiss[0].text), "Keep editing");
@@ -182,6 +184,7 @@ try {
   });
   await p.getByText("Private message", { exact: true }).waitFor();
 
+  await p.getByRole("tab", { name: "Schedule" }).waitFor();
   await button("All").click();
   await button("Options for Test site").click();
   await privacy("Mark unread");
@@ -195,7 +198,11 @@ try {
   await button("Message actions for Team").click();
   await button("Reply").click();
   await p.getByPlaceholder("Message…").fill("Draft reply");
-  await tab("Jobs");
+  assert.equal(
+    await p.getByRole("tab", { name: "Jobs", exact: true }).count(),
+    0,
+  );
+  await p.evaluate(() => window.backKey());
   assert.equal(await p.evaluate(() => window.dismiss[0].text), "Keep editing");
   assert.equal(
     await p.getByPlaceholder("Message…").inputValue(),
@@ -230,7 +237,7 @@ try {
   await button("Open chat").click();
   await button("Message actions for Team").click();
   assert.equal(await button("Create task from message").count(), 0);
-  assert.equal(await button("Review update").count(), 0);
+  assert.equal(await button("Send update").count(), 0);
   // A staff link must change the conversation even though the user stays the same.
   await p.evaluate(() => window.signedIn("owner", true, true));
   await p.getByText("Private message", { exact: true }).click();
@@ -245,6 +252,7 @@ try {
   assert.equal(await richDraft.inputValue(), "");
   await p.evaluate(() => window.tapAlert({ kind: "job", id: "local" }, "x"));
   await p.getByText("Thread local", { exact: true }).waitFor();
+  assert.equal(await p.getByRole("tab", { name: "Schedule" }).count(), 0);
   await p.evaluate(() => window.tapAlert({ kind: "staff", id: "chat" }, "s1"));
   await p.getByText("Thread chat", { exact: true }).waitFor();
   assert.equal(await p.evaluate(() => window.listenerMounts), 1);

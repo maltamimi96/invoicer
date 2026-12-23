@@ -1,5 +1,5 @@
 // The marker is not a credential. A biometric-protected token is never read
-// unless the user taps unlock and this installation opted in.
+// unless this installation opted in and an unlock attempt is authorized.
 export const tokenKey = "kirei.field.v2.refresh";
 export const markerKey = "kirei.field.v2.enabled";
 type Store = {
@@ -77,5 +77,80 @@ export function verificationWindow(now = Date.now) {
     end() {
       until = 0;
     },
+  };
+}
+
+// One attempt per real foreground entry. Inactive biometric prompts, picker
+// handoffs and MFA transitions must not arm another attempt.
+export function automaticUnlock() {
+  let armed = true;
+  return {
+    pending: () => armed,
+    background({
+      authorized,
+      remembered,
+      authenticating,
+      handoff,
+      verifying,
+    }: {
+      authorized: boolean;
+      remembered: boolean;
+      authenticating: boolean;
+      handoff: boolean;
+      verifying: boolean;
+    }) {
+      if (
+        !authenticating &&
+        !handoff &&
+        !verifying &&
+        (authorized || remembered)
+      )
+        armed = true;
+    },
+    cancel() {
+      armed = false;
+    },
+    take({
+      enabled,
+      available,
+      active,
+      blocked,
+    }: {
+      enabled: boolean;
+      available: boolean;
+      active: boolean;
+      blocked: boolean;
+    }) {
+      if (!armed || !active || blocked) return false;
+      armed = false;
+      return enabled && available;
+    },
+  };
+}
+export function businessMemory(store: Store) {
+  let pending: Promise<unknown> = Promise.resolve();
+  function serial<T>(fn: () => Promise<T>) {
+    const next = pending.then(fn, fn);
+    pending = next.catch(() => undefined);
+    return next;
+  }
+  function key(uid: string) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(uid)) throw Error("Invalid user");
+    return "kirei.field.v2.business." + uid;
+  }
+  return {
+    restore: (uid: string, authorized: readonly { id: string }[]) =>
+      serial(async () => {
+        const saved = await store.get(key(uid));
+        if (saved && authorized.some((b) => b.id === saved)) return saved;
+        if (saved) await store.remove(key(uid));
+        return authorized.length === 1 ? authorized[0].id : null;
+      }),
+    save: (uid: string, id: string, valid: () => boolean) =>
+      serial(async () => {
+        if (!valid() || !id) return;
+        await store.put(key(uid), id);
+        if (!valid()) await store.remove(key(uid));
+      }),
   };
 }

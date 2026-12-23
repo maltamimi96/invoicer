@@ -102,7 +102,14 @@ export default function App({
 }: { snapshot: Snapshot } & Controls) {
   return (
     <SafeAreaProvider>
-      <Workspace {...snapshot} {...controls} />
+      {/* Keyboard coordinates are window-relative. Avoid at the window root,
+          before the top inset and nested bottom safe area shift the origin. */}
+      <KeyboardAvoidingView
+        style={{ flex: 1, backgroundColor: navy }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        <Workspace {...snapshot} {...controls} />
+      </KeyboardAvoidingView>
     </SafeAreaProvider>
   );
 }
@@ -373,12 +380,9 @@ function Workspace({
       <SafeAreaView style={{ flex: 1, backgroundColor: navy }}>
         <StatusBar barStyle="light-content" />
         {notifications}
-        <KeyboardAvoidingView
-          style={{ flex: 1, backgroundColor: "white" }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
+        <View style={{ flex: 1, backgroundColor: "white" }}>
           <FieldAssistant {...tools} />
-        </KeyboardAvoidingView>
+        </View>
       </SafeAreaView>
     );
   if (staff && staffMode)
@@ -386,10 +390,7 @@ function Workspace({
       <SafeAreaView style={{ flex: 1, backgroundColor: navy }}>
         <StatusBar barStyle="light-content" />
         {notifications}
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
+        <View style={{ flex: 1 }}>
           <StaffChat
             api={staff}
             messaging={messaging}
@@ -398,7 +399,7 @@ function Workspace({
             composing={staffMode.create}
             initialId={staffMode.id}
           />
-        </KeyboardAvoidingView>
+        </View>
       </SafeAreaView>
     );
 
@@ -796,10 +797,7 @@ function Workspace({
         edges={["bottom"]}
         style={{ flex: 1, backgroundColor: "white" }}
       >
-        <KeyboardAvoidingView
-          style={{ flex: 1, backgroundColor: "#f3f6fa" }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
+        <View style={{ flex: 1, backgroundColor: "#f3f6fa" }}>
           {job ? (
             <View
               style={[
@@ -853,6 +851,18 @@ function Workspace({
                 },
               ]}
             >
+              {account && (
+                <Pressable
+                  accessibilityLabel={
+                    switchBusiness ? "Change business" : "Business profile"
+                  }
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={switchBusiness ?? (() => navigate("More"))}
+                >
+                  <BusinessLogo business={account} size={48} />
+                </Pressable>
+              )}
               <View style={{ flex: 1, gap: 4 }}>
                 <Pressable
                   accessibilityLabel={
@@ -871,25 +881,20 @@ function Workspace({
                     minHeight: 20,
                   }}
                 >
-                  <Image
-                    source={require("./kirei-logo-reverse.png")}
-                    accessibilityLabel="Kirei HQ"
-                    style={{ width: 81, height: 17 }}
-                    resizeMode="contain"
-                  />
+                  {!account && (
+                    <Image
+                      source={require("./kirei-logo-reverse.png")}
+                      accessibilityLabel="Kirei HQ"
+                      style={{ width: 81, height: 17 }}
+                      resizeMode="contain"
+                    />
+                  )}
                   {account && (
                     <>
-                      <View
-                        style={{
-                          backgroundColor: "#53627b",
-                          width: 1,
-                          height: 16,
-                        }}
-                      />
                       <Text
                         style={{
                           color: "#dce4ef",
-                          fontSize: 12,
+                          fontSize: 14,
                           flexShrink: 1,
                         }}
                         numberOfLines={1}
@@ -937,18 +942,6 @@ function Workspace({
                       </Text>
                     </View>
                   )}
-                </Pressable>
-              )}
-              {account?.logo_url && (
-                <Pressable
-                  accessibilityLabel={
-                    switchBusiness ? "Change business" : "Business profile"
-                  }
-                  accessibilityRole="button"
-                  disabled={busy}
-                  onPress={switchBusiness ?? (() => navigate("More"))}
-                >
-                  <BusinessLogo business={account} size={40} />
                 </Pressable>
               )}
               {room && created && account && account.role !== "viewer" && (
@@ -1147,13 +1140,10 @@ function Workspace({
               </View>
             </PrivateSheet>
           )}
-          {(!job || room) && (
-            <Navigation
-              active={job ? (inChat ? "Chats" : "Jobs") : tab}
-              onChange={navigate}
-            />
+          {(!job || (room && !inChat)) && (
+            <Navigation active={job ? "Jobs" : tab} onChange={navigate} />
           )}
-        </KeyboardAvoidingView>
+        </View>
       </SafeAreaView>
     </SafeAreaView>
   );

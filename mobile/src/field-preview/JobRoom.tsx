@@ -136,8 +136,7 @@ function Room({
     [stale, setStale] = useState(false),
     [busy, setBusy] = useState("");
   const [text, setText] = useState(""),
-    [quote, setQuote] = useState(""),
-    [confirm, setConfirm] = useState(false);
+    [quote, setQuote] = useState("");
   const [title, setTitle] = useState(""),
     [assignee, setAssignee] = useState<string | null>(null),
     [due, setDue] = useState(""),
@@ -201,7 +200,6 @@ function Room({
     setAssignee(null);
     setDue("");
     setTaskOpen(false);
-    setConfirm(false);
     postRequest.current = null;
     taskRequest.current = null;
     setNotice("");
@@ -224,7 +222,6 @@ function Room({
           onUpdate?.(latest.content, latest.created_at);
         setStale(false);
         setError("");
-        if (!next.canPost) setConfirm(false);
       }
     } catch (e) {
       if (alive.current && version === serial.current) {
@@ -309,7 +306,6 @@ function Room({
       () => {
         setText("");
         setQuote("");
-        setConfirm(false);
         postRequest.current = null;
         following.current = true;
       },
@@ -599,7 +595,6 @@ function Room({
                     style={s.refresh}
                     onPress={() => {
                       setQuote("");
-                      setConfirm(false);
                       postRequest.current = null;
                     }}
                   >
@@ -607,158 +602,131 @@ function Room({
                   </Pressable>
                 </View>
               )}
-              {confirm ? (
-                <View style={s.confirm}>
-                  <Text style={s.label}>Post this update to the company?</Text>
-                  <ScrollView style={{ maxHeight: 110 }}>
-                    <Text style={s.message}>{content}</Text>
-                  </ScrollView>
-                  <View style={s.actions}>
-                    <Button
-                      label="Edit update"
-                      disabled={!!busy}
-                      onPress={() => setConfirm(false)}
-                    />
-                    <Button
-                      label={busy === "Posting" ? "Posting…" : "Confirm & post"}
-                      primary
-                      disabled={disabled}
-                      onPress={post}
-                    />
-                  </View>
+              {composerMenu && (
+                <View style={s.tools}>
+                  <Button
+                    label="Job details"
+                    onPress={() => {
+                      setTab("Overview");
+                      setComposerMenu(false);
+                    }}
+                  >
+                    <BriefcaseBusiness size={17} color={C.blue} />
+                  </Button>
+                  <Button
+                    label="Tasks"
+                    onPress={() => {
+                      setTab("Tasks");
+                      setComposerMenu(false);
+                    }}
+                  >
+                    <ClipboardList size={17} color={C.blue} />
+                  </Button>
+                  <Button
+                    label="Materials"
+                    onPress={() => {
+                      setTab("Materials");
+                      setComposerMenu(false);
+                    }}
+                  >
+                    <Package size={17} color={C.blue} />
+                  </Button>
                 </View>
-              ) : (
-                <>
-                  {composerMenu && (
-                    <View style={s.tools}>
-                      <Button
-                        label="Job details"
+              )}
+              {showPeople && (
+                <View style={s.mentionPanel}>
+                  <Text style={s.hint}>Name references are text only.</Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                  >
+                    {data.people.map((person) => (
+                      <Pressable
+                        key={person.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Insert reference to ${person.name}`}
+                        disabled={disabled}
+                        style={s.nameChip}
                         onPress={() => {
-                          setTab("Overview");
-                          setComposerMenu(false);
+                          setText((previous) =>
+                            (
+                              previous +
+                              `${previous && !previous.endsWith(" ") ? " " : ""}@${person.name} `
+                            ).slice(0, 2000),
+                          );
+                          postRequest.current = null;
+                          setShowPeople(false);
+                          field.current?.focus();
                         }}
                       >
-                        <BriefcaseBusiness size={17} color={C.blue} />
-                      </Button>
-                      <Button
-                        label="Tasks"
-                        onPress={() => {
-                          setTab("Tasks");
-                          setComposerMenu(false);
-                        }}
-                      >
-                        <ClipboardList size={17} color={C.blue} />
-                      </Button>
-                      <Button
-                        label="Materials"
-                        onPress={() => {
-                          setTab("Materials");
-                          setComposerMenu(false);
-                        }}
-                      >
-                        <Package size={17} color={C.blue} />
-                      </Button>
-                    </View>
-                  )}
-                  {showPeople && (
-                    <View style={s.mentionPanel}>
-                      <Text style={s.hint}>Name references are text only.</Text>
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        keyboardShouldPersistTaps="handled"
-                      >
-                        {data.people.map((person) => (
-                          <Pressable
-                            key={person.id}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Insert reference to ${person.name}`}
-                            disabled={disabled}
-                            style={s.nameChip}
-                            onPress={() => {
-                              setText((previous) =>
-                                (
-                                  previous +
-                                  `${previous && !previous.endsWith(" ") ? " " : ""}@${person.name} `
-                                ).slice(0, 2000),
-                              );
-                              postRequest.current = null;
-                              setShowPeople(false);
-                              field.current?.focus();
-                            }}
-                          >
-                            <Text style={s.chipText}>@{person.name}</Text>
-                          </Pressable>
-                        ))}
-                      </ScrollView>
-                    </View>
-                  )}
-                  <View style={s.composeRow}>
+                        <Text style={s.chipText}>@{person.name}</Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                </View>
+              )}
+              <View style={s.composeRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Job shortcuts"
+                  accessibilityState={{ expanded: composerMenu }}
+                  onPress={() => setComposerMenu(!composerMenu)}
+                  style={s.composeIcon}
+                >
+                  <Plus size={24} color={C.navy} />
+                </Pressable>
+                <View style={s.composeField}>
+                  <TextInput
+                    ref={field}
+                    accessibilityLabel="Job update"
+                    placeholder="Message…"
+                    placeholderTextColor={C.muted}
+                    value={text}
+                    onChangeText={(value) => {
+                      setText(value);
+                      postRequest.current = null;
+                    }}
+                    editable={!busy}
+                    multiline
+                    numberOfLines={1}
+                    maxLength={2000}
+                    style={s.messageInput}
+                  />
+                  {!!data.people.length && (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="Job shortcuts"
-                      accessibilityState={{ expanded: composerMenu }}
-                      onPress={() => setComposerMenu(!composerMenu)}
+                      accessibilityLabel="Insert a name reference"
+                      accessibilityState={{ expanded: showPeople }}
+                      disabled={disabled}
+                      onPress={() => setShowPeople(!showPeople)}
                       style={s.composeIcon}
                     >
-                      <Plus size={24} color={C.navy} />
+                      <AtSign size={20} color={C.muted} />
                     </Pressable>
-                    <View style={s.composeField}>
-                      <TextInput
-                        ref={field}
-                        accessibilityLabel="Job update"
-                        placeholder="Message…"
-                        placeholderTextColor={C.muted}
-                        value={text}
-                        onChangeText={(value) => {
-                          setText(value);
-                          postRequest.current = null;
-                        }}
-                        editable={!busy}
-                        multiline
-                        numberOfLines={1}
-                        maxLength={2000}
-                        style={s.messageInput}
-                      />
-                      {!!data.people.length && (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="Insert a name reference"
-                          accessibilityState={{ expanded: showPeople }}
-                          disabled={disabled}
-                          onPress={() => setShowPeople(!showPeople)}
-                          style={s.composeIcon}
-                        >
-                          <AtSign size={20} color={C.muted} />
-                        </Pressable>
-                      )}
-                    </View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Review update"
-                      accessibilityState={{
-                        disabled:
-                          disabled || !text.trim() || content.length > 2000,
-                      }}
-                      disabled={
-                        disabled || !text.trim() || content.length > 2000
-                      }
-                      onPress={() => setConfirm(true)}
-                      style={[
-                        s.sendButton,
-                        (disabled || !text.trim() || content.length > 2000) &&
-                          s.disabled,
-                      ]}
-                    >
-                      <ArrowUp size={22} color="#fff" />
-                    </Pressable>
-                  </View>
-                  {content.length > 1800 && (
-                    <Text style={[s.hint, content.length > 2000 && s.error]}>
-                      {content.length}/2000 characters
-                    </Text>
                   )}
-                </>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Send update"
+                  accessibilityState={{
+                    disabled: disabled || !text.trim() || content.length > 2000,
+                  }}
+                  disabled={disabled || !text.trim() || content.length > 2000}
+                  onPress={post}
+                  style={[
+                    s.sendButton,
+                    (disabled || !text.trim() || content.length > 2000) &&
+                      s.disabled,
+                  ]}
+                >
+                  <ArrowUp size={22} color="#fff" />
+                </Pressable>
+              </View>
+              {content.length > 1800 && (
+                <Text style={[s.hint, content.length > 2000 && s.error]}>
+                  {content.length}/2000 characters
+                </Text>
               )}
             </View>
           ) : (
@@ -1177,7 +1145,6 @@ function Room({
                         setQuote(
                           `${message.author}: ${message.content.replace(/\s+/g, " ").slice(0, 240)}`,
                         );
-                        setConfirm(false);
                         postRequest.current = null;
                         setSelectedMessage(null);
                         setTab("Chat");
@@ -1577,7 +1544,6 @@ const s = StyleSheet.create({
   },
   quoteText: { fontSize: 12, color: C.muted, flex: 1 },
   quotedText: { fontSize: 12, lineHeight: 18, color: C.muted },
-  confirm: { gap: 9 },
   sendRow: {
     flexDirection: "row",
     alignItems: "center",

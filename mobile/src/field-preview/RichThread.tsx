@@ -1,3 +1,4 @@
+import Svg, { Path } from "react-native-svg";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -147,8 +148,7 @@ function Thread(p: RichProps) {
     [reference, setReference] = useState(false),
     [search, setSearch] = useState(""),
     [typedMention, setTypedMention] = useState(false);
-  const [review, setReview] = useState(false),
-    [forwardId, setForwardId] = useState<string | null>(null),
+  const [forwardId, setForwardId] = useState<string | null>(null),
     [destination, setDestination] = useState<Destination | null>(null),
     [preview, setPreview] = useState<LocalMedia | null>(null),
     [downloads, setDownloads] = useState<Record<string, LocalMedia>>({});
@@ -284,7 +284,6 @@ function Thread(p: RichProps) {
       setRefs([]);
       setReplyId(undefined);
       sendKey.current = null;
-      setReview(false);
       setActionId(null);
       setAdd(false);
       setMedia(null);
@@ -342,7 +341,6 @@ function Thread(p: RichProps) {
   }
   function invalidate() {
     sendKey.current = null;
-    setReview(false);
   }
   function pickRef(choice: Choice) {
     if (writeBlocked) return;
@@ -385,16 +383,9 @@ function Thread(p: RichProps) {
       setFile(undefined);
       setReplyId(undefined);
       setRefs([]);
-      setReview(false);
       sendKey.current = null;
       follow.current = true;
-      setNotice("Message sent.");
     });
-  }
-  function beginSend() {
-    if (!canSend) return;
-    if (p.target.kind === "job") setReview(true);
-    else void send();
   }
   async function forward() {
     if (writeBlocked || !forwardMessage || !destination) return;
@@ -508,6 +499,7 @@ function Thread(p: RichProps) {
   );
   return (
     <View style={s.root}>
+      <ChatBackdrop />
       {feedback}
       <ScrollView
         ref={log}
@@ -528,6 +520,10 @@ function Thread(p: RichProps) {
             contentSize.height - 75;
         }}
         scrollEventThrottle={100}
+        onLayout={() => {
+          // Keep the newest bubble above the keyboard unless reading history.
+          if (follow.current) log.current?.scrollToEnd({ animated: false });
+        }}
         onContentSizeChange={() => {
           if (
             p.focusId &&
@@ -810,15 +806,13 @@ function Thread(p: RichProps) {
               accessibilityRole="button"
               accessibilityLabel={
                 body.trim() || file || refs.length
-                  ? p.target.kind === "job"
-                    ? "Review message"
-                    : "Send message"
+                  ? "Send message"
                   : "Record voice note"
               }
               disabled={writeBlocked}
               onPress={() =>
                 body.trim() || file || refs.length
-                  ? beginSend()
+                  ? void send()
                   : setMedia("voice")
               }
               style={[s.send, writeBlocked && s.disabled]}
@@ -1035,33 +1029,6 @@ function Thread(p: RichProps) {
           )}
         </Sheet>
       )}
-      {review && (
-        <Sheet
-          title="Review company update"
-          busy={!!busy}
-          close={() => setReview(false)}
-        >
-          <Text style={s.warning}>
-            This update is visible across the company. Do not include
-            confidential information.
-          </Text>
-          <Text style={s.body}>{payload().body}</Text>
-          {file && <MediaCard file={file} compact />}
-          {referenceChips(refs)}
-          <Button
-            label={busy === "Sending" ? "Posting…" : "Confirm & post"}
-            primary
-            disabled={!canSend}
-            onPress={() => void send()}
-          />
-          <Button
-            label="Keep editing"
-            disabled={!!busy}
-            onPress={() => setReview(false)}
-          />
-          {feedback}
-        </Sheet>
-      )}
       {forwardId && (
         <Sheet
           title="Forward message"
@@ -1149,8 +1116,37 @@ function Thread(p: RichProps) {
     </View>
   );
 }
+// Light construction marks behind the conversation, drawn as a single static path.
+const grid = Array.from({ length: 17 }, (_, row) =>
+  Array.from({ length: 10 }, (_, col) => {
+    const x = col * 64 + (row % 2) * 32,
+      y = row * 64 + 16;
+    return (row + col * 2) % 5 === 0
+      ? `M${x} ${y}l8 -8h6l-8 8 8 8h-6z`
+      : `M${x} ${y}h3m-1.5 -1.5v3`;
+  }).join(" "),
+).join(" ");
+const ChatBackdrop = React.memo(function ChatBackdrop() {
+  return (
+    <View
+      accessible={false}
+      pointerEvents="none"
+      style={StyleSheet.absoluteFill}
+    >
+      <Svg
+        width="100%"
+        height="100%"
+        viewBox="0 0 640 1088"
+        preserveAspectRatio="xMidYMid slice"
+      >
+        <Path d={grid} stroke="#cbd9ea" strokeWidth={1.25} fill="none" />
+      </Svg>
+    </View>
+  );
+});
+
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: C.light },
+  root: { flex: 1, backgroundColor: "#edf3fa" },
   flex: { flex: 1 },
   grow: { flex: 1, minWidth: 0 },
   hint: { fontSize: 12, lineHeight: 18, color: C.muted },

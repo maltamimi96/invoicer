@@ -32,7 +32,10 @@ import { PrivateSheet, withSystemPicker } from "./ScreenSafety";
 import type { LocalMedia } from "../../field-preview/messaging";
 export type { LocalMedia } from "../../field-preview/messaging";
 
-const LIMIT = 8 * 1024 * 1024;
+import {
+  maxAttachmentBytes as LIMIT,
+  photoMetadata,
+} from "../../field-preview/photo";
 const owned = new Set<string>();
 // Only our app's randomised scratch copies, never a picker source or user file.
 export function clearChatCache() {
@@ -155,6 +158,27 @@ export async function saveMedia(
   } catch (e) {
     cleanupMedia(result);
     throw e;
+  }
+}
+async function importPhoto(asset: ImagePicker.ImagePickerAsset) {
+  const { uri } = asset;
+  if (!local(uri))
+    throw Error("Download this photo to the phone and try again.");
+  const file = new File(uri);
+  try {
+    if (!file.exists || file.size < 1)
+      throw Error("This photo is unavailable. Choose it again.");
+    if (file.size > LIMIT) throw Error("Choose a smaller photo, up to 8 MiB.");
+    const bytes = await file.arrayBuffer();
+    return await saveMedia(bytes, photoMetadata(bytes, asset.fileName));
+  } finally {
+    if (isPickerCopy(uri)) {
+      try {
+        if (file.exists) file.delete();
+      } catch {
+        /* cache cleanup only */
+      }
+    }
   }
 }
 async function importLocal(
@@ -709,7 +733,12 @@ export function MediaPicker({
         if (!alive.current || token !== generation.current) return;
         const options: ImagePicker.ImagePickerOptions = {
           mediaTypes: ["images"],
-          quality: 1,
+          // Avoid copying the HEIC original from PHPicker. Request a compatible
+          // representation and compressed photo, then inspect actual bytes.
+          preferredAssetRepresentationMode:
+            ImagePicker.UIImagePickerPreferredAssetRepresentationMode
+              .Compatible,
+          quality: 0.8,
           allowsEditing: false,
           base64: false,
         };
@@ -720,22 +749,7 @@ export function MediaPicker({
                 ImagePicker.launchImageLibraryAsync(options),
               );
         if (!result.canceled) {
-          const a = result.assets[0],
-            mime =
-              a.mimeType ||
-              (a.uri.toLowerCase().endsWith(".png")
-                ? "image/png"
-                : "image/jpeg");
-          if (!["image/jpeg", "image/png"].includes(mime))
-            throw Error("Choose a JPEG or PNG image.");
-          await accept(
-            await importLocal(
-              a.uri,
-              a.fileName || `Photo.${extensions[mime]}`,
-              mime,
-            ),
-            token,
-          );
+          await accept(await importPhoto(result.assets[0]), token);
         }
       }
     } catch (e) {
@@ -810,7 +824,7 @@ export function MediaPicker({
           <Text style={s.hint}>
             {mode === "voice"
               ? "Record up to two minutes. Review before attaching."
-              : "JPEG, PNG or PDF · Up to 8 MiB. Review before attaching."}
+              : "Photos or PDF · Up to 8 MiB."}
           </Text>
           {!!error && (
             <Text accessibilityRole="alert" style={s.error}>

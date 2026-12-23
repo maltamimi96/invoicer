@@ -17,3 +17,6 @@
 !field-channel.mjs
 !staff.ts
 !messaging.ts
+!photo.ts
+!logo.ts
+!field-ui.test.mjs

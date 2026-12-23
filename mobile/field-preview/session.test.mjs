@@ -1,7 +1,10 @@
+import "./field-ui.test.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   vault,
+  automaticUnlock,
+  businessMemory,
   verificationWindow,
   generation,
   markerKey,
@@ -90,4 +93,159 @@ test("same-phone authenticator handoff has a bounded verification window", () =>
   window.end();
   assert.equal(window.pending(), false);
   assert.equal(window.active(), false);
+});
+
+test("cold unlock requires installation consent and supported biometrics", async () => {
+  const { store, v, g } = setup();
+  let protectedReads = 0;
+  const get = store.get;
+  store.get = async (key) => {
+    if (key === tokenKey) protectedReads++;
+    return get(key);
+  };
+  async function reopen(available = true) {
+    const gate = automaticUnlock();
+    if (
+      gate.take({
+        enabled: await v.enabled(),
+        available,
+        active: true,
+        blocked: false,
+      })
+    )
+      return v.unlock();
+    return null;
+  }
+  assert.equal(await reopen(), null);
+  assert.equal(protectedReads, 0);
+  await v.save("synthetic-refresh", g.begin());
+  assert.equal(await reopen(false), null);
+  assert.equal(protectedReads, 0);
+  assert.equal(await reopen(), "synthetic-refresh");
+  assert.equal(protectedReads, 1);
+});
+
+test("denied biometrics do not loop on foreground, prompts, picker or MFA handoff", () => {
+  const gate = automaticUnlock();
+  const eligible = {
+    enabled: true,
+    available: true,
+    active: true,
+    blocked: false,
+  };
+  const background = {
+    authorized: false,
+    remembered: true,
+    authenticating: false,
+    handoff: false,
+    verifying: false,
+  };
+  assert.equal(gate.take({ ...eligible, active: false }), false);
+  assert.equal(gate.take({ ...eligible, blocked: true }), false);
+  assert.equal(gate.take(eligible), true);
+  assert.equal(gate.pending(), false);
+  // Cancellation/denial leaves the password and manual retry paths available,
+  // but repeated active notifications must not read the protected token again.
+  for (let i = 0; i < 3; i++) assert.equal(gate.take(eligible), false);
+  for (const exemption of ["authenticating", "handoff", "verifying"]) {
+    gate.background({ ...background, [exemption]: true });
+    assert.equal(gate.take(eligible), false);
+  }
+  gate.background(background);
+  assert.equal(gate.take(eligible), true);
+  assert.equal(gate.take(eligible), false);
+});
+
+test("logout cancels pending restore and an unremembered account cannot arm it", () => {
+  const gate = automaticUnlock();
+  gate.cancel();
+  gate.background({
+    authorized: false,
+    remembered: false,
+    authenticating: false,
+    handoff: false,
+    verifying: false,
+  });
+  assert.equal(gate.pending(), false);
+  assert.equal(
+    gate.take({ enabled: true, available: true, active: true, blocked: false }),
+    false,
+  );
+});
+
+test("last business survives cold restoration but is isolated by authenticated user", async () => {
+  const { store, g } = setup();
+  const warm = businessMemory(store),
+    valid = g.begin();
+  const authorized = [{ id: "roofing" }, { id: "electrical" }];
+  await warm.save("james", "electrical", valid);
+  assert.equal(await warm.restore("james", authorized), "electrical");
+  const cold = businessMemory(store);
+  assert.equal(await cold.restore("james", authorized), "electrical");
+  assert.equal(await cold.restore("ahmed", authorized), null);
+  await cold.save("ahmed", "roofing", valid);
+  assert.equal(await cold.restore("ahmed", authorized), "roofing");
+  assert.equal(await cold.restore("james", authorized), "electrical");
+});
+
+test("revoked stored business is removed before selection and never authorizes access", async () => {
+  const { store, g } = setup(),
+    memory = businessMemory(store);
+  await memory.save("james", "revoked", g.begin());
+  assert.equal(
+    await memory.restore("james", [{ id: "one" }, { id: "two" }]),
+    null,
+  );
+  assert.equal(
+    await memory.restore("james", [{ id: "revoked" }, { id: "two" }]),
+    null,
+  );
+  assert.equal(
+    await memory.restore("james", [{ id: "only-authorized" }]),
+    "only-authorized",
+  );
+  assert.equal(await memory.restore("james", []), null);
+  await assert.rejects(memory.restore("", [{ id: "one" }]));
+});
+
+test("late business writes after lock are removed and queued current selections win", async () => {
+  const { store, g } = setup(),
+    memory = businessMemory(store);
+  let release;
+  const put = store.put;
+  store.put = async (k, v) => {
+    if (v === "old")
+      await new Promise((resolve) => {
+        release = resolve;
+      });
+    await put(k, v);
+  };
+  const stale = g.begin();
+  const first = memory.save("james", "old", stale);
+  await new Promise((resolve) => setImmediate(resolve));
+  g.invalidate();
+  const valid = g.begin();
+  const second = memory.save("james", "new", valid);
+  release();
+  await Promise.all([first, second]);
+  assert.equal(
+    await memory.restore("james", [{ id: "old" }, { id: "new" }]),
+    "new",
+  );
+});
+
+test("preference storage failures do not poison later restoration", async () => {
+  const { store, g } = setup(),
+    memory = businessMemory(store);
+  const put = store.put;
+  store.put = async () => {
+    throw Error("device locked");
+  };
+  await assert.rejects(memory.save("james", "roofing", g.begin()));
+  store.put = put;
+  await memory.save("james", "roofing", g.begin());
+  assert.equal(
+    await memory.restore("james", [{ id: "roofing" }, { id: "electrical" }]),
+    "roofing",
+  );
 });

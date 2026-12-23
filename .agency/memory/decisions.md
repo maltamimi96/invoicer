@@ -24,3 +24,9 @@ Use one thread for jobs and participant chats. Recheck recipient access for repl
 Field chat can be installed before the optional lead follow-up module. Read the optional lead ID from the matched task row as JSON, retaining typed business, assignee and job checks. Only the absence of that optional field or a null value is compatible with worker access. Keep task ownership and lead schema changes outside messaging releases.
 
 The optional Apple message sender uses the reviewed field worker with a signed, short-lived scheduler wake. Stage field-push-edge.mjs as the Edge entry with field-push-worker.mjs alongside it. Bind the approved project explicitly and keep the cron secret separate from the server key. The scheduler sends only a timestamp and signature when work is due. Keep it unscheduled until the provider and release checks pass. Unschedule first to stop delivery. Preserve queue state, especially unknown outcomes.
+
+## Field messaging after build 12
+
+The field app prompts automatically on reopen for opted-in users. Store only the last selected business ID per authenticated account in device storage. Fresh membership and job checks are mandatory. Always mask background content. Cancelled authentication leaves password fallback. The native launch image stays unchanged. Show the Kirei wordmark during JS startup and use the Kirei mark instead of initials only if a trusted company logo is unavailable.
+
+Owner requested one-tap job posting. Keep the audience visible, require a destination check for forwards and retain retry identifiers. Conversations hide global tabs. Jobs use blue, direct messages teal and groups vermilion unless customised. Request compatible gallery assets and check actual uploaded bytes. No server, schema, runtime or distribution changes. Real biometric, keyboard, picker and logo verification on TestFlight remains a release check.

@@ -58,9 +58,10 @@ const navy = "#162339",
 const tints = ["#ffffff", "#e2edff", "#ffebe5", "#e1f5ee", "#f3ebff"];
 const tones = {
   Job: [blue, "#e5efff"],
-  Direct: ["#3c5271", "#ebf0f6"],
+  Direct: ["#12665e", "#def3ed"],
   Group: [red, "#ffebe5"],
 };
+const surfaces = { Job: "#f7faff", Group: "#fff7f3", Direct: "#f3fbf8" };
 function stamp(date?: string, time = false) {
   if (!date) return "";
   const d = new Date(date);
@@ -259,15 +260,18 @@ export function Inbox({
     );
   }
   return (
-    <>
+    <View style={s.inbox}>
       <View
-        style={{
-          backgroundColor: "white",
-          paddingHorizontal: 12,
-          paddingVertical: 10,
-          gap: 10,
-        }}
+        pointerEvents="none"
+        accessible={false}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={StyleSheet.absoluteFillObject}
       >
+        <View style={s.backdropBlue} />
+        <View style={s.backdropTeal} />
+      </View>
+      <View style={s.toolbar}>
         <Find
           query={query}
           change={(v) => {
@@ -299,7 +303,9 @@ export function Inbox({
                   minHeight: 44,
                   paddingHorizontal: 9,
                   borderRadius: 10,
-                  backgroundColor: f === filter ? navy : "#f1f4f6",
+                  backgroundColor: f === filter ? navy : "#ffffff",
+                  borderWidth: 1,
+                  borderColor: f === filter ? navy : "#dce5f0",
                 },
               ]}
             >
@@ -327,10 +333,10 @@ export function Inbox({
         scrollEventThrottle={100}
         keyExtractor={(i) => i.id}
         contentContainerStyle={{
-          padding: 12,
-          paddingTop: 10,
-          gap: 9,
-          paddingBottom: 18,
+          padding: 14,
+          paddingTop: 12,
+          gap: 14,
+          paddingBottom: 24,
         }}
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
@@ -341,17 +347,19 @@ export function Inbox({
               style={[
                 s.row,
                 {
-                  backgroundColor: "#e3edff",
-                  borderRadius: 12,
-                  minHeight: 48,
-                  paddingHorizontal: 14,
-                  gap: 9,
+                  backgroundColor: "#e5eeff",
+                  borderRadius: 16,
+                  borderWidth: 1,
+                  borderColor: "#cad9f5",
+                  minHeight: 60,
+                  paddingHorizontal: 15,
+                  gap: 12,
                 },
               ]}
             >
               <Image
                 source={require("./mark.png")}
-                style={{ width: 26, height: 26 }}
+                style={{ width: 32, height: 32 }}
               />
               <Text
                 style={{
@@ -406,83 +414,113 @@ export function Inbox({
             job = i.job,
             [ink, bg] = tones[i.kind];
           return (
-            <View style={[s.tile, { backgroundColor: p?.color || "white" }]}>
+            <View
+              style={[
+                s.tile,
+                {
+                  backgroundColor: p?.color || surfaces[i.kind],
+                  borderLeftColor: ink,
+                },
+              ]}
+            >
               <Pressable
                 accessibilityRole="button"
                 onLongPress={() => choose(i.id)}
                 onPress={() => onOpen(i, chat ? "Chat" : "Overview")}
                 style={({ pressed }) => [
-                  {
-                    flexDirection: "row",
-                    alignItems: "flex-start",
-                    gap: 11,
-                    padding: 11,
-                    opacity: pressed ? 0.72 : 1,
-                  },
+                  s.cardBody,
+                  pressed && { opacity: 0.72 },
                 ]}
               >
-                <View>
-                  <Avatar item={i} />
-                  {unread && <View accessibilityLabel="Unread" style={s.dot} />}
-                </View>
-                <View style={{ flex: 1, gap: 4 }}>
-                  <View style={[s.row, { paddingRight: 30 }]}>
-                    <Text
-                      numberOfLines={1}
-                      style={[s.title, { flexShrink: 1 }]}
-                    >
-                      {i.title}
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        fontWeight: "600",
-                        color: ink,
-                        backgroundColor: bg,
-                        paddingHorizontal: 6,
-                        paddingVertical: 2,
-                        borderRadius: 4,
-                      }}
-                    >
-                      {i.kind}
-                    </Text>
+                <View style={s.cardHeader}>
+                  <View>
+                    <Avatar item={i} size={56} />
+                    {unread && (
+                      <View accessibilityLabel="Unread" style={s.dot} />
+                    )}
                   </View>
-                  <Text numberOfLines={1} style={s.meta}>
-                    {i.subtitle}
-                  </Text>
-                  {job && (job.property_address || job.scheduled_date) && (
-                    <View style={s.row}>
-                      {!!job.property_address && (
-                        <>
-                          <MapPin size={13} color={blue} />
-                          <Text
-                            numberOfLines={1}
-                            style={[s.meta, { flexShrink: 1 }]}
-                          >
-                            {job.property_address}
+                  <View style={s.cardHeading}>
+                    <View
+                      style={[
+                        s.row,
+                        {
+                          flexWrap: "wrap",
+                          paddingRight: privateNotes ? 0 : 24,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[s.kind, { color: ink, backgroundColor: bg }]}
+                      >
+                        {i.kind}
+                      </Text>
+                      {p?.pinned && (
+                        <View style={s.row}>
+                          <Pin color={ink} size={11} />
+                          <Text style={[s.pinLabel, { color: ink }]}>
+                            Pinned
                           </Text>
-                        </>
-                      )}
-                      {!!job.scheduled_date && (
-                        <>
-                          <CalendarDays size={13} color={blue} />
-                          <Text style={s.meta}>
-                            {stamp(job.scheduled_date + "T12:00:00", false)}
-                          </Text>
-                        </>
+                        </View>
                       )}
                     </View>
-                  )}
-                  {chat && (
+                    <Text numberOfLines={2} style={s.cardTitle}>
+                      {i.title}
+                    </Text>
+                    {!!i.subtitle && (
+                      <Text numberOfLines={2} style={s.meta}>
+                        {i.subtitle}
+                      </Text>
+                    )}
+                  </View>
+                </View>
+                {job && (job.property_address || job.scheduled_date) && (
+                  <View style={s.details}>
+                    {!!job.property_address && (
+                      <View style={s.detailRow}>
+                        <MapPin size={14} color={ink} />
+                        <Text
+                          numberOfLines={2}
+                          style={[s.detailText, { flex: 1 }]}
+                        >
+                          {job.property_address}
+                        </Text>
+                      </View>
+                    )}
+                    {!!job.scheduled_date && (
+                      <View style={s.detailRow}>
+                        <CalendarDays size={14} color={ink} />
+                        <Text style={s.detailText}>
+                          Scheduled{" "}
+                          {stamp(
+                            job.scheduled_date.length === 10
+                              ? job.scheduled_date + "T12:00:00"
+                              : job.scheduled_date,
+                            false,
+                          )}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                )}
+                {!!i.staff?.participants.length && (
+                  <View style={s.detailRow}>
+                    <Users size={14} color={ink} />
+                    <Text numberOfLines={2} style={[s.detailText, { flex: 1 }]}>
+                      {i.staff.participants
+                        .map((person) => person.name)
+                        .join(" · ")}
+                    </Text>
+                  </View>
+                )}
+                {chat && (
+                  <View style={s.preview}>
                     <Text
-                      numberOfLines={1}
-                      style={{
-                        fontSize: 15,
-                        lineHeight: 21,
-                        marginVertical: 1,
-                        fontWeight: unread ? "800" : "500",
-                        color: i.snippet ? navy : muted,
-                      }}
+                      numberOfLines={2}
+                      style={[
+                        s.previewText,
+                        unread && s.unreadPreview,
+                        !i.snippet && { color: muted },
+                      ]}
                     >
                       {i.snippet ||
                         (privateNotes
@@ -491,18 +529,23 @@ export function Inbox({
                             ? "No job updates yet"
                             : "No messages yet")}
                     </Text>
-                  )}
-                  {!!i.created && (
-                    <View style={s.row}>
-                      <Text numberOfLines={1} style={[s.foot, { flex: 1 }]}>
+                  </View>
+                )}
+                <View style={s.cardFooter}>
+                  <View style={s.footerLeft}>
+                    {unread && <Text style={s.unreadLabel}>Unread</Text>}
+                    {!!i.created && (
+                      <Text numberOfLines={1} style={s.foot}>
                         Created {stamp(i.created)}
                       </Text>
-                      {p?.pinned && <Pin color={muted} size={12} />}
-                      {!!i.snippet && (
-                        <Text style={s.foot}>{stamp(i.activity, true)}</Text>
-                      )}
-                    </View>
+                    )}
+                  </View>
+                  {!!i.snippet && (
+                    <Text style={s.activityTime}>
+                      {stamp(i.activity, true)}
+                    </Text>
                   )}
+                  {!chat && <ChevronRight size={16} color={ink} />}
                 </View>
               </Pressable>
               {!privateNotes && (
@@ -514,8 +557,8 @@ export function Inbox({
                     s.center,
                     {
                       position: "absolute",
-                      right: 0,
-                      top: 0,
+                      right: 5,
+                      top: 6,
                       width: 44,
                       height: 44,
                     },
@@ -627,7 +670,7 @@ export function Inbox({
                       " card"
                     }
                     accessibilityState={{
-                      selected: (pref.color || tints[0]) === color,
+                      selected: pref.color === color,
                     }}
                     style={[
                       s.center,
@@ -645,24 +688,140 @@ export function Inbox({
                       close();
                     }}
                   >
-                    {(pref.color || tints[0]) === color && (
-                      <Check size={21} color={navy} />
-                    )}
+                    {pref.color === color && <Check size={21} color={navy} />}
                   </Pressable>
                 ))}
               </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Use default card colour"
+                accessibilityState={{ selected: !pref.color }}
+                onPress={() => {
+                  save(chosen, { color: undefined });
+                  close();
+                }}
+                style={[s.row, s.defaultColour]}
+              >
+                <View
+                  style={[
+                    s.defaultSwatch,
+                    {
+                      backgroundColor: surfaces[current.kind],
+                      borderColor: tones[current.kind][0],
+                    },
+                  ]}
+                />
+                <Text style={[s.meta, { flex: 1 }]}>
+                  Use default {current.kind.toLowerCase()} colour
+                </Text>
+                {!pref.color && (
+                  <Check size={18} color={tones[current.kind][0]} />
+                )}
+              </Pressable>
             </ScrollView>
           </View>
         </PrivateSheet>
       )}
-    </>
+    </View>
   );
 }
 const s = StyleSheet.create({
+  inbox: { flex: 1, backgroundColor: "#edf2f8", overflow: "hidden" },
+  backdropBlue: {
+    position: "absolute",
+    width: 360,
+    height: 360,
+    borderRadius: 180,
+    top: -140,
+    right: -140,
+    backgroundColor: "#e0e9fa",
+  },
+  backdropTeal: {
+    position: "absolute",
+    width: 320,
+    height: 420,
+    borderRadius: 160,
+    bottom: -120,
+    left: -220,
+    backgroundColor: "#e0eee9",
+    transform: [{ rotate: "-18deg" }],
+  },
+  toolbar: {
+    paddingHorizontal: 12,
+    paddingTop: 13,
+    paddingBottom: 12,
+    gap: 11,
+    backgroundColor: "#f5f8fc",
+    borderBottomWidth: 1,
+    borderBottomColor: "#dce5f0",
+  },
+  cardBody: {
+    minHeight: 166,
+    paddingHorizontal: 15,
+    paddingVertical: 15,
+    gap: 12,
+  },
+  cardHeader: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  cardHeading: { flex: 1, minWidth: 0, gap: 5 },
+  cardTitle: {
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.35,
+    fontWeight: "700",
+    color: navy,
+    paddingRight: 5,
+  },
+  kind: {
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: "700",
+    letterSpacing: 0.2,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  pinLabel: { fontSize: 10, fontWeight: "600" },
+  details: { gap: 7 },
+  detailRow: { flexDirection: "row", alignItems: "flex-start", gap: 7 },
+  detailText: { fontSize: 12, lineHeight: 18, color: muted },
+  preview: { paddingTop: 10, borderTopWidth: 1, borderTopColor: "#16233910" },
+  previewText: { fontSize: 15, lineHeight: 22, fontWeight: "400", color: navy },
+  unreadPreview: { fontWeight: "700" },
+  cardFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  footerLeft: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 7,
+  },
+  activityTime: {
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: "600",
+    color: muted,
+  },
+  unreadLabel: {
+    color: red,
+    backgroundColor: "#ffe8e1",
+    borderRadius: 5,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  defaultColour: { minHeight: 48, paddingVertical: 9, gap: 9, marginTop: 10 },
+  defaultSwatch: { width: 24, height: 24, borderRadius: 7, borderWidth: 2 },
   row: { flexDirection: "row", alignItems: "center", gap: 6 },
   center: { alignItems: "center", justifyContent: "center" },
   search: {
-    backgroundColor: "#f1f4f7",
+    backgroundColor: "#ffffff",
     borderWidth: 1,
     borderColor: "#dce5f2",
     paddingHorizontal: 12,
@@ -680,12 +839,13 @@ const s = StyleSheet.create({
   meta: { fontSize: 12, lineHeight: 16, color: muted },
   foot: { fontSize: 11, lineHeight: 16, color: muted },
   tile: {
-    borderRadius: 14,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: "#16233910",
-    shadowRadius: 2,
-    shadowOpacity: 0.06,
-    shadowOffset: { width: 0, height: 1 },
+    borderLeftWidth: 3,
+    borderColor: "#16233912",
+    shadowRadius: 8,
+    shadowOpacity: 0.045,
+    shadowOffset: { width: 0, height: 3 },
     shadowColor: navy,
     elevation: 1,
   },

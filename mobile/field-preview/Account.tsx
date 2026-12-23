@@ -1,3 +1,4 @@
+import BrandLoading from "../src/field-preview/BrandLoading";
 import { systemPickerPending } from "../src/field-preview/ScreenSafety";
 import { createMessaging } from "./messaging";
 import * as chatMedia from "../src/field-preview/ChatMedia";
@@ -21,7 +22,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { ArrowRight, Eye, EyeOff, ScanFace } from "lucide-react-native";
+import { ArrowRight, Eye, EyeOff } from "lucide-react-native";
 import * as SecureStore from "expo-secure-store";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { staffAPI } from "./staff";
@@ -36,7 +37,14 @@ import {
   type Business,
   type AccountData,
 } from "./access";
-import { generation, tokenKey, vault, verificationWindow } from "./session";
+import {
+  automaticUnlock,
+  businessMemory,
+  generation,
+  tokenKey,
+  vault,
+  verificationWindow,
+} from "./session";
 
 const options = (k: string) => ({
   keychainService: "com.kireihq.field.session.v2",
@@ -44,11 +52,13 @@ const options = (k: string) => ({
   requireAuthentication: k === tokenKey,
   authenticationPrompt: "Unlock your Kirei account",
 });
-const safe = vault({
-  get: (k) => SecureStore.getItemAsync(k, options(k)),
-  put: (k, v) => SecureStore.setItemAsync(k, v, options(k)),
-  remove: (k) => SecureStore.deleteItemAsync(k, options(k)),
-});
+const deviceStore = {
+  get: (k: string) => SecureStore.getItemAsync(k, options(k)),
+  put: (k: string, v: string) => SecureStore.setItemAsync(k, v, options(k)),
+  remove: (k: string) => SecureStore.deleteItemAsync(k, options(k)),
+};
+const safe = vault(deviceStore);
+const lastBusiness = businessMemory(deviceStore);
 const bioLabel = Platform.OS === "ios" ? "Face ID or Touch ID" : "biometrics";
 type Connection = {
   client: SupabaseClient;
@@ -86,6 +96,61 @@ function Gate({ url, publicKey }: Config) {
     signingOut = useRef(false);
   const verification = useRef(verificationWindow()).current;
   const [cleanup, requireCleanup] = useState(false);
+  const auto = useRef(automaticUnlock()).current;
+  const savedOnDevice = useRef(false);
+  const restoreBusy = useRef(false);
+  const authenticating = useRef(false);
+  const mounted = useRef(true);
+  const loginRef = useRef(login);
+  loginRef.current = login;
+  const cleanupRef = useRef(cleanup);
+  cleanupRef.current = cleanup;
+  function rememberDevice(value: boolean) {
+    savedOnDevice.current = value;
+    remember(value);
+  }
+  async function restore() {
+    if (
+      !mounted.current ||
+      !auto.pending() ||
+      working.current ||
+      restoreBusy.current ||
+      signingOut.current ||
+      cleanupRef.current ||
+      connection.current ||
+      verification.pending()
+    )
+      return;
+    restoreBusy.current = true;
+    const valid = begin();
+    let unlock = false;
+    try {
+      const saved = await safe.enabled();
+      if (!valid()) return;
+      rememberDevice(saved);
+      unlock = auto.take({
+        enabled: saved,
+        available,
+        active: AppState.currentState === "active",
+        blocked: cleanupRef.current || signingOut.current,
+      });
+    } catch {
+      if (valid()) {
+        auto.cancel();
+        rememberDevice(false);
+      }
+    } finally {
+      restoreBusy.current = false;
+      if (valid()) {
+        ready();
+        if (unlock) void loginRef.current("biometric");
+      } else if (mounted.current && AppState.currentState === "active") {
+        void restoreRef.current();
+      }
+    }
+  }
+  const restoreRef = useRef(restore);
+  restoreRef.current = restore;
   function reset() {
     chatMedia.clearChatCache();
     verification.end();
@@ -115,32 +180,38 @@ function Gate({ url, publicKey }: Config) {
     reset();
     ready();
     notice("");
-    safe
-      .enabled()
-      .then(remember)
-      .catch(() => remember(false));
   }
   useEffect(() => {
+    mounted.current = true;
     chatMedia.clearChatCache();
-    let alive = true;
-    const valid = begin();
-    safe
-      .enabled()
-      .then((saved) => {
-        if (alive && valid()) remember(saved);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (alive && valid()) ready();
-      });
+    // The initial loading screen stays visible while checking consent.
+    working.current = false;
+    void restoreRef.current();
     let pickerTimeout: ReturnType<typeof setTimeout> | undefined;
     const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "background")
+        auto.background({
+          authorized: !!connection.current,
+          remembered: savedOnDevice.current,
+          authenticating: authenticating.current,
+          handoff: systemPickerPending(),
+          verifying: verification.active(),
+        });
       if (state === "active") clearTimeout(pickerTimeout);
       if (state === "background" && systemPickerPending()) {
         mask(true);
         clearTimeout(pickerTimeout);
         pickerTimeout = setTimeout(() => {
-          if (AppState.currentState !== "active") lock();
+          if (AppState.currentState !== "active") {
+            auto.background({
+              authorized: !!connection.current,
+              remembered: savedOnDevice.current,
+              authenticating: authenticating.current,
+              handoff: false,
+              verifying: false,
+            });
+            lock();
+          }
         }, 90000);
         return;
       }
@@ -152,6 +223,14 @@ function Gate({ url, publicKey }: Config) {
       ) {
         pickerTimeout = undefined;
         lock();
+        auto.background({
+          authorized: true,
+          remembered: savedOnDevice.current,
+          authenticating: authenticating.current,
+          handoff: false,
+          verifying: false,
+        });
+        void restoreRef.current();
         mask(false);
         return;
       }
@@ -168,9 +247,10 @@ function Gate({ url, publicKey }: Config) {
       ) {
         lock();
       }
+      if (state === "active") void restoreRef.current();
     });
     return () => {
-      alive = false;
+      mounted.current = false;
       clearTimeout(pickerTimeout);
       subscription.remove();
       epoch.invalidate();
@@ -179,10 +259,12 @@ function Gate({ url, publicKey }: Config) {
   async function signOut() {
     if (signingOut.current) return;
     signingOut.current = true;
+    auto.cancel();
+    savedOnDevice.current = false;
     const old = connection.current;
     const valid = begin();
     reset();
-    remember(false);
+    rememberDevice(false);
     requireCleanup(true);
     try {
       await safe.clear();
@@ -213,7 +295,7 @@ function Gate({ url, publicKey }: Config) {
     if (token !== c.lastToken && valid()) {
       if (await safe.save(token, valid)) {
         c.lastToken = token;
-        if (valid()) remember(true);
+        if (valid()) rememberDevice(true);
       }
     }
   }
@@ -221,6 +303,9 @@ function Gate({ url, publicKey }: Config) {
     const data = await accountJobs(c.client, c.uid, id);
     if (!valid()) return;
     await updateToken(c, valid);
+    if (!valid()) return;
+    // This preference is written only after accountJobs has revalidated access.
+    await lastBusiness.save(c.uid, data.business.id, valid).catch(() => {});
     if (valid()) display(data);
   }
   async function choose(id?: string) {
@@ -251,7 +336,9 @@ function Gate({ url, publicKey }: Config) {
     return () => clearTimeout(timer);
   }, [workspace]);
   async function login(method: "password" | "biometric" | "totp") {
-    if (working.current || cleanup) return;
+    if (working.current || authenticating.current || cleanup) return;
+    authenticating.current = true;
+    auto.cancel();
     const valid = begin();
     let failure =
       "Check your email and password or try again when you’re online.";
@@ -284,11 +371,11 @@ function Gate({ url, publicKey }: Config) {
         const biometric = method === "biometric";
         if (biometric)
           failure =
-            "Unlock cancelled or unavailable. Try again or use your password.";
+            "Unlock cancelled or unavailable. Reopen Kirei to try again or use your password.";
         const token = biometric ? await safe.unlock() : null;
         if (!valid()) return;
         if (biometric && !token) {
-          remember(false);
+          rememberDevice(false);
           throw Error();
         }
         const response = token
@@ -305,7 +392,7 @@ function Gate({ url, publicKey }: Config) {
         if (!biometric) {
           await safe.clear();
           if (!valid()) return;
-          remember(false);
+          rememberDevice(false);
         }
         c = {
           client,
@@ -344,14 +431,19 @@ function Gate({ url, publicKey }: Config) {
         "Could not open your workspace. Try signing in with your password and device unlock turned off.";
       await updateToken(c, valid);
       if (!valid()) return;
+      const previous = await lastBusiness
+        .restore(c.uid, all)
+        .catch(() => (all.length === 1 ? all[0].id : null));
+      if (!valid()) return;
       list(all);
-      if (all.length === 1) await load(c, all[0].id, valid);
+      if (previous) await load(c, previous, valid);
     } catch {
       if (valid()) {
         reset();
         notice(failure);
       }
     } finally {
+      authenticating.current = false;
       if (valid()) ready();
     }
   }
@@ -395,7 +487,11 @@ function Gate({ url, publicKey }: Config) {
   useEffect(() => () => room?.close(), [room]);
   return (
     <View style={{ flex: 1, backgroundColor: navy }}>
-      {workspace && account ? (
+      {busy && !workspace ? (
+        <BrandLoading
+          label={remembered ? "Unlocking Kirei" : "Loading Kirei"}
+        />
+      ) : workspace && account ? (
         <App
           key={account.id + account.role}
           snapshot={workspace}
@@ -539,17 +635,6 @@ function Gate({ url, publicKey }: Config) {
                         <Text style={s.hint}>
                           Sign in with your existing Kirei account.
                         </Text>
-                        {available && remembered && (
-                          <Pressable
-                            accessibilityRole="button"
-                            disabled={busy}
-                            onPress={() => void login("biometric")}
-                            style={s.business}
-                          >
-                            <ScanFace color={blue} />
-                            <Text style={s.link}>Unlock with {bioLabel}</Text>
-                          </Pressable>
-                        )}
                         {remembered && (
                           <Pressable
                             accessibilityRole="button"
@@ -696,9 +781,7 @@ function Gate({ url, publicKey }: Config) {
             },
           ]}
         >
-          <Text style={{ fontSize: 20, color: "white", fontWeight: "700" }}>
-            Kirei HQ
-          </Text>
+          <BrandLoading label="Kirei is locked" />
         </View>
       )}
     </View>
