@@ -27,17 +27,18 @@ BEGIN
  IF jsonb_typeof(p_payload->'updated_at') IS DISTINCT FROM 'string' THEN RAISE EXCEPTION 'Invalid version' USING ERRCODE='22023'; END IF;
  BEGIN v_version:=(p_payload->>'updated_at')::timestamptz; EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow THEN RAISE EXCEPTION 'Invalid version' USING ERRCODE='22023'; END;
  IF NOT isfinite(v_version) THEN RAISE EXCEPTION 'Invalid version' USING ERRCODE='22023'; END IF;
+ -- A version mismatch requires a fresh read. Retrying the same transaction cannot resolve it.
  IF p_action='task' THEN
  IF (p_payload-'id'-'updated_at'-'done')<>'{}'::jsonb OR jsonb_typeof(p_payload->'id') IS DISTINCT FROM 'string' OR jsonb_typeof(p_payload->'done') IS DISTINCT FROM 'boolean' THEN RAISE EXCEPTION 'Invalid task request' USING ERRCODE='22023'; END IF;
  BEGIN v_task:=(p_payload->>'id')::uuid; EXCEPTION WHEN invalid_text_representation THEN RAISE EXCEPTION 'Invalid task request' USING ERRCODE='22023'; END;
  v_done:=(p_payload->>'done')::boolean;
  SELECT * INTO t FROM public.tasks WHERE id=v_task AND business_id=p_business_id AND related_work_order_id=p_job_id FOR UPDATE;
  IF NOT FOUND OR (v_role='worker' AND (t.assignee_user_id IS DISTINCT FROM v_actor OR to_jsonb(t)->>'related_lead_id' IS NOT NULL)) THEN RAISE EXCEPTION 'Task access denied' USING ERRCODE='42501'; END IF;
- IF t.updated_at IS DISTINCT FROM v_version THEN RAISE EXCEPTION 'Stale task version' USING ERRCODE='40001'; END IF;
+ IF t.updated_at IS DISTINCT FROM v_version THEN RAISE EXCEPTION 'Stale task version' USING ERRCODE='PT409'; END IF;
  UPDATE public.tasks SET status=CASE WHEN v_done THEN 'done' ELSE 'todo' END,completed_at=CASE WHEN v_done THEN now() ELSE NULL END WHERE id=v_task AND business_id=p_business_id;
  RETURN 'true'::jsonb;
  END IF;
- IF w.updated_at IS DISTINCT FROM v_version THEN RAISE EXCEPTION 'Stale job version' USING ERRCODE='40001'; END IF;
+ IF w.updated_at IS DISTINCT FROM v_version THEN RAISE EXCEPTION 'Stale job version' USING ERRCODE='PT409'; END IF;
  IF p_action='save' THEN
  IF v_role NOT IN ('owner','admin') THEN RAISE EXCEPTION 'Dispatch access denied' USING ERRCODE='42501'; END IF;
  IF (p_payload-'updated_at'-'scheduled_date'-'property_address'-'profile_ids')<>'{}'::jsonb OR NOT(p_payload ?& ARRAY['scheduled_date','property_address','profile_ids']) OR jsonb_typeof(p_payload->'profile_ids') IS DISTINCT FROM 'array'

@@ -314,8 +314,15 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     checkpoint("worker completion saved");
     const completed = (await ownerRoom.load(job)).tasks[0];
     expect(completed).toMatchObject({ id: task, status: "done" });
+    checkpoint("worker completion verified");
     await expect(workerRoom.setDone(job, task, reopened.updated_at, false)).rejects.toThrow("CONFLICT");
     checkpoint("stale worker write refused");
+    await expect(ownerRoom.dispatch!(job, "status", {
+      updated_at: "2000-01-01T00:00:00Z", status: "cancelled",
+    })).rejects.toThrow("CONFLICT");
+    expect((await workerRoom.load(job)).tasks[0]).toMatchObject({
+      id: task, status: "done", updated_at: completed.updated_at,
+    });
     await workerRoom.setDone(job, task, completed.updated_at, false);
     expect((await ownerRoom.load(job)).tasks[0].status).toBe("todo");
 

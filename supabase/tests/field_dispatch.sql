@@ -27,7 +27,7 @@ CREATE FUNCTION pg_temp.dispatch_sql(action text,payload jsonb) RETURNS text LAN
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims','{"role":"authenticated","sub":"ec100000-0000-0000-0000-000000000001"}',true);
 SELECT is(jsonb_array_length(public.field_dispatch('ec200000-0000-0000-0000-000000000001','ec400000-0000-0000-0000-000000000001','load','{}')->'crew'),1,'owner sees only active in-business crew');
-SELECT throws_ok(pg_temp.dispatch_sql('status','{"updated_at":"2000-01-01T00:00:00Z","status":"cancelled"}'),'40001','Stale job version','stale job update rejected');
+SELECT throws_ok(pg_temp.dispatch_sql('status','{"updated_at":"2000-01-01T00:00:00Z","status":"cancelled"}'),'PT409','Stale job version','stale job update rejected');
 SELECT throws_ok(pg_temp.dispatch_sql('save',jsonb_build_object('updated_at',:'job_updated_at','scheduled_date','2026-12-25','property_address','Fixture','profile_ids',jsonb_build_array('ec300000-0000-0000-0000-000000000004'))),'22023','Invalid crew','foreign crew denied');
 SELECT throws_ok(pg_temp.dispatch_sql('save',jsonb_build_object('updated_at',:'job_updated_at','scheduled_date','2026-12-25','property_address','Fixture','profile_ids',jsonb_build_array('ec300000-0000-0000-0000-000000000003'))),'22023','Invalid crew','inactive membership crew denied');
 SELECT throws_ok(pg_temp.dispatch_sql('save',jsonb_build_object('updated_at',:'job_updated_at','scheduled_date','2026-99-25','property_address','Fixture','profile_ids','[]'::jsonb)),'22023','Invalid schedule','invalid schedule rejected');
@@ -50,7 +50,7 @@ SELECT throws_ok(pg_temp.dispatch_sql('save',jsonb_build_object('updated_at',:'j
 SELECT lives_ok(pg_temp.dispatch_sql('status',jsonb_build_object('updated_at',:'job_updated_at','status','in_progress')),'assigned worker starts job');
 SELECT lives_ok(pg_temp.dispatch_sql('task',jsonb_build_object('id','ec500000-0000-0000-0000-000000000001','updated_at',:'task_updated_at','done',true)),'assigned worker completes own nonlead task');
 SELECT throws_ok(pg_temp.dispatch_sql('task',jsonb_build_object('id','ec500000-0000-0000-0000-000000000002','updated_at',:'task_updated_at','done',true)),'42501','Task access denied','worker cannot alter another persons task');
-SELECT throws_ok(pg_temp.dispatch_sql('task',jsonb_build_object('id','ec500000-0000-0000-0000-000000000001','updated_at','2000-01-01T00:00:00Z','done',false)),'40001','Stale task version','stale task update rejected');
+SELECT throws_ok(pg_temp.dispatch_sql('task',jsonb_build_object('id','ec500000-0000-0000-0000-000000000001','updated_at','2000-01-01T00:00:00Z','done',false)),'PT409','Stale task version','stale task update rejected');
 SELECT lives_ok(pg_temp.dispatch_sql('task',jsonb_build_object('id','ec500000-0000-0000-0000-000000000001','updated_at',:'task_updated_at','done',false)),'worker reopens own task');
 SELECT lives_ok(pg_temp.dispatch_sql('status',jsonb_build_object('updated_at',:'job_updated_at','status','submitted')),'in-progress worker submits');
 SELECT throws_ok(pg_temp.dispatch_sql('status',jsonb_build_object('updated_at',:'job_updated_at','status','reviewed')),'42501','Worker transition denied','worker cannot review');

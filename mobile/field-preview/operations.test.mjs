@@ -97,6 +97,7 @@ test("the UI distinguishes revoked, unavailable, stale and invalid operations", 
   for (const [code, expected] of Object.entries({
     42501: "ACCESS",
     PGRST202: "UNAVAILABLE",
+    PT409: "CONFLICT",
     40001: "CONFLICT",
     22023: "INVALID",
   })) {

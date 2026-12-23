@@ -292,7 +292,11 @@ export function jobRoom(
       }
       if (error?.code === "PGRST202" || error?.code === "42883")
         throw Error("UNAVAILABLE");
-      if (error?.code === "40001" || error?.code === "23505")
+      if (
+        error?.code === "PT409" ||
+        error?.code === "40001" ||
+        error?.code === "23505"
+      )
         throw Error("CONFLICT");
       if (error?.code?.startsWith("22")) throw Error("INVALID");
       if (error || !data) throw Error("REQUEST");
