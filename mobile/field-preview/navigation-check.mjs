@@ -103,6 +103,7 @@ const staff={userId:'staff',canWrite:canPost,list:async()=>{
  return [];
 }};
 const integration=rich ? {
+ api:{uid:"tester",businessId:"local"},
  Notifications:(props)=>{
   React.useEffect(()=>{window.listenerMounts=(window.listenerMounts||0)+1},[]);
   React.useEffect(()=>{window.tapAlert=props.open;return ()=>{delete window.tapAlert}},[props.open]);

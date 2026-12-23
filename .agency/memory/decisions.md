@@ -58,3 +58,7 @@ Prepare only the isolated fieldtest package. No automatic submission, OTA, schem
 ### Instant chat opening
 
 Render only the tapped inbox identity and a noninteractive conversation shell before access is verified. Check the selected business, role and identity on every open. Read independent data concurrently and start the verified job conversation before tasks and materials finish. Keep the full composer gated on current access and message details, and writes disabled during workspace loading. Invalidate pending reads on revocation. No history cache, database change or distribution is part of this change.
+
+### Chat return
+
+For quick repeat opens show a noninteractive preview of the last ten short text excerpts for up to six conversations. Retain only in the current foreground workspace, for up to 45 seconds after verification or a matching foreground poll. Never use this for authorization. Invalidate on loss of access, failure, background and workspace change. On cold entry keep the shell. The server still controls full history, media, drafts, read receipts, actions and posting. A briefly stale excerpt can be visible before a remote revocation reaches a foreground phone. The dark inbox uses translucent controls with an opaque dock option and no new native dependency. Scope is local. Do not publish or migrate.

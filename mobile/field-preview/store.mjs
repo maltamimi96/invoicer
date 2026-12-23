@@ -60,6 +60,7 @@ for (const p of [
   "field-preview/staff.ts",
   "field-preview/messaging.ts",
   "field-preview/history.ts",
+  "field-preview/recentText.ts",
   "src/field-preview/ChatMedia.tsx",
   "src/field-preview/MessageAlerts.tsx",
   "src/field-preview/conversationStore.ts",

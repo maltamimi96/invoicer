@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import ChatOpening from "./ChatOpening";
-import { Pressable, Text, View } from "react-native";
+import { AppState, Pressable, Text, View } from "react-native";
 import type {
   BridgeProps,
   Choice,
@@ -48,6 +48,7 @@ function BoundThread(props: BridgeProps) {
     [],
   );
   function lost() {
+    context.recent?.forget(target);
     ticket.current++;
     revokeConversation(
       [api.uid, api.businessId, target.kind, target.id].join("."),
@@ -117,19 +118,42 @@ function BoundThread(props: BridgeProps) {
       if (n === ticket.current) setPaging(false);
     }
   }
+  React.useLayoutEffect(
+    () => () => {
+      serial.current++;
+    },
+    [],
+  );
   const ids = messages.map((m) => m.id).join(",");
   useEffect(() => {
     const seq = ++serial.current;
     const visible = ids ? ids.split(",") : [];
     async function sync() {
       if (props.loading) return;
+      const remember =
+        !past && !props.stale ? context.recent?.begin(target) : undefined;
       try {
         const result = await api.details(target, visible);
         if (seq !== serial.current) return;
-        set(new Map(result.map((row) => [row.id, row])));
+        const metadata = new Map(result.map((row) => [row.id, row]));
+        if (
+          !latest.current.loading &&
+          !latest.current.stale &&
+          latest.current.context.recent === context.recent &&
+          latest.current.messages.map((m) => m.id).join(",") === ids &&
+          AppState.currentState === "active"
+        )
+          remember?.(
+            latest.current.messages.map((m) => ({
+              ...m,
+              ...metadata.get(m.id),
+            })),
+          );
+        set(metadata);
         fail("");
       } catch (e) {
         if (seq !== serial.current) return;
+        context.recent?.forget(target);
         if (e instanceof Error && e.message === "ACCESS") {
           set(null);
           lost();
@@ -146,7 +170,16 @@ function BoundThread(props: BridgeProps) {
     return () => {
       serial.current++;
     };
-  }, [api, target.kind, target.id, ids, version, props.loading]);
+  }, [
+    api,
+    target.kind,
+    target.id,
+    ids,
+    version,
+    props.loading,
+    context.recent,
+    props.stale,
+  ]);
   async function run<T>(fn: () => Promise<T>) {
     try {
       return await fn();
@@ -265,7 +298,12 @@ function BoundThread(props: BridgeProps) {
           openJob={openJob}
         />
       ) : (
-        !failed && <ChatOpening />
+        !failed && (
+          <ChatOpening
+            recent={props.stale ? undefined : context.recent}
+            target={target}
+          />
+        )
       )}
     </View>
   );

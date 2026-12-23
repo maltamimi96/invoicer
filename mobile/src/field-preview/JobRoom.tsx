@@ -258,6 +258,13 @@ function Room({
           : undefined,
       );
       if (alive.current && version === serial.current) {
+        if (silent && chatOpen.current && AppState.currentState === "active")
+          messaging?.recent?.confirm(
+            { kind: "job", id: jobId },
+            next.messages
+              .slice(-10)
+              .map((m) => ({ id: m.id, text: m.content })),
+          );
         setData(next);
         onJobChange?.(next.job);
         const latest = next.messages.at(-1);
@@ -268,6 +275,7 @@ function Room({
       }
     } catch (e) {
       if (alive.current && version === serial.current) {
+        messaging?.recent?.forget({ kind: "job", id: jobId });
         if (e instanceof Error && e.message === "ACCESS") revoked();
         else {
           setStale(true);
@@ -412,7 +420,10 @@ function Room({
       <View style={s.root}>
         {header}
         {loading && tab === "Chat" ? (
-          <ChatOpening />
+          <ChatOpening
+            recent={messaging?.recent}
+            target={{ kind: "job", id: jobId }}
+          />
         ) : (
           <View style={s.empty}>
             {loading ? (
@@ -515,6 +526,7 @@ function Room({
           messages={data.messages}
           writable={data.canPost}
           loading={loading && !openingChat}
+          stale={stale}
           draftOnly={openingChat && !stale && !busy && data.canPost}
           disabled={disabled}
           onDraft={draftChange}

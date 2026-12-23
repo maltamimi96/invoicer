@@ -33,3 +33,5 @@
 !materialIntent.test.mjs
 !orderExtraction.test.mjs
 !chatOpening.test.mjs
+!recentText.ts
+!recentText.test.mjs

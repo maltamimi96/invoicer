@@ -8,6 +8,7 @@ import type {
 } from "../../field-preview/messaging";
 import { PrivateSheet, type ExitGuard } from "./ScreenSafety";
 import { KIcon, Navigation, type Tab } from "./Navigation";
+import { recentText } from "../../field-preview/recentText";
 import release from "./version.json";
 import React, { useState } from "react";
 import {
@@ -23,6 +24,8 @@ import {
   ScrollView,
   Alert,
   BackHandler,
+  AppState,
+  useWindowDimensions,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -68,6 +71,7 @@ import type { StaffThread } from "../../field-preview/staff";
 const jobKey = (j: Job) => j.id ?? j.number;
 type Thread = { messages: Message[]; draft: Draft };
 const empty: Thread = { messages: [], draft: { text: "", replyId: null } };
+const charcoal = "#0b0b0c";
 const navy = "#12233F",
   blue = "#3382ff";
 const date = (j: Job) =>
@@ -145,6 +149,7 @@ function Workspace({
   switchBusiness,
   close,
 }: Snapshot & Controls) {
+  const compact = useWindowDimensions().width < 360;
   type Change = Pick<Job, "property_address" | "status" | "scheduled_date">;
   const [updates, update] = useState<Record<string, Change>>({});
   const jobs = React.useMemo(
@@ -161,6 +166,31 @@ function Workspace({
     create?: boolean;
     id?: string;
   } | null>(null);
+  // Never reuse one workspace's text in a new login, business or role.
+  const recent = React.useMemo(
+    () => (integration && !busy ? recentText() : undefined),
+    [
+      integration?.api,
+      integration?.api.uid,
+      integration?.api.businessId,
+      account?.role,
+      asOf,
+      busy,
+    ],
+  );
+  React.useLayoutEffect(() => {
+    if (!recent) return;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") recent.clear();
+    });
+    return () => {
+      subscription.remove();
+      recent.clear();
+    };
+  }, [recent]);
+  React.useLayoutEffect(() => {
+    recent?.retain("job", jobs.map(jobKey));
+  }, [recent, jobs]);
   const [directory, setDirectory] = useState<StaffThread[]>([]);
   const [members, setMembers] = useState<{ id: string; name: string }[]>([]);
   const [focus, setFocus] = useState<ThreadConfig["focus"]>();
@@ -189,7 +219,7 @@ function Workspace({
   const [reload, invalidate] = useState(0);
   React.useEffect(() => {
     // The conversation refresh owns the directory while a staff chat is open.
-    // Retain the selected inbox identity for its header, never its history.
+    // Keep header identity separate from the temporary transcript.
     if (staff && staffMode && integration) return;
     if (!staff || staffMode) {
       setDirectory([]);
@@ -203,12 +233,17 @@ function Workspace({
       try {
         const response = await staff.list();
         if (valid) {
+          recent?.retain(
+            "staff",
+            response.threads.map((t) => t.id),
+          );
           setDirectory(response.threads);
           setMembers(response.people);
           available("ready");
         }
       } catch (e) {
         if (valid) {
+          recent?.retain("staff", []);
           setDirectory([]);
           setMembers([]);
           available(
@@ -227,7 +262,7 @@ function Workspace({
       valid = false;
       clearInterval(timer);
     };
-  }, [staff, staffMode, asOf, reload, integration]);
+  }, [staff, staffMode, asOf, reload, integration, recent]);
   function change(id: string, patch: Pref) {
     remember((old) => ({ ...old, [id]: { ...old[id], ...patch } }));
   }
@@ -289,7 +324,7 @@ function Workspace({
       direct(false);
     }
   }, [selection, job]);
-  const [recent, prioritize] = useState<string[]>([]);
+  const [priority, prioritize] = useState<string[]>([]);
   const [threads, set] = useState<Record<string, Thread>>({});
   const thread = (job && threads[jobKey(job)]) || empty;
   function patch(change: (t: Thread) => Partial<Thread>) {
@@ -367,7 +402,11 @@ function Workspace({
   const messaging: ThreadConfig | undefined = integration
     ? {
         api: integration.api,
-        purge: integration.purge,
+        recent,
+        purge: (target) => {
+          recent?.forget(target);
+          integration.purge?.(target);
+        },
         Thread: integration.Thread,
         focus,
         onRead: read,
@@ -526,8 +565,8 @@ function Workspace({
     filtered.sort(
       (a, b) =>
         Number(!!prefs[b.id]?.pinned) - Number(!!prefs[a.id]?.pinned) ||
-        (recent.indexOf(a.id) + 1 || Infinity) -
-          (recent.indexOf(b.id) + 1 || Infinity) ||
+        (priority.indexOf(a.id) + 1 || Infinity) -
+          (priority.indexOf(b.id) + 1 || Infinity) ||
         (Date.parse(b.activity) || 0) - (Date.parse(a.activity) || 0),
     );
   const matches = (name: string) =>
@@ -945,15 +984,27 @@ function Workspace({
   return (
     <SafeAreaView
       edges={["top", "left", "right"]}
-      style={{ flex: 1, backgroundColor: job && inChat ? "#101319" : navy }}
+      style={{
+        flex: 1,
+        backgroundColor:
+          job && inChat ? "#101319" : !job && chat ? charcoal : navy,
+      }}
     >
       <StatusBar barStyle="light-content" />
       {notifications}
       <SafeAreaView
         edges={["bottom"]}
-        style={{ flex: 1, backgroundColor: "#E8EFF8" }}
+        style={{
+          flex: 1,
+          backgroundColor: !job && chat ? charcoal : "#E8EFF8",
+        }}
       >
-        <View style={{ flex: 1, backgroundColor: "#E8EFF8" }}>
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: !job && chat ? charcoal : "#E8EFF8",
+          }}
+        >
           {job ? (
             Room && room && job.id ? null : (
               jobHeader()
@@ -963,8 +1014,8 @@ function Workspace({
               style={[
                 s.row,
                 {
-                  backgroundColor: navy,
-                  paddingHorizontal: 12,
+                  backgroundColor: chat ? charcoal : navy,
+                  paddingHorizontal: chat ? 16 : 12,
                   minHeight: 58,
                   alignItems: "center",
                   paddingVertical: 5,
@@ -984,22 +1035,36 @@ function Workspace({
                     onPress={switchBusiness ?? (() => navigate("More"))}
                     style={({ pressed }) => [
                       s.businessSwitch,
+                      chat && s.glassSwitch,
+                      chat && compact && { gap: 4, paddingRight: 7 },
                       pressed && { opacity: 0.55 },
                     ]}
                   >
-                    <BusinessLogo business={account} size={36} />
+                    <BusinessLogo
+                      business={account}
+                      size={chat ? (compact ? 26 : 32) : 36}
+                    />
                     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                      <Text accessibilityRole="header" style={s.largeTitle}>
-                        {tab}
-                      </Text>
-                      <Text style={s.company} numberOfLines={1}>
+                      {!chat && (
+                        <Text accessibilityRole="header" style={s.largeTitle}>
+                          {tab}
+                        </Text>
+                      )}
+                      <Text
+                        style={[
+                          s.company,
+                          chat && s.businessName,
+                          chat && compact && { fontSize: 13 },
+                        ]}
+                        numberOfLines={1}
+                      >
                         {account.name}
                       </Text>
                     </View>
                     <ChevronDown color="#bacbe2" size={15} />
                   </Pressable>
                 )}
-                {!account && (
+                {!account && !chat && (
                   <Text accessibilityRole="header" style={s.largeTitle}>
                     {tab}
                   </Text>
@@ -1011,10 +1076,18 @@ function Workspace({
                   accessibilityLabel={
                     "Message notifications, " + unreadCount + " unread"
                   }
-                  style={s.bell}
+                  style={({ pressed }) => [
+                    s.bell,
+                    chat && s.glassFace,
+                    pressed && { opacity: 0.67 },
+                  ]}
                   onPress={() => openNotifications((n) => n + 1)}
                 >
-                  <Bell size={21} color="#dbe8ff" strokeWidth={1.9} />
+                  <Bell
+                    size={21}
+                    color={chat ? "#fafaff" : "#dbe8ff"}
+                    strokeWidth={1.9}
+                  />
                   {unreadCount > 0 && (
                     <View style={s.badge}>
                       <Text
@@ -1045,6 +1118,8 @@ function Workspace({
                     shadowOffset: { width: 0, height: 4 },
                     elevation: 3,
                     backgroundColor: pressed ? "#cf321c" : "#ff4329",
+                    borderWidth: 1,
+                    borderColor: "#ffffff32",
                     alignItems: "center",
                     justifyContent: "center",
                   })}
@@ -1053,6 +1128,11 @@ function Workspace({
                 </Pressable>
               )}
             </View>
+          )}
+          {!job && chat && (
+            <Text accessibilityRole="header" style={s.inboxTitle}>
+              Chats
+            </Text>
           )}
           {!job && tab === "More" ? (
             menu
@@ -1259,6 +1339,32 @@ const s = StyleSheet.create({
     color: "#bacbe2",
     flexShrink: 1,
   },
+  inboxTitle: {
+    fontSize: 32,
+    fontWeight: "700",
+    letterSpacing: -0.85,
+    color: "#fafafa",
+    marginHorizontal: 17,
+    marginTop: 3,
+    marginBottom: 4,
+  },
+  glassFace: {
+    backgroundColor: "#252527",
+    borderColor: "#ffffff22",
+    borderTopColor: "#ffffff40",
+    borderWidth: 1,
+  },
+  glassSwitch: {
+    backgroundColor: "#232325",
+    borderWidth: 1,
+    borderColor: "#ffffff1c",
+    borderTopColor: "#ffffff39",
+    borderRadius: 24,
+    paddingLeft: 5,
+    paddingRight: 11,
+    gap: 8,
+  },
+  businessName: { fontSize: 14, fontWeight: "600", color: "#f7f7fb" },
   businessSwitch: {
     minHeight: 44,
     flexDirection: "row",

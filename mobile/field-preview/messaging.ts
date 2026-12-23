@@ -95,6 +95,7 @@ type MediaIO = {
 };
 export type Messaging = ReturnType<typeof createMessaging>;
 export type MessagingContext = {
+  recent?: import("./recentText").RecentText;
   api: Messaging;
   purge?: (target: Target) => void;
   destinations: Destination[];
@@ -339,6 +340,7 @@ export type BridgeProps = Pick<
   | "openJob"
 > & {
   context: MessagingContext;
+  stale?: boolean;
   extra: Choice[];
   revocation: () => void;
 };

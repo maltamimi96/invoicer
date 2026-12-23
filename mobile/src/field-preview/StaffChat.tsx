@@ -163,6 +163,8 @@ function Chat({
     startKey.current = null;
   }
   function fail(e: unknown) {
+    if (selectedRef.current)
+      messaging?.recent?.forget({ kind: "staff", id: selectedRef.current });
     const code = e instanceof Error ? e.message : "";
     if (code === "ACCESS" || code === "UNAVAILABLE") {
       serial.current++;
@@ -195,6 +197,10 @@ function Chat({
           ? await api.open(id)
           : await Promise.all([api.list(), id ? api.messages(id) : []]);
       if (!alive.current || version !== serial.current) return;
+      messaging?.recent?.retain(
+        "staff",
+        next.threads.map((t) => t.id),
+      );
       if (id && !next.threads.some((t) => t.id === id)) {
         messaging?.purge?.({ kind: "staff", id });
         setDirectory(next);
@@ -217,6 +223,11 @@ function Chat({
         return;
       }
       setDirectory(next);
+      if (silent && id && AppState.currentState === "active")
+        messaging?.recent?.confirm(
+          { kind: "staff", id },
+          rows.slice(-10).map((m) => ({ id: m.id, text: m.body })),
+        );
       setMessages(rows);
       setStale(false);
       setError("");
@@ -610,7 +621,10 @@ function Chat({
         </View>
       )}
       {!directory && selected && loading && !creating ? (
-        <ChatOpening />
+        <ChatOpening
+          recent={messaging?.recent}
+          target={{ kind: "staff", id: selected }}
+        />
       ) : !directory ? (
         <View style={s.empty}>
           {loading ? (
@@ -892,6 +906,7 @@ function Chat({
                   : undefined
               }
               loading={loading}
+              stale={stale}
               refresh={() => refresh(selectedRef.current, false, true)}
               extra={[]}
               revocation={() => fail(Error("ACCESS"))}

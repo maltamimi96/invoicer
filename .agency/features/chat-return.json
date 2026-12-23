@@ -1,0 +1,26 @@
+{
+  "outcome": "Reopen a recently viewed chat with its last text immediately and refresh it safely. Make the dark inbox easy to scan.",
+  "owner": "web-lead",
+  "scope": "Field app recent conversation text in active workspace memory and Chats screen chrome. No database, runtime or release change.",
+  "risks": "Stale reads, cross-business exposure, stale permission, unread side effects, clipped controls.",
+  "recovery": "Keep installed update in place. Revert the local chat-return change if the isolation or rendering checks fail.",
+  "acceptance": {
+    "Reopen a job, group or direct thread in the same active session. Show recent text within 100 ms of the simulated tap before slow replies, then replace with the live transcript. Cold entry and misses use the shell.": [
+      "unit",
+      "browser"
+    ],
+    "Bound memory by count, size and time. Clear on workspace change, inactive app, denial and failed refresh. Reject late results. Require current access and details for actions, media, receipts and drafts.": [
+      "unit",
+      "database",
+      "typecheck"
+    ],
+    "Verify dark glass controls, search, filters, job and staff rows, navigation, narrow widths and regression journeys.": [
+      "browser",
+      "build",
+      "bundle",
+      "guard",
+      "changed-lint",
+      "specs"
+    ]
+  }
+}

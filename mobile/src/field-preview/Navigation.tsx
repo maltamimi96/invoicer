@@ -6,6 +6,7 @@ import {
 } from "lucide-react-native";
 import React, { useState, useEffect } from "react";
 import {
+  AccessibilityInfo,
   Keyboard,
   Pressable,
   StyleSheet,
@@ -13,7 +14,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import Svg, { Path, Rect } from "react-native-svg";
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 // Native rendering of the approved phone prototype's 24-unit glyphs.
 const glyphs = {
   Chats: ["M3 9V4H21V14L18 17H10L5 21V17H3V15M10 10H17", 3, 10],
@@ -60,8 +61,10 @@ export type Tab = (typeof tabs)[number];
 export function Navigation({
   active,
   onChange,
+  dark = active === "Chats",
 }: {
   active: Tab;
+  dark?: boolean;
   onChange: (t: Tab) => void;
 }) {
   const icons = {
@@ -71,6 +74,29 @@ export function Navigation({
     More: LayoutGrid,
   };
   const [keyboard, visible] = useState(Keyboard.isVisible());
+  const [reduceTransparency, setReduceTransparency] = useState(true);
+  useEffect(() => {
+    let mounted = true;
+    let changed = false;
+    const event = AccessibilityInfo.addEventListener(
+      "reduceTransparencyChanged",
+      (value) => {
+        changed = true;
+        if (mounted) setReduceTransparency(value);
+      },
+    );
+    void AccessibilityInfo.isReduceTransparencyEnabled()
+      .then((value) => {
+        if (mounted && !changed) setReduceTransparency(value);
+      })
+      .catch(() => {
+        /* Keep the opaque fallback if the setting is unavailable. */
+      });
+    return () => {
+      mounted = false;
+      event.remove();
+    };
+  }, []);
 
   const { width, fontScale } = useWindowDimensions();
   useEffect(() => {
@@ -84,10 +110,35 @@ export function Navigation({
   if (keyboard) return null;
   const compact = width < 350 || fontScale > 1.25;
   return (
-    <View accessibilityRole="tablist" style={s.dock}>
+    <View
+      accessibilityRole="tablist"
+      style={[
+        s.dock,
+        dark && s.darkDock,
+        dark && reduceTransparency && { backgroundColor: "#1e1e21" },
+      ]}
+    >
+      {dark && !reduceTransparency && (
+        <View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFillObject, s.glaze]}
+        >
+          <Svg width="100%" height="100%">
+            <Defs>
+              <LinearGradient id="dockSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+                <Stop offset="0%" stopColor="#fff" stopOpacity={0.17} />
+                <Stop offset="13%" stopColor="#fff" stopOpacity={0.05} />
+                <Stop offset="70%" stopColor="#fff" stopOpacity={0} />
+                <Stop offset="100%" stopColor="#fff" stopOpacity={0.04} />
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill="url(#dockSheen)" />
+          </Svg>
+        </View>
+      )}
       {tabs.map((label) => {
         const selected = active === label,
-          color = selected ? "#fff" : "#343842",
+          color = selected ? "#fff" : dark ? "#a3a3ac" : "#343842",
           Icon = icons[label];
         return (
           <Pressable
@@ -98,8 +149,8 @@ export function Navigation({
             onPress={() => onChange(label)}
             style={({ pressed }) => [
               s.tab,
-              selected && s.active,
-              pressed && s.pressed,
+              selected && (dark ? s.darkActive : s.active),
+              pressed && (dark ? s.darkPressed : s.pressed),
             ]}
           >
             <Icon color={color} size={22} strokeWidth={selected ? 2.2 : 1.85} />
@@ -149,6 +200,28 @@ const s = StyleSheet.create({
     minHeight: 53,
     borderRadius: 28,
   },
+  glaze: { borderRadius: 36, overflow: "hidden" },
+  darkDock: {
+    position: "absolute",
+    bottom: 0,
+    zIndex: 10,
+    backgroundColor: "rgba(42,42,45,0.93)",
+    borderColor: "#505054",
+    borderTopColor: "#76767a",
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: "#000",
+    shadowOpacity: 0.45,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 6 },
+    marginTop: 8,
+    marginBottom: 8,
+  },
+  darkActive: {
+    backgroundColor: "#101012",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#29292c",
+  },
+  darkPressed: { backgroundColor: "#414149" },
   active: { backgroundColor: "#075be3" },
   pressed: { backgroundColor: "#dbe9fc" },
 });

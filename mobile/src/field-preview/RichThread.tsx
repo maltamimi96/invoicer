@@ -1857,6 +1857,8 @@ const s = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   hint: { fontSize: 12, lineHeight: 18, color: C.muted },
   messages: {
+    flexGrow: 1,
+    justifyContent: "flex-end",
     paddingHorizontal: 12,
     paddingTop: 12,
     paddingBottom: 10,
