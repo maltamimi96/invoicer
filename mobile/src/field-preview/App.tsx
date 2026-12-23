@@ -800,7 +800,9 @@ function Workspace({
                 run: () =>
                   Alert.alert(
                     "Sign out of Kirei?",
-                    "Your connection and unsaved drafts will be cleared.",
+                    integration
+                      ? "Saved chat drafts and waiting texts stay on this device for this account. Unsent attachments and unfinished forms will be cleared."
+                      : "Your connection and unsaved drafts will be cleared.",
                     [
                       { text: "Cancel", style: "cancel" },
                       {
@@ -832,7 +834,9 @@ function Workspace({
         {busy ? "Refreshing…" : new Date(asOf).toLocaleString("en-AU")}
         {"\n"}
         {room
-          ? "Job updates and tasks are shared company records. Locking clears unsent drafts."
+          ? integration
+            ? "Job updates and tasks are shared company records. Saved chat drafts stay private on this device."
+            : "Job updates and tasks are shared company records."
           : "Private notes are cleared on lock."}
       </Text>
     </ScrollView>

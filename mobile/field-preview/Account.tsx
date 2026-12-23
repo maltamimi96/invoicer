@@ -556,7 +556,7 @@ function Gate({ url, publicKey }: Config) {
                 ? () =>
                     Alert.alert(
                       "Switch business?",
-                      "Unsaved drafts will be cleared. Posted updates stay with the job.",
+                      "Saved chat drafts stay with this business on this device. Unsent attachments and unfinished forms will be cleared.",
                       [
                         { text: "Cancel" },
                         { text: "Switch", onPress: () => void choose() },

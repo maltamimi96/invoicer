@@ -62,7 +62,7 @@ export function useExitGuard(
       }
       Alert.alert(
         "Discard unsaved changes?",
-        "Leaving will clear your unsent messages and unfinished forms.",
+        "You’ll lose changes that haven’t been saved, including unsent attachments.",
         [
           { text: "Keep editing", style: "cancel" },
           {
