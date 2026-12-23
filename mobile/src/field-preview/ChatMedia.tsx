@@ -190,7 +190,9 @@ function Action({
   label,
   onPress,
   disabled = false,
+  primary = false,
 }: {
+  primary?: boolean;
   label: string;
   onPress: () => void;
   disabled?: boolean;
@@ -202,9 +204,13 @@ function Action({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={[s.button, disabled && s.disabled]}
+      style={[
+        s.button,
+        primary && { backgroundColor: "#1648be" },
+        disabled && s.disabled,
+      ]}
     >
-      <Text style={s.buttonText}>{label}</Text>
+      <Text style={[s.buttonText, primary && { color: "white" }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -260,13 +266,42 @@ function AudioCard({ file }: { file: LocalMedia }) {
         )}
       </Pressable>
       <View style={s.grow}>
-        <Text style={s.title}>Voice note</Text>
-        <Text style={s.hint}>
+        <View
+          accessibilityRole="progressbar"
+          accessibilityLabel="Voice note playback"
+          style={{
+            height: 20,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 3,
+          }}
+        >
+          {Array.from({ length: 24 }, (_, i) => (
+            <View
+              key={i}
+              style={{
+                flex: 1,
+                borderRadius: 2,
+                height: i % 4 === 0 ? 18 : 11,
+                backgroundColor:
+                  i / 24 <
+                  (status.currentTime || 0) /
+                    (status.duration || file.duration || 1)
+                    ? "#ff684e"
+                    : "#96acc9",
+              }}
+            />
+          ))}
+        </View>
+        <Text style={[s.hint, { color: "#d6e2f5" }]}>
           {time(status.currentTime || 0)} /{" "}
           {time(status.duration || file.duration || 0)}
         </Text>
         {!!error && (
-          <Text accessibilityRole="alert" style={s.error}>
+          <Text
+            accessibilityRole="alert"
+            style={[s.error, { color: "#ffd3c6" }]}
+          >
             {error}
           </Text>
         )}
@@ -375,7 +410,7 @@ export function MediaCard({
         <Image
           source={{ uri: file.uri }}
           accessibilityLabel={file.name}
-          style={[s.image, compact && { height: 110 }]}
+          style={[s.image, compact && { height: 145 }]}
           resizeMode="cover"
           onError={() =>
             setError("Image could not be displayed. Choose it again.")
@@ -800,11 +835,12 @@ export function MediaPicker({
                     style={s.input}
                   />
                   <Text style={s.hint}>
-                    Entered by you; no automatic transcription.
+                    Type the words you want to include.
                   </Text>
                 </>
               )}
               <Action
+                primary
                 label="Use attachment"
                 disabled={busy}
                 onPress={() => void attach()}
@@ -876,13 +912,13 @@ const s = StyleSheet.create({
     gap: 12,
     padding: 12,
     borderRadius: 12,
-    backgroundColor: "#e7effc",
+    backgroundColor: "#162339",
   },
   play: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: "#2459bd",
+    backgroundColor: "#d83816",
     justifyContent: "center",
     alignItems: "center",
   },

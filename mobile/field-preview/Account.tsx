@@ -82,7 +82,8 @@ function Gate({ url, publicKey }: Config) {
   const connection = useRef<Connection | null>(null);
   const epoch = useRef(generation()).current;
   const available = SecureStore.canUseBiometricAuthentication();
-  const working = useRef(false);
+  const working = useRef(false),
+    signingOut = useRef(false);
   const verification = useRef(verificationWindow()).current;
   const [cleanup, requireCleanup] = useState(false);
   function reset() {
@@ -109,6 +110,7 @@ function Gate({ url, publicKey }: Config) {
     return epoch.begin();
   }
   function lock() {
+    if (signingOut.current) return; // signOut has already cleared the workspace
     epoch.invalidate();
     reset();
     ready();
@@ -175,6 +177,8 @@ function Gate({ url, publicKey }: Config) {
     };
   }, []);
   async function signOut() {
+    if (signingOut.current) return;
+    signingOut.current = true;
     const old = connection.current;
     const valid = begin();
     reset();
@@ -198,6 +202,7 @@ function Gate({ url, publicKey }: Config) {
         );
     }
     if (old) await old.client.auth.signOut({ scope: "local" }).catch(() => {});
+    signingOut.current = false;
     if (valid()) ready();
   }
   async function updateToken(c: Connection, valid: () => boolean) {

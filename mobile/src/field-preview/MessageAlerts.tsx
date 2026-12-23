@@ -34,7 +34,17 @@ async function registration(): Promise<Registration | null> {
   const saved = await SecureStore.getItemAsync(tokenKey);
   return saved ? JSON.parse(saved) : null;
 }
-export async function unregister(client?: SupabaseClient, uid?: string) {
+// Sign-out, token replacement and recovery all own the same SecureStore key.
+let changes = Promise.resolve();
+function serialize(action: () => Promise<void>) {
+  const done = changes.then(action);
+  changes = done.catch(() => {});
+  return done;
+}
+export function unregister(client?: SupabaseClient, uid?: string) {
+  return serialize(() => revoke(client, uid));
+}
+async function revoke(client?: SupabaseClient, uid?: string) {
   const saved = await registration();
   if (!saved) return;
   await SecureStore.setItemAsync(
@@ -68,6 +78,16 @@ async function enable(api: Messaging) {
   const old = await registration();
   if (old && old.uid !== api.uid) throw Error("ACCOUNT");
   if (old && old.token !== token) await api.device(old.token, false);
+  // Retain cleanup information even when the server commits but we lose the response.
+  await SecureStore.setItemAsync(
+    tokenKey,
+    JSON.stringify({
+      token,
+      uid: api.uid,
+      business: api.businessId,
+      pending: true,
+    }),
+  );
   await api.device(token, true);
   try {
     await SecureStore.setItemAsync(
@@ -121,23 +141,22 @@ export default function MessageAlerts(props: AlertProps) {
       }
     }
     void load();
-    void registration()
-      .then(async (s) => {
-        if (!alive || s?.uid !== api.uid) return;
-        if (s.pending) {
-          await api.device(s.token, false);
-          await SecureStore.deleteItemAsync(tokenKey);
-          if (alive) enabled(false);
-        } else if (s.business === api.businessId) {
-          const permissions = await Notifications.getPermissionsAsync();
-          if (alive)
-            enabled(
-              permissions.granted &&
-                Date.now() - (s.registeredAt || 0) < 30 * 86400000,
-            );
-        }
-      })
-      .catch(() => {});
+    void serialize(async () => {
+      const s = await registration();
+      if (!alive || s?.uid !== api.uid) return;
+      if (s.pending) {
+        await api.device(s.token, false);
+        await SecureStore.deleteItemAsync(tokenKey);
+        if (alive) enabled(false);
+      } else if (s.business === api.businessId) {
+        const permissions = await Notifications.getPermissionsAsync();
+        if (alive)
+          enabled(
+            permissions.granted &&
+              Date.now() - (s.registeredAt || 0) < 30 * 86400000,
+          );
+      }
+    }).catch(() => {});
     const timer = setInterval(load, 20000);
     function tapped(response: Notifications.NotificationResponse | null) {
       const id = response?.notification.request.content.data?.fieldAlert;
@@ -194,13 +213,15 @@ export default function MessageAlerts(props: AlertProps) {
     if (busy) return;
     wait(true);
     try {
-      if (on) {
-        const saved = await registration();
-        if (saved?.uid === api.uid && saved.business === api.businessId) {
-          await api.device(saved.token, false);
-          await SecureStore.deleteItemAsync(tokenKey);
-        }
-      } else await enable(api);
+      await serialize(async () => {
+        if (on) {
+          const saved = await registration();
+          if (saved?.uid === api.uid && saved.business === api.businessId) {
+            await api.device(saved.token, false);
+            await SecureStore.deleteItemAsync(tokenKey);
+          }
+        } else await enable(api);
+      });
       enabled(!on);
     } catch (e) {
       Alert.alert(

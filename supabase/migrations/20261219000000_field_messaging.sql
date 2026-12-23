@@ -102,7 +102,7 @@ CREATE POLICY field_chat_read_guard ON storage.objects AS RESTRICTIVE FOR SELECT
 CREATE POLICY field_chat_no_update ON storage.objects AS RESTRICTIVE FOR UPDATE TO authenticated USING(bucket_id<>'field-chat') WITH CHECK(bucket_id<>'field-chat');
 CREATE POLICY field_chat_no_delete ON storage.objects AS RESTRICTIVE FOR DELETE TO authenticated USING(bucket_id<>'field-chat');
 
-CREATE FUNCTION public.field_send_message(p_business_id uuid,p_kind text,p_thread_id uuid,p_request_id uuid,p_body text,p_reply_id uuid DEFAULT NULL,p_file jsonb DEFAULT NULL,p_refs jsonb DEFAULT '[]',p_forward jsonb DEFAULT NULL)
+CREATE FUNCTION public.field_send_message(p_business_id uuid,p_kind text,p_thread_id uuid,p_request_id uuid,p_body text,p_reply_id uuid DEFAULT NULL,p_file jsonb DEFAULT NULL,p_refs jsonb DEFAULT '[]',p_forward jsonb DEFAULT NULL,p_receipt_only boolean DEFAULT false)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE
  v_actor uuid:=auth.uid(); v_body text:=btrim(coalesce(p_body,'')); v_id uuid; v_old public.field_message_metadata;
@@ -120,6 +120,9 @@ BEGIN
   IF v_old.request_payload IS DISTINCT FROM v_payload THEN RAISE EXCEPTION 'Request id reused with different payload' USING ERRCODE='22023'; END IF;
   RETURN v_old.message_id;
  END IF;
+ -- Storage may deny an upload retry because the original file is already attached.
+ -- Recovery can only confirm the exact request by the same authenticated actor.
+ IF p_receipt_only THEN RAISE EXCEPTION 'No matching receipt' USING ERRCODE='P0002'; END IF;
  IF p_forward IS NOT NULL THEN
   IF p_reply_id IS NOT NULL OR p_refs <> '[]'::jsonb OR jsonb_typeof(p_forward) IS DISTINCT FROM 'object' OR (p_forward-'kind'-'thread_id'-'message_id')<>'{}'::jsonb THEN RAISE EXCEPTION 'Invalid forward' USING ERRCODE='22023'; END IF;
   BEGIN v_source_kind:=p_forward->>'kind'; v_source_thread:=(p_forward->>'thread_id')::uuid; v_source_message:=(p_forward->>'message_id')::uuid; EXCEPTION WHEN invalid_text_representation THEN RAISE EXCEPTION 'Invalid forward' USING ERRCODE='22023'; END;
@@ -211,5 +214,5 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION public.field_access(uuid,text,uuid,uuid,boolean),public.field_message_exists(uuid,text,uuid,uuid),public.field_ref_access(uuid,jsonb,uuid) FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.field_storage_allowed(text,boolean),public.field_send_message(uuid,text,uuid,uuid,text,uuid,jsonb,jsonb,jsonb),public.field_message_details(uuid,text,uuid,uuid[]),public.field_react(uuid,text,uuid,uuid,text),public.field_alerts(uuid),public.field_read_alerts(uuid,text,uuid,uuid[]) FROM PUBLIC,anon;
-GRANT EXECUTE ON FUNCTION public.field_storage_allowed(text,boolean),public.field_send_message(uuid,text,uuid,uuid,text,uuid,jsonb,jsonb,jsonb),public.field_message_details(uuid,text,uuid,uuid[]),public.field_react(uuid,text,uuid,uuid,text),public.field_alerts(uuid),public.field_read_alerts(uuid,text,uuid,uuid[]) TO authenticated;
+REVOKE ALL ON FUNCTION public.field_storage_allowed(text,boolean),public.field_send_message(uuid,text,uuid,uuid,text,uuid,jsonb,jsonb,jsonb,boolean),public.field_message_details(uuid,text,uuid,uuid[]),public.field_react(uuid,text,uuid,uuid,text),public.field_alerts(uuid),public.field_read_alerts(uuid,text,uuid,uuid[]) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.field_storage_allowed(text,boolean),public.field_send_message(uuid,text,uuid,uuid,text,uuid,jsonb,jsonb,jsonb,boolean),public.field_message_details(uuid,text,uuid,uuid[]),public.field_react(uuid,text,uuid,uuid,text),public.field_alerts(uuid),public.field_read_alerts(uuid,text,uuid,uuid[]) TO authenticated;

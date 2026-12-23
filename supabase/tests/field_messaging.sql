@@ -43,7 +43,7 @@ SELECT is(public.field_message_details('e2000000-0000-0000-0000-000000000001','j
 SELECT is(public.field_message_details('e2000000-0000-0000-0000-000000000001','job','e4000000-0000-0000-0000-000000000001',ARRAY['e5000000-0000-0000-0000-000000000001'::uuid])->0->>'forwarded','false','legacy message receives default metadata');
 SELECT throws_ok('SELECT * FROM public.field_message_metadata','42501','permission denied for table field_message_metadata','request payloads are never directly readable');
 SELECT throws_ok('SELECT * FROM public.field_message_alerts','42501','permission denied for table field_message_alerts','alert table has no direct grants');
-SELECT throws_ok($$SELECT public.field_send_message('e2000000-0000-0000-0000-000000000001','job','e4000000-0000-0000-000000000001',gen_random_uuid(),'Bad refs',NULL,NULL,'[{"kind":"person","id":"e1000000-0000-0000-0000-000000000004"}]')$$,'42501','Reference access denied','cross-tenant mention rejected');
+SELECT throws_ok($$SELECT public.field_send_message('e2000000-0000-0000-0000-000000000001','job','e4000000-0000-0000-0000-000000000001',gen_random_uuid(),'Bad refs',NULL,NULL,'[{"kind":"person","id":"e1000000-0000-0000-0000-000000000004"}]')$$,'42501','Reference access denied','cross-tenant mention rejected');
 SELECT throws_ok($$SELECT public.field_send_message('e2000000-0000-0000-0000-000000000001','job','e4000000-0000-0000-0000-000000000001',gen_random_uuid(),'Bad refs',NULL,NULL,'[{"kind":"person","id":"e1000000-0000-0000-0000-000000000002","label":"Injected label"}]')$$,'42501','Reference access denied','refs cannot carry injected labels');
 SELECT public.field_send_message('e2000000-0000-0000-0000-000000000001','staff',:'crew_id','e6000000-0000-0000-0000-000000000002','Staff message') AS id \gset staff_
 SELECT is((SELECT sender_id FROM public.staff_conversation_messages WHERE id=:'staff_id'),auth.uid(),'staff sender uses existing staff RPC');
@@ -85,7 +85,9 @@ SELECT is((SELECT content FROM public.work_order_updates WHERE id=:'attachment_i
 SELECT is((SELECT author_email FROM public.work_order_updates WHERE id=:'attachment_id'),'','company post does not persist email');
 SELECT ok(NOT public.field_storage_allowed(:'file_path',true),'attached path cannot be uploaded again');
 WITH changed AS (UPDATE storage.objects SET metadata='{}' WHERE name=:'file_path' RETURNING 1) SELECT is(count(*),0::bigint,'storage overwrite blocked') FROM changed;
-WITH removed AS (DELETE FROM storage.objects WHERE name=:'file_path' RETURNING 1) SELECT is(count(*),0::bigint,'storage delete blocked') FROM removed;
+-- The storage service blocks direct DELETE statements before RLS is evaluated.
+-- Test an actual attempted removal via its API in mobile-field-pilot.db.test.ts.
+SELECT ok(EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='storage' AND tablename='objects' AND policyname='field_chat_no_delete' AND permissive='RESTRICTIVE' AND cmd='DELETE'),'restrictive storage delete policy installed');
 SELECT throws_ok($$INSERT INTO storage.objects(bucket_id,name) VALUES('field-chat','e2000000-0000-0000-0000-000000000001/job/e4000000-0000-0000-0000-000000000002/e1000000-0000-0000-0000-000000000002/e6000000-0000-0000-0000-000000000004.pdf')$$,'42501','new row violates row-level security policy for table "objects"','unassigned job file upload rejected');
 SELECT throws_ok($$INSERT INTO storage.objects(bucket_id,name) VALUES('field-chat','e2000000-0000-0000-0000-000000000001/job/e4000000-0000-0000-0000-000000000001/e1000000-0000-0000-0000-000000000001/e6000000-0000-0000-0000-000000000004.pdf')$$,'42501','new row violates row-level security policy for table "objects"','spoofed uploader path rejected');
 SELECT 'e2000000-0000-0000-0000-000000000001/job/e4000000-0000-0000-0000-000000000001/e1000000-0000-0000-0000-000000000002/e6000000-0000-0000-0000-000000000005.m4a' AS path \gset audio_

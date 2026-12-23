@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import {
   AtSign,
+  Camera,
   ChevronRight,
   FileText,
   Mic,
@@ -192,6 +193,51 @@ function Thread(p: RichProps) {
       }
     };
   }, []);
+  // Fetch only small, recent previews, serially. Private originals and larger
+  // attachments stay on demand. A denied preview never blocks text chat.
+  const recent = p.messages
+    .slice(-10)
+    .filter(
+      (m) =>
+        m.file &&
+        m.file.mime !== "application/pdf" &&
+        m.file.bytes <= 2 * 1024 * 1024,
+    )
+    .slice(-3);
+  const previewKey = recent.map((m) => m.id).join("/");
+  const pendingFiles = useRef(new Map<string, Promise<LocalMedia>>());
+  function getFile(item: Message) {
+    const pending = pendingFiles.current.get(item.id);
+    if (pending) return pending;
+    const work = p
+      .download(item.file!)
+      .then((value) => {
+        if (!mounted.current) {
+          cleanupMedia(value);
+          throw Error("CLOSED");
+        }
+        owned.current.set(value.uri, value);
+        setDownloads((old) => ({ ...old, [item.id]: value }));
+        return value;
+      })
+      .finally(() => pendingFiles.current.delete(item.id));
+    pendingFiles.current.set(item.id, work);
+    return work;
+  }
+  useEffect(() => {
+    if (p.disabled || p.loading) return;
+    let current = true;
+    async function loadRecent() {
+      for (const item of recent) {
+        if (!current) return;
+        if (!downloads[item.id]) await getFile(item).catch(() => {});
+      }
+    }
+    void loadRecent();
+    return () => {
+      current = false;
+    };
+  }, [previewKey, p.disabled, p.loading]);
   const blocked = p.disabled || p.loading || !!busy,
     writeBlocked = blocked || !p.writable;
   const limit = p.target.kind === "job" ? 2000 : 10000;
@@ -388,13 +434,8 @@ function Thread(p: RichProps) {
       return;
     }
     await run("Opening attachment", async () => {
-      const downloaded = await p.download(item.file!);
-      if (!mounted.current) {
-        cleanupMedia(downloaded);
-        return;
-      }
-      owned.current.set(downloaded.uri, downloaded);
-      setDownloads((old) => ({ ...old, [item.id]: downloaded }));
+      const downloaded = await getFile(item);
+      if (!mounted.current) return;
       setPreview(downloaded);
     });
   }
@@ -502,8 +543,32 @@ function Thread(p: RichProps) {
         {!p.messages.length && !p.loading && (
           <Text style={s.empty}>No messages yet.</Text>
         )}
-        {p.messages.map((item) => {
+        {p.messages.map((item, index) => {
+          const date = new Date(item.created_at);
+          const heading =
+            date.toDateString() === new Date().toDateString()
+              ? "Today"
+              : date.toLocaleDateString(undefined, {
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                });
+          const first =
+            index === 0 ||
+            new Date(p.messages[index - 1].created_at).toDateString() !==
+              date.toDateString();
+          const audio = item.file?.mime === "audio/mp4" && !!downloads[item.id];
+          const lightInk = audio && item.mine;
+          const ink = lightInk ? "#d6e2f5" : C.muted;
           const original = p.messages.find((m) => m.id === item.reply_id);
+          // Older jobs stored their quoted excerpts as text. Keep them inert.
+          const legacy =
+            !item.reply_id && item.content.startsWith("> ")
+              ? item.content.match(
+                  /^> ([^:\n]{1,100}): ([\s\S]*?)\n\n([\s\S]+)$/,
+                )
+              : null;
+          const caption = legacy ? legacy[3] : item.content;
           return (
             <View
               key={item.id}
@@ -516,6 +581,7 @@ function Thread(p: RichProps) {
               }}
               style={[s.messageRow, item.mine && s.ownRow]}
             >
+              {first && <Text style={s.day}>{heading}</Text>}
               <Pressable
                 onLongPress={() => !blocked && setActionId(item.id)}
                 delayLongPress={400}
@@ -523,11 +589,23 @@ function Thread(p: RichProps) {
                 style={[
                   s.bubble,
                   item.mine && s.own,
+                  item.file && s.hasFile,
+                  lightInk && s.voice,
                   highlight === item.id && s.highlight,
                 ]}
               >
-                {!!item.forwarded && <Text style={s.forwarded}>Forwarded</Text>}
-                <Text style={s.author}>{item.author}</Text>
+                {!!item.forwarded && (
+                  <Text style={[s.forwarded, { color: ink }]}>Forwarded</Text>
+                )}
+                {!item.mine && <Text style={s.author}>{item.author}</Text>}
+                {legacy && (
+                  <View style={s.quote}>
+                    <Text style={s.quoteAuthor}>{legacy[1]}</Text>
+                    <Text numberOfLines={3} style={s.quoteText}>
+                      {legacy[2]}
+                    </Text>
+                  </View>
+                )}
                 {!!item.reply_id && (
                   <Pressable
                     accessibilityRole="button"
@@ -544,43 +622,56 @@ function Thread(p: RichProps) {
                     </Text>
                   </Pressable>
                 )}
-                {!!item.file && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open attachment ${item.file.name}`}
-                    disabled={blocked}
-                    onPress={() => void download(item)}
-                    style={s.attachment}
-                  >
-                    {downloads[item.id] ? (
-                      <MediaCard file={downloads[item.id]} compact />
-                    ) : (
-                      <>
-                        <FileText color={C.blue} size={23} />
-                        <View style={s.grow}>
-                          <Text style={s.attachmentTitle}>
-                            {item.file.name}
-                          </Text>
-                          <Text style={s.hint}>Tap to open attachment</Text>
-                        </View>
-                      </>
+                {!!item.file &&
+                  (downloads[item.id] &&
+                  item.file.mime !== "application/pdf" ? (
+                    <MediaCard file={downloads[item.id]} compact />
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open attachment ${item.file.name}`}
+                      disabled={blocked}
+                      onPress={() => void download(item)}
+                      style={s.attachment}
+                    >
+                      <FileText color={C.blue} size={23} />
+                      <View style={s.grow}>
+                        <Text style={s.attachmentTitle}>{item.file.name}</Text>
+                        <Text style={s.hint}>Tap to open attachment</Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                {!!item.content && item.content !== item.file?.name && (
+                  <>
+                    {audio && (
+                      <Text
+                        style={{ fontSize: 12, fontWeight: "600", color: ink }}
+                      >
+                        Transcript
+                      </Text>
                     )}
-                  </Pressable>
+                    <Text style={[s.body, lightInk && { color: "white" }]}>
+                      {caption}
+                    </Text>
+                  </>
                 )}
-                {!!item.content && <Text style={s.body}>{item.content}</Text>}
                 {!!item.refs?.length && referenceChips(item.refs)}
                 <View style={s.meta}>
-                  <Text style={s.time}>
-                    {new Date(item.created_at).toLocaleString()}
+                  <Text style={[s.time, { color: ink }]}>
+                    {date.toLocaleTimeString(undefined, {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
                   </Text>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`Message actions ${item.id}`}
                     disabled={blocked}
                     onPress={() => setActionId(item.id)}
-                    style={s.icon}
+                    hitSlop={6}
+                    style={s.menu}
                   >
-                    <MoreHorizontal size={19} color={C.muted} />
+                    <MoreHorizontal size={19} color={ink} />
                   </Pressable>
                 </View>
               </Pressable>
@@ -704,6 +795,17 @@ function Thread(p: RichProps) {
             >
               <AtSign size={21} color={C.blue} />
             </Pressable>
+            {!file && !body.trim() && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Attach from camera"
+                disabled={writeBlocked}
+                onPress={() => setMedia("camera")}
+                style={s.icon}
+              >
+                <Camera size={21} color={C.muted} />
+              </Pressable>
+            )}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={
@@ -774,6 +876,13 @@ function Thread(p: RichProps) {
                   })}
                 </View>
               )}
+              <Text style={s.hint}>
+                {message.author} ·{" "}
+                {new Date(message.created_at).toLocaleString(undefined, {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                })}
+              </Text>
               <Text numberOfLines={4} style={s.body}>
                 {message.content || message.file?.name}
               </Text>
@@ -1047,7 +1156,27 @@ const s = StyleSheet.create({
   hint: { fontSize: 12, lineHeight: 18, color: C.muted },
   messages: { padding: 12, gap: 13 },
   empty: { textAlign: "center", padding: 24, fontSize: 13, color: C.muted },
+  day: {
+    alignSelf: "center",
+    color: C.muted,
+    backgroundColor: "#fff",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    fontSize: 12,
+    fontWeight: "600",
+    marginBottom: 12,
+    overflow: "hidden",
+  },
   messageRow: { alignItems: "flex-start" },
+  hasFile: { width: "88%" },
+  voice: { backgroundColor: C.navy, borderColor: C.navy },
+  menu: {
+    width: 36,
+    height: 32,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   ownRow: { alignItems: "flex-end" },
   bubble: {
     maxWidth: "94%",
@@ -1068,7 +1197,7 @@ const s = StyleSheet.create({
     borderBottomRightRadius: 4,
   },
   highlight: { borderWidth: 2, borderColor: C.blue },
-  author: { fontSize: 12, fontWeight: "700", color: C.blue },
+  author: { fontSize: 13, fontWeight: "700", color: "#b32510" },
   body: { fontSize: 14, lineHeight: 22, color: C.navy },
   forwarded: { fontSize: 11, fontStyle: "italic", color: C.muted },
   quote: {
@@ -1086,8 +1215,14 @@ const s = StyleSheet.create({
     marginBottom: 3,
   },
   quoteText: { fontSize: 12, lineHeight: 18, color: C.muted },
-  meta: { flexDirection: "row", alignItems: "center", gap: 8 },
-  time: { fontSize: 10, color: C.muted, flex: 1 },
+  meta: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    justifyContent: "flex-end",
+    marginTop: -4,
+  },
+  time: { fontSize: 11, color: C.muted },
   icon: {
     width: 40,
     minHeight: 44,

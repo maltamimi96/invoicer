@@ -33,7 +33,7 @@ SELECT is((SELECT state FROM public.field_push_outbox WHERE id=:'first_id'),'rec
 UPDATE public.field_push_outbox SET available_at=now() WHERE id=:'first_id';
 SET LOCAL ROLE service_role;
 SELECT * FROM public.field_push_claim(1) \gset receipt_
-SELECT is(:'receipt_phase','receipt','ticket claim is receipt only');
+SELECT is(:'receipt_phase'::text,'receipt','ticket claim is receipt only');
 SELECT ok(public.field_push_authorize(:'receipt_id',:'receipt_lease_id') IS NOT NULL,'receipt rechecks access');
 SELECT public.field_push_finish(:'receipt_id',:'receipt_lease_id','invalid_token');
 RESET ROLE;

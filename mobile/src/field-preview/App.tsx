@@ -950,7 +950,32 @@ function Workspace({
               worker={account?.role === "worker"}
               manager={account?.role === "owner" || account?.role === "admin"}
               prefs={displayPrefs}
-              save={change}
+              save={(key, patch) => {
+                if (!integration || patch.unread !== false)
+                  return change(key, patch);
+                const target: Target = key.startsWith("staff:")
+                  ? { kind: "staff", id: key.slice(6) }
+                  : { kind: "job", id: key };
+                const ids = alerts
+                  .filter(
+                    (a) =>
+                      a.kind === target.kind &&
+                      a.thread_id === target.id &&
+                      !readIds.has(a.message_id),
+                  )
+                  .map((a) => a.message_id);
+                change(key, patch);
+                if (ids.length)
+                  void integration.api
+                    .read(target, ids)
+                    .then(() => read(ids))
+                    .catch(() =>
+                      Alert.alert(
+                        "Couldn’t mark chat as read",
+                        "Refresh and try again.",
+                      ),
+                    );
+              }}
               onOpen={visit}
               assistant={tools ? () => assist(true) : undefined}
               filters={options}

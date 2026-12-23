@@ -92,6 +92,7 @@ const extension: Record<string, string> = {
 const bucket = "field-chat";
 function checked(error: { code?: string } | null) {
   if (!error) return;
+  if (error.code === "P0002") throw Error("UPLOAD");
   if (["42501", "PGRST301"].includes(error.code || "")) throw Error("ACCESS");
   if (["PGRST202", "PGRST205", "42P01"].includes(error.code || ""))
     throw Error("UNAVAILABLE");
@@ -174,6 +175,7 @@ export function createMessaging(
     source?: { kind: Target["kind"]; thread_id: string; message_id: string },
   ) {
     active(true);
+    let receiptOnly = false;
     let file: Attachment | null = null;
     const local = draft.file;
     if (local) {
@@ -202,7 +204,7 @@ export function createMessaging(
           ].includes(String(Reflect.get(error, k))),
         )
       )
-        throw Error("UPLOAD");
+        receiptOnly = true;
       file = {
         path,
         bytes: local.bytes,
@@ -223,6 +225,7 @@ export function createMessaging(
         p_file: file,
         p_refs: draft.refs.map(({ id, kind }) => ({ id, kind })),
         p_forward: source ?? null,
+        p_receipt_only: receiptOnly,
       },
       true,
     );

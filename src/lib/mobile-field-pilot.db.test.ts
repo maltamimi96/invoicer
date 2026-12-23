@@ -360,6 +360,8 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     const [detail] = await workerChat.details(thread,[messageId]);
     expect(detail.refs).toEqual(photo.refs);
     expect(detail.file).toMatchObject({mime:asset.mime,bytes:asset.bytes});
+    // Supabase may silently filter a forbidden DELETE. Check the stored bytes afterwards.
+    await owner.accessClient.storage.from("field-chat").remove([detail.file!.path]);
     expect(await workerChat.download(thread,detail.file!)).toMatchObject(asset);
     expect((await workerChat.alerts()).filter(a=>a.message_id===messageId)).toMatchObject([{event:"mention"}]);
     await workerChat.read(thread,[messageId]);
