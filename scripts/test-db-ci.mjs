@@ -46,6 +46,7 @@ function parseEnv(raw) {
 
 let attemptedStart = false;
 try {
+  command(process.execPath, ["--test", "scripts/field-push-worker.test.mjs", "scripts/field-push-edge.test.mjs"]);
   command(supabaseBin, ["--version"]);
   const checks = await Promise.all(ports.map(portIsFree));
   const busy = ports.filter((_, index) => !checks[index]);
@@ -154,6 +155,17 @@ try {
   command(supabaseBin, ["test", "db", "--workdir", tempRoot]);
   renameSync(tests, path.join(tempRoot, "standalone-tests"));
   renameSync(allTests, tests);
+  // Exercise the production wake query without registering any cron job or contacting a provider.
+  const wakeQuery = readFileSync("scripts/field-push-wake.sql", "utf8")
+    .replaceAll("__PROJECT_REF__", "a".repeat(20))
+    .replace("net.http_post(", "pg_temp.capture(")
+    .replace("public.field_push_outbox", "pg_temp.mock_queue")
+    .replace("vault.decrypted_secrets", "pg_temp.mock_keyring");
+  if (/net\.http|vault\.|public\.field_push_outbox/i.test(wakeQuery)) throw new Error("Unmocked wake dependency.");
+  const wakeTest = readFileSync("scripts/field-push-wake.test.sql", "utf8")
+    .replace("-- CI: inject field notification scheduler here", () => wakeQuery);
+  writeFileSync(path.join(tests, "field_push_wake.sql"), wakeTest);
+
 
   command(supabaseBin, ["db", "reset", "--local", "--workdir", tempRoot]);
   command(supabaseBin, ["test", "db", "--workdir", tempRoot]);

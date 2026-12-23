@@ -5,6 +5,7 @@
  "risks":"Cross-business disclosure, draft loss, duplicates after retry, device permissions, revoked access to attachments or alerts.",
  "recovery":"Withhold rollout, stop the opt-in worker and preserve messaging records and private attachments. Never push this bundle to the previous runtime.",
  "acceptance":{
+ "Accept only short-lived signed scheduler calls for the configured project. Keep the sender disabled by default and limit batches to two. Never expose credentials or message contents to recipients.":["unit","database","guard"],
  "Restore all synthetic job, task, update and material rows to the empty older schema and compare content before installing the three field migrations.":["database"],
  "Check task references with and without the optional lead column. Recheck assignee and job access, hide lead-linked history on worker downgrade and reject new restricted references.":["database"],
  "Validate development isolation and reviewed source.":["guard","specs"],

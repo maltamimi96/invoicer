@@ -5,8 +5,8 @@ export const EXPO_RECEIPTS = 'https://exp.host/--/api/v2/push/getReceipts';
 export function payloadFor(device) {
   return { to: device.to, title: 'Kirei', body: 'You have a new message.', sound: 'default', channelId: 'field-messages', ttl: 3600, data: { fieldAlert: device.alert } };
 }
-export async function runBatch({ rpc, fetchImpl = fetch, expoAccessToken }) {
-  const claims = await rpc('field_push_claim', { p_limit: 20 });
+export async function runBatch({ rpc, fetchImpl = fetch, expoAccessToken, limit = 20 }) {
+  const claims = await rpc('field_push_claim', { p_limit: limit });
   let processed = 0;
   for (const claim of claims ?? []) {
     const device = await rpc('field_push_authorize', { p_id: claim.id, p_lease_id: claim.lease_id });
@@ -55,4 +55,4 @@ async function main() {
   const result = await runBatch({ rpc, expoAccessToken: config.expoAccessToken });
   console.log(`Push batch processed: ${result.processed}`);
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch(() => { console.error('Push worker stopped; inspect private service monitoring.'); process.exitCode = 1; });
+if (!globalThis.Deno && process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch(() => { console.error('Push worker stopped; inspect private service monitoring.'); process.exitCode = 1; });
