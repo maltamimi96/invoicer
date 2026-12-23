@@ -13,8 +13,10 @@ const root = path.resolve(
 );
 const mock = `
 import React from "react"
-export const RefreshControl=()=>null,Modal=({children,visible})=>visible===false?null:children,Image=()=>null,ActivityIndicator=()=>null,useSafeAreaInsets=()=>({bottom:0}),AppState={currentState:"active",addEventListener:()=>({remove(){}})}
-export const Alert={alert(){}},StyleSheet={create:s=>s},Platform={OS:"android"},useWindowDimensions=()=>({width:innerWidth,fontScale:1})
+export const RefreshControl=()=>null,Modal=({children,visible})=>visible===false?null:children,Image=()=>null,ActivityIndicator=()=>null,useSafeAreaInsets=()=>({bottom:0}),AppState={currentState:"active",addEventListener:(_,fn)=>{listeners.add(fn);return {remove:()=>listeners.delete(fn)}}}
+const listeners=new Set()
+window.setState=state=>{AppState.currentState=state;listeners.forEach(fn=>fn(state))}
+export const Alert={alert(a,b,actions){window.dismiss=actions}},StyleSheet={create:s=>s},Platform={OS:"android"},useWindowDimensions=()=>({width:innerWidth,fontScale:1})
 const sub=()=>({remove(){}})
 export const BackHandler={addEventListener:(_,cb)=>{window.backKey=cb;return sub()}},Keyboard={isVisible:()=>false,addListener:sub},AccessibilityInfo={isReduceTransparencyEnabled:async()=>false,addEventListener:sub}
 export const View=({children})=>React.createElement('div',null,children),Text=({children})=>React.createElement('span',null,children)
@@ -138,10 +140,35 @@ try {
   const button = (name) => p.getByRole("button", { name, exact: true });
   await p.evaluate(() => window.signedIn("owner"));
   await p.getByText("Private message", { exact: true }).waitFor();
+  const privacy = async (label) => {
+    await button(label).waitFor();
+    for (const state of ["inactive", "background", "active"]) {
+      await p.evaluate((value) => window.setState(value), state);
+      await button(label).waitFor({
+        state: state === "active" ? "visible" : "hidden",
+      });
+    }
+  };
+  await tab("More");
+  await privacy("Close menu");
+  await button("Close menu").click();
   await button("Groups").click();
   assert.equal(await rows.count(), 1);
+  await p.getByText("Private message", { exact: true }).click();
+  const staffDraft = p.getByPlaceholder("Message participants…");
+  await staffDraft.fill("Hold this draft");
+  await button("Back to chats").click();
+  assert.equal(await p.evaluate(() => window.dismiss[0].text), "Keep editing");
+  assert.equal(await staffDraft.inputValue(), "Hold this draft");
+  await p.evaluate(() => {
+    window.dismiss[1].onPress();
+    window.dismiss = null;
+  });
+  await p.getByText("Private message", { exact: true }).waitFor();
+
   await button("All").click();
   await button("Options for Test site").click();
+  await privacy("Mark unread");
   await button("Mark unread").click();
   await button("Unread").click();
   assert.equal(await rows.count(), 1);
@@ -150,12 +177,30 @@ try {
   await p.getByText("Metal sheets", { exact: true }).waitFor();
   await tab("Chat");
   await button("Message actions for Team").click();
+  await button("Reply").click();
+  await p.getByPlaceholder("Message…").fill("Draft reply");
+  await tab("Jobs");
+  assert.equal(await p.evaluate(() => window.dismiss[0].text), "Keep editing");
+  assert.equal(
+    await p.getByPlaceholder("Message…").inputValue(),
+    "Draft reply",
+  );
+  await p.evaluate(() => {
+    window.dismiss = null;
+  });
+  await button("Message actions for Team").click();
+  await privacy("Create task from message");
   await button("Create task from message").click();
   await p.locator("input").first().waitFor();
   assert(
     (await p.locator("input").first().inputValue()).includes("Check sheets"),
   );
   await p.evaluate(() => window.backKey());
+  assert.equal(await p.evaluate(() => window.dismiss[0].text), "Keep editing");
+  assert(
+    (await p.locator("input").first().inputValue()).includes("Check sheets"),
+  );
+  await p.evaluate(() => window.dismiss[1].onPress());
   await button("All").click();
   await button("Add new").click();
   await button("Staff chat").click();

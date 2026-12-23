@@ -1,3 +1,4 @@
+import { PrivateSheet } from "./ScreenSafety";
 import React, { useState } from "react";
 import {
   View,
@@ -6,7 +7,6 @@ import {
   FlatList,
   Pressable,
   Image,
-  Modal,
   StyleSheet,
   ScrollView,
 } from "react-native";
@@ -529,7 +529,12 @@ export function Inbox({
         }}
       />
       {current && (
-        <Modal animationType="slide" transparent visible onRequestClose={close}>
+        <PrivateSheet
+          animationType="slide"
+          transparent
+          visible
+          onRequestClose={close}
+        >
           <View
             style={{
               flex: 1,
@@ -648,7 +653,7 @@ export function Inbox({
               </View>
             </ScrollView>
           </View>
-        </Modal>
+        </PrivateSheet>
       )}
     </>
   );

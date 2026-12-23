@@ -1,3 +1,4 @@
+import { useExitGuard, type ExitGuard } from "./ScreenSafety";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -30,6 +31,7 @@ import type {
 } from "../../field-preview/staff";
 
 type Props = {
+  exitGuard?: ExitGuard;
   api: StaffAPI;
   onClose: () => void;
   initialId?: string;
@@ -77,7 +79,13 @@ function Button({
 export default function StaffChat(props: Props) {
   return <Chat key={props.api.userId} {...props} />;
 }
-function Chat({ api, onClose, initialId, composing = false }: Props) {
+function Chat({
+  api,
+  onClose,
+  initialId,
+  exitGuard,
+  composing = false,
+}: Props) {
   const [directory, setDirectory] = useState<{
       threads: StaffThread[];
       people: StaffPerson[];
@@ -108,6 +116,14 @@ function Chat({ api, onClose, initialId, composing = false }: Props) {
   const thread = directory?.threads.find((t) => t.id === selected),
     draft = selected ? drafts[selected] || blank() : blank();
   const disabled = loading || stale || !!busy;
+  useExitGuard(
+    exitGuard,
+    !!(
+      Object.values(drafts).some((d) => d.text || d.reply) ||
+      (creating && (title || people.length))
+    ),
+    !!busy,
+  );
   function wipe() {
     setDirectory(null);
     setMessages([]);

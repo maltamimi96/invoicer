@@ -1,9 +1,9 @@
+import { PrivateSheet, useExitGuard, type ExitGuard } from "./ScreenSafety";
 import { KIcon } from "./Navigation";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
-  Modal,
   Image,
   Pressable,
   RefreshControl,
@@ -35,6 +35,7 @@ type Props = {
   api: RoomAPI;
   jobId: string;
   initial: "Chat" | "Overview" | "Task" | "Tasks" | "Materials";
+  exitGuard?: ExitGuard;
   onSection?: (chat: boolean) => void;
   onUpdate?: (text: string, createdAt: string) => void;
 };
@@ -117,7 +118,7 @@ function Button({
 export default function JobRoom(props: Props) {
   return <Room key={props.jobId} {...props} />;
 }
-function Room({ api, jobId, initial, onUpdate, onSection }: Props) {
+function Room({ api, jobId, initial, onUpdate, onSection, exitGuard }: Props) {
   const [tab, setTab] = useState(initial === "Task" ? "Tasks" : initial),
     [data, setData] = useState<RoomData | null>(null);
   const [loading, setLoading] = useState(true),
@@ -147,6 +148,15 @@ function Room({ api, jobId, initial, onUpdate, onSection }: Props) {
     field = useRef<TextInput>(null);
   const postRequest = useRef<{ signature: string; id: string } | null>(null),
     taskRequest = useRef<{ signature: string; id: string } | null>(null);
+  useExitGuard(
+    exitGuard,
+    !!(text || quote || title || assignee || due),
+    !!busy,
+  );
+  const chatOpen = useRef(tab === "Chat");
+  useEffect(() => {
+    chatOpen.current = tab === "Chat";
+  }, [tab]);
   const revoked = () => {
     setData(null);
     setSelectedMessage(null);
@@ -176,6 +186,9 @@ function Room({ api, jobId, initial, onUpdate, onSection }: Props) {
       const next = await api.load(jobId);
       if (alive.current && version === serial.current) {
         setData(next);
+        const latest = next.messages.at(-1);
+        if (latest && chatOpen.current)
+          onUpdate?.(latest.content, latest.created_at);
         setStale(false);
         setError("");
         if (!next.canPost) setConfirm(false);
@@ -266,7 +279,6 @@ function Room({ api, jobId, initial, onUpdate, onSection }: Props) {
         setConfirm(false);
         postRequest.current = null;
         following.current = true;
-        onUpdate?.(content, new Date().toISOString());
       },
     );
   }
@@ -1036,7 +1048,7 @@ function Room({ api, jobId, initial, onUpdate, onSection }: Props) {
           )}
         </ScrollView>
       )}
-      <Modal
+      <PrivateSheet
         visible={!!selectedMessage}
         transparent
         animationType="slide"
@@ -1127,7 +1139,7 @@ function Room({ api, jobId, initial, onUpdate, onSection }: Props) {
             })()}
           </View>
         </View>
-      </Modal>
+      </PrivateSheet>
     </View>
   );
 }

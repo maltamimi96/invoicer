@@ -1,3 +1,4 @@
+import { PrivateSheet, type ExitGuard } from "./ScreenSafety";
 import { KIcon, Navigation, type Tab } from "./Navigation";
 import release from "./version.json";
 import React, { useState } from "react";
@@ -8,7 +9,6 @@ import {
   Pressable,
   StatusBar,
   Text,
-  Modal,
   View,
   StyleSheet,
   ScrollView,
@@ -73,6 +73,7 @@ type Controls = {
     api: RoomAPI;
     jobId: string;
     initial: Mode;
+    exitGuard?: ExitGuard;
     onSection?: (chat: boolean) => void;
     onUpdate?: (text: string, createdAt: string) => void;
   }>;
@@ -108,6 +109,11 @@ function Workspace({
   switchBusiness,
   close,
 }: Snapshot & Controls) {
+  const exitGuard: ExitGuard = React.useRef(null);
+  function guarded(leave: () => void) {
+    if (exitGuard.current) exitGuard.current(leave);
+    else leave();
+  }
   const [staffMode, staffOpen] = useState<{
     create?: boolean;
     id?: string;
@@ -124,6 +130,9 @@ function Workspace({
     Record<string, NonNullable<Job["latest"]>>
   >({});
   const [sheet, expand] = useState(false);
+  React.useEffect(() => {
+    setPosted({});
+  }, [asOf]);
   const [more, find] = useState("");
   const [reload, invalidate] = useState(0);
   React.useEffect(() => {
@@ -241,7 +250,7 @@ function Workspace({
         return true;
       }
       if (staffMode) {
-        staffOpen(null);
+        guarded(() => staffOpen(null));
         return true;
       }
       if (!job) {
@@ -249,7 +258,7 @@ function Workspace({
         switchTab("Chats");
         return true;
       }
-      back();
+      guarded(back);
       return true;
     });
     return () => sub.remove();
@@ -286,7 +295,8 @@ function Workspace({
         >
           <StaffChat
             api={staff}
-            onClose={() => staffOpen(null)}
+            exitGuard={exitGuard}
+            onClose={() => guarded(() => staffOpen(null))}
             composing={staffMode.create}
             initialId={staffMode.id}
           />
@@ -367,12 +377,13 @@ function Workspace({
     if (next === "More" && room) {
       find("");
       expand(true);
-    } else {
-      open(null);
-      show(false);
-      direct(false);
-      switchTab(next);
-    }
+    } else
+      guarded(() => {
+        open(null);
+        show(false);
+        direct(false);
+        switchTab(next);
+      });
   }
   type Tile = {
     name: string;
@@ -406,12 +417,14 @@ function Workspace({
               accessibilityLabel={name}
               onPress={() => {
                 expand(false);
-                if (job) {
-                  open(null);
-                  show(false);
-                  direct(false);
-                }
-                run();
+                guarded(() => {
+                  if (job) {
+                    open(null);
+                    show(false);
+                    direct(false);
+                  }
+                  run();
+                });
               }}
               style={({ pressed }) => ({
                 alignItems: "center",
@@ -438,9 +451,16 @@ function Workspace({
                 ) : name === "Jobs" ||
                   name === "Chats" ||
                   name === "Schedule" ||
-                  name === "Team" ? (
+                  name === "Team" ||
+                  name.endsWith(" jobs") ? (
                   <KIcon
-                    name={name === "Team" ? "Group" : name}
+                    name={
+                      name === "Team"
+                        ? "Group"
+                        : name === "Chats" || name === "Schedule"
+                          ? name
+                          : "Jobs"
+                    }
                     color={pinned ? "white" : navy}
                   />
                 ) : (
@@ -698,7 +718,7 @@ function Workspace({
                   justifyContent: "center",
                   alignItems: "center",
                 }}
-                onPress={back}
+                onPress={() => guarded(back)}
               >
                 <ChevronLeft color="white" size={25} />
               </Pressable>
@@ -855,6 +875,7 @@ function Workspace({
               jobId={job.id}
               api={room}
               initial={mode}
+              exitGuard={exitGuard}
               onSection={setInChat}
               onUpdate={(content, created_at) => {
                 const key = jobKey(job);
@@ -948,7 +969,7 @@ function Workspace({
               />
             )}
           {sheet && (
-            <Modal
+            <PrivateSheet
               visible
               transparent
               animationType="slide"
@@ -968,7 +989,7 @@ function Workspace({
                 />
                 {menu}
               </View>
-            </Modal>
+            </PrivateSheet>
           )}
           {(!job || room) && (
             <Navigation

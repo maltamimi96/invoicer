@@ -38,6 +38,7 @@ for (const p of [
   "assets/adaptive-icon.png",
   "assets/splash.png",
   "src/field-preview/App.tsx",
+  "src/field-preview/ScreenSafety.tsx",
   "src/field-preview/Inbox.tsx",
   "src/field-preview/FieldTools.tsx",
   "src/field-preview/roof.png",
