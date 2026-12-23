@@ -427,7 +427,10 @@ function Thread(p: RichProps) {
     };
   }, [previewKey, p.disabled, p.loading]);
   const blocked = p.disabled || p.loading || !!busy,
-    writeBlocked = blocked || !p.writable || !outbox.ready;
+    writeBlocked = blocked || !p.writable || !outbox.ready,
+    canType =
+      !writeBlocked ||
+      (!!p.draftOnly && !p.loading && !busy && p.writable && outbox.ready);
   function replyTo(id: string) {
     if (writeBlocked || !p.messages.some((m) => m.id === id)) return;
     setReplyId(id);
@@ -1275,17 +1278,17 @@ function Thread(p: RichProps) {
                 value={body}
                 onBlur={() => activity.edit(false)}
                 onChangeText={(value) => {
-                  activity.edit(!!value.trim());
+                  if (!writeBlocked) activity.edit(!!value.trim());
                   setBody(value);
                   invalidate();
                   const mention = value.match(/(?:^|\s)@([^@\n]*)$/);
-                  if (mention) {
+                  if (mention && !writeBlocked) {
                     setSearch(mention[1]);
                     setTypedMention(true);
                     setReference(true);
                   }
                 }}
-                editable={!writeBlocked}
+                editable={canType}
                 multiline
                 numberOfLines={1}
                 maxLength={limit}

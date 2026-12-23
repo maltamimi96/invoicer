@@ -108,7 +108,8 @@ const integration=rich ? {
   React.useEffect(()=>{window.tapAlert=props.open;return ()=>{delete window.tapAlert}},[props.open]);
   return null;
  },
- Thread:({target,context,onDraft,revocation,disabled})=>{
+ Thread:({target,context,onDraft,revocation,disabled,draftOnly})=>{
+  window.draftOnly=draftOnly;
   window.revokeThread=revocation;
   window.blockedThread=disabled;
   const [draft,edit]=React.useState('');
@@ -312,6 +313,7 @@ try {
   });
   await p.getByText("Thread local", { exact: true }).waitFor();
   assert.equal(await p.evaluate(() => window.blockedThread), true);
+  assert.equal(await p.evaluate(() => window.draftOnly), true);
   await p.evaluate(() => window.revokeThread());
   await button("Retry job").waitFor();
   await p.evaluate(async () => {

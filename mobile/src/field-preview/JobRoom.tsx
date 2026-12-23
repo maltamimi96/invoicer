@@ -515,6 +515,7 @@ function Room({
           messages={data.messages}
           writable={data.canPost}
           loading={loading && !openingChat}
+          draftOnly={openingChat && !stale && !busy && data.canPost}
           disabled={disabled}
           onDraft={draftChange}
           revocation={revoked}

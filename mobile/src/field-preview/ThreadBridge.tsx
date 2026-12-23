@@ -236,6 +236,7 @@ function BoundThread(props: BridgeProps) {
           messages={rich}
           writable={props.writable}
           disabled={props.disabled || !!failed}
+          draftOnly={props.draftOnly && !failed}
           loading={props.loading}
           destinations={context.destinations.filter(
             (t) => t.kind !== target.kind || t.id !== target.id,

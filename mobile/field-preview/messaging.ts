@@ -46,6 +46,8 @@ export type RichProps = {
   messages: Message[];
   writable: boolean;
   disabled: boolean;
+  // A verified job chat can accept local text while related tools are pending.
+  draftOnly?: boolean;
   loading: boolean;
   destinations: Destination[];
   choices: Choice[];
@@ -328,6 +330,7 @@ export type BridgeProps = Pick<
   | "messages"
   | "writable"
   | "disabled"
+  | "draftOnly"
   | "loading"
   | "refresh"
   | "onDraft"
