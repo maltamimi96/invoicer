@@ -79,7 +79,12 @@ function Button({
   );
 }
 export default function StaffChat(props: Props) {
-  return <Chat key={props.api.userId} {...props} />;
+  return (
+    <Chat
+      key={JSON.stringify([props.api.userId, props.initialId])}
+      {...props}
+    />
+  );
 }
 function Chat({
   messaging,

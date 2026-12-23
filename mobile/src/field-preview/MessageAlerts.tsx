@@ -9,7 +9,7 @@ import {
   StyleSheet,
   Alert,
 } from "react-native";
-import { Bell, ChevronRight, X } from "lucide-react-native";
+import { ChevronRight, X } from "lucide-react-native";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import Constants from "expo-constants";
@@ -117,14 +117,21 @@ export default function MessageAlerts(props: AlertProps) {
   newest.current = props;
   const [ready, loaded] = useState(false);
   useEffect(() => {
+    if (props.openCount) {
+      show(true);
+      reload((n) => n + 1);
+    }
+  }, [props.openCount]);
+  useEffect(() => {
     let alive = true,
-      reading = false;
+      reading = false,
+      refreshAfterTap = false;
     async function load() {
       if (reading || AppState.currentState !== "active") return;
       reading = true;
       try {
         const data = await api.alerts();
-        if (alive) {
+        if (alive && !refreshAfterTap) {
           set(data);
           newest.current.onAlerts(data);
           fail(false);
@@ -138,6 +145,10 @@ export default function MessageAlerts(props: AlertProps) {
         }
       } finally {
         reading = false;
+        if (alive && refreshAfterTap) {
+          refreshAfterTap = false;
+          void load();
+        }
       }
     }
     void load();
@@ -161,8 +172,10 @@ export default function MessageAlerts(props: AlertProps) {
     function tapped(response: Notifications.NotificationResponse | null) {
       const id = response?.notification.request.content.data?.fieldAlert;
       if (alive && typeof id === "string") {
+        loaded(false);
         aim(id);
-        void load();
+        if (reading) refreshAfterTap = true;
+        else void load();
       }
     }
     const event = Notifications.addNotificationReceivedListener(
@@ -236,26 +249,6 @@ export default function MessageAlerts(props: AlertProps) {
   }
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={
-          "Message notifications, " + alerts.length + " unread"
-        }
-        style={s.icon}
-        onPress={() => {
-          reload((n) => n + 1);
-          show(true);
-        }}
-      >
-        <Bell size={22} color="white" />
-        {alerts.length > 0 && (
-          <View style={s.badge}>
-            <Text style={{ color: "white", fontSize: 11, fontWeight: "700" }}>
-              {alerts.length > 99 ? "99+" : alerts.length}
-            </Text>
-          </View>
-        )}
-      </Pressable>
       {visible && (
         <PrivateSheet
           transparent
@@ -357,18 +350,6 @@ const s = StyleSheet.create({
     height: 44,
     justifyContent: "center",
     alignItems: "center",
-  },
-  badge: {
-    position: "absolute",
-    right: 0,
-    top: 0,
-    paddingHorizontal: 5,
-    borderRadius: 12,
-    backgroundColor: "#c7361b",
-    minWidth: 18,
-    height: 19,
-    alignItems: "center",
-    justifyContent: "center",
   },
   sheet: {
     backgroundColor: "white",

@@ -297,6 +297,7 @@ export type ThreadConfig = MessagingContext & {
   Thread: React.ComponentType<BridgeProps>;
 };
 export type AlertProps = {
+  openCount: number;
   api: Messaging;
   destinations: Destination[];
   open: (t: Target, messageId: string) => void;

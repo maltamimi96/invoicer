@@ -25,6 +25,7 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
   Plus,
+  Bell,
   ChevronLeft,
   ChevronDown,
   Users,
@@ -155,7 +156,7 @@ function Workspace({
   const [more, find] = useState("");
   const [reload, invalidate] = useState(0);
   React.useEffect(() => {
-    if (!staff || staffMode) {
+    if (!staff || (staffMode && !integration)) {
       setDirectory([]);
       return;
     }
@@ -191,7 +192,7 @@ function Workspace({
       valid = false;
       clearInterval(timer);
     };
-  }, [staff, staffMode, asOf, reload]);
+  }, [staff, staffMode, asOf, reload, integration]);
   function change(id: string, patch: Pref) {
     remember((old) => ({ ...old, [id]: { ...old[id], ...patch } }));
   }
@@ -352,10 +353,26 @@ function Workspace({
           onClose: () => assist(false),
         }
       : null;
+  // Keep the receiver in the same slot while changing routes. Only the
+  // inbox button moves off screen when opening a job or staff conversation.
+  const [openCount, openNotifications] = useState(0);
+  const unreadCount = alerts.filter((a) => !readIds.has(a.message_id)).length;
+  const notifications = integration && (
+    <integration.Notifications
+      api={integration.api}
+      destinations={destinations}
+      openCount={openCount}
+      onAlerts={setAlerts}
+      readIds={readIds}
+      hidden={!!sheet || adding}
+      open={go}
+    />
+  );
   if (assistant && tools)
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: navy }}>
         <StatusBar barStyle="light-content" />
+        {notifications}
         <KeyboardAvoidingView
           style={{ flex: 1, backgroundColor: "white" }}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -368,6 +385,7 @@ function Workspace({
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: navy }}>
         <StatusBar barStyle="light-content" />
+        {notifications}
         <KeyboardAvoidingView
           style={{ flex: 1 }}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -773,6 +791,7 @@ function Workspace({
       style={{ flex: 1, backgroundColor: navy }}
     >
       <StatusBar barStyle="light-content" />
+      {notifications}
       <SafeAreaView
         edges={["bottom"]}
         style={{ flex: 1, backgroundColor: "white" }}
@@ -896,14 +915,29 @@ function Workspace({
                 </Text>
               </View>
               {integration && (
-                <integration.Notifications
-                  api={integration.api}
-                  destinations={destinations}
-                  onAlerts={setAlerts}
-                  readIds={readIds}
-                  hidden={!!sheet || adding}
-                  open={go}
-                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    "Message notifications, " + unreadCount + " unread"
+                  }
+                  style={s.bell}
+                  onPress={() => openNotifications((n) => n + 1)}
+                >
+                  <Bell size={22} color="white" />
+                  {unreadCount > 0 && (
+                    <View style={s.badge}>
+                      <Text
+                        style={{
+                          color: "white",
+                          fontSize: 11,
+                          fontWeight: "700",
+                        }}
+                      >
+                        {unreadCount > 99 ? "99+" : unreadCount}
+                      </Text>
+                    </View>
+                  )}
+                </Pressable>
               )}
               {account?.logo_url && (
                 <Pressable
@@ -1125,6 +1159,24 @@ function Workspace({
   );
 }
 const s = StyleSheet.create({
+  bell: {
+    width: 44,
+    height: 44,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  badge: {
+    position: "absolute",
+    right: 0,
+    top: 0,
+    paddingHorizontal: 5,
+    borderRadius: 12,
+    backgroundColor: "#c7361b",
+    minWidth: 18,
+    height: 19,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
   white: { color: "white", fontSize: 17, fontWeight: "700" },
   title: { fontSize: 18, color: navy, fontWeight: "700" },

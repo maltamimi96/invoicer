@@ -51,15 +51,31 @@ const result = await build({
         if (id === entry)
           return `import React from 'react';import {createRoot} from 'react-dom/client';import App from './mobile/src/field-preview/App';import JobRoom from './mobile/src/field-preview/JobRoom';
 const root=createRoot(document.body);
-window.signedIn=(role,staffReady=true)=>{
+window.signedIn=(role,staffReady=true,rich=false)=>{
 const job={id:'local',number:'WO-9',title:'Test site',scheduled_date:null,status:'assigned',latest:{content:'Check sheets',created_at:new Date().toISOString()}};
 const canAssign=role==='owner',canPost=role!=='viewer';
 const room={load:async()=>({job,role,canAssign,canPost,messages:[{id:'x',content:'Check sheets',author:'Team',created_at:job.latest.created_at}],tasks:[],materials:[{id:'y',name:'Metal sheets',qty:12}],people:[]})};
 const staff={userId:'staff',canWrite:canPost,list:async()=>{
  if(!staffReady)throw Error('UNAVAILABLE');
- return {threads:[{id:'chat',kind:'group',title:'Test team',participants:[],updated_at:job.latest.created_at,latest:{body:'Private message'}}],people:[]}
+ const extra=rich?[{id:'next',kind:'group',title:'Next team',participants:[],updated_at:job.latest.created_at}]:[];
+ return {threads:[...extra,{id:'chat',kind:'group',title:'Test team',participants:[],updated_at:job.latest.created_at,latest:{body:'Private message'}}],people:[]}
 },messages:async()=>[]};
-root.render(React.createElement(App,{key:role+staffReady,snapshot:{jobs:[job],asOf:new Date().toISOString()},account:{name:'Test business',role},created:()=>{},room,Room:JobRoom,staff}));
+const integration=rich ? {
+ Notifications:(props)=>{
+  React.useEffect(()=>{window.listenerMounts=(window.listenerMounts||0)+1},[]);
+  React.useEffect(()=>{window.tapAlert=props.open;return ()=>{delete window.tapAlert}},[props.open]);
+  return null;
+ },
+ Thread:({target,context,onDraft})=>{
+  const [draft,edit]=React.useState('');
+  React.useEffect(()=>{onDraft(Boolean(draft),false)},[draft]);
+  return React.createElement('div',null,
+   React.createElement('span',null,'Thread '+target.id),
+   React.createElement('input',{placeholder:'Rich draft',value:draft,onChange:e=>edit(e.target.value)}),
+   React.createElement('button',{onClick:()=>context.navigate({kind:'staff',id:'next'})},'Open team link'));
+ }
+}:undefined;
+root.render(React.createElement(App,{key:role+staffReady+rich,integration,snapshot:{jobs:[job],asOf:new Date().toISOString()},account:{name:'Test business',role},created:()=>{},room,Room:JobRoom,staff}));
 };
 window.update=(snapshot)=>root.render(React.createElement(App,{snapshot}));window.update(window.snapshot)`;
       },
@@ -215,6 +231,23 @@ try {
   await button("Message actions for Team").click();
   assert.equal(await button("Create task from message").count(), 0);
   assert.equal(await button("Review update").count(), 0);
+  // A staff link must change the conversation even though the user stays the same.
+  await p.evaluate(() => window.signedIn("owner", true, true));
+  await p.getByText("Private message", { exact: true }).click();
+  await p.getByText("Thread chat", { exact: true }).waitFor();
+  const richDraft = p.getByPlaceholder("Rich draft");
+  await richDraft.fill("Private draft");
+  await button("Open team link").click();
+  assert.equal(await p.evaluate(() => window.dismiss[0].text), "Keep editing");
+  assert.equal(await richDraft.inputValue(), "Private draft");
+  await p.evaluate(() => window.dismiss[1].onPress());
+  await p.getByText("Thread next", { exact: true }).waitFor();
+  assert.equal(await richDraft.inputValue(), "");
+  await p.evaluate(() => window.tapAlert({ kind: "job", id: "local" }, "x"));
+  await p.getByText("Thread local", { exact: true }).waitFor();
+  await p.evaluate(() => window.tapAlert({ kind: "staff", id: "chat" }, "s1"));
+  await p.getByText("Thread chat", { exact: true }).waitFor();
+  assert.equal(await p.evaluate(() => window.listenerMounts), 1);
   assert.deepEqual(errors, []);
   console.log("Navigation logic passed");
 } finally {
