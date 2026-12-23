@@ -875,7 +875,9 @@ function Thread(p: RichProps) {
                           accessibilityLabel={state}
                           style={s.receipt}
                         >
-                          {receipt && receipt.delivered === receipt.total ? (
+                          {receipt &&
+                          receipt.total > 0 &&
+                          receipt.delivered === receipt.total ? (
                             <CheckCheck
                               size={17}
                               color={
@@ -888,10 +890,12 @@ function Thread(p: RichProps) {
                           ) : (
                             <Check size={15} color="#E5F0FF" />
                           )}
-                          {receipt &&
-                          receipt.total > 1 &&
-                          receipt.seen > 0 &&
-                          receipt.seen < receipt.total ? (
+                          {state === "Seen" ? (
+                            <Text style={s.count}>Seen</Text>
+                          ) : receipt &&
+                            receipt.total > 1 &&
+                            receipt.seen > 0 &&
+                            receipt.seen < receipt.total ? (
                             <Text style={s.count}>
                               Seen {receipt.seen}/{receipt.total}
                             </Text>

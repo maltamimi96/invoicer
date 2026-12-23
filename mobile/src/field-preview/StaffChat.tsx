@@ -629,6 +629,7 @@ function Chat({
               style={{ maxHeight: 210 }}
               contentContainerStyle={s.manage}
             >
+              <Text style={s.manageLabel}>Manage access</Text>
               {thread.participants
                 .filter((p) => p.id !== api.userId)
                 .map((person) => (
@@ -636,8 +637,22 @@ function Chat({
                     <View style={s.memberIdentity}>
                       <PersonAvatar person={personFor(person.id)} size={42} />
                       <Text style={s.personName}>{person.name}</Text>
+                      {revokeId !== person.id && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Remove ${person.name}`}
+                          disabled={disabled}
+                          onPress={() => setRevokeId(person.id)}
+                          style={({ pressed }) => [
+                            s.remove,
+                            (pressed || disabled) && { opacity: 0.5 },
+                          ]}
+                        >
+                          <Text style={s.removeLabel}>Remove</Text>
+                        </Pressable>
+                      )}
                     </View>
-                    {revokeId === person.id ? (
+                    {revokeId === person.id && (
                       <View style={s.confirm}>
                         <Text style={s.hint}>
                           Remove access for {person.name}? They will no longer
@@ -662,12 +677,6 @@ function Chat({
                           />
                         </View>
                       </View>
-                    ) : (
-                      <Button
-                        label={`Remove ${person.name}`}
-                        disabled={disabled}
-                        onPress={() => setRevokeId(person.id)}
-                      />
                     )}
                   </View>
                 ))}
@@ -1086,7 +1095,15 @@ const s = StyleSheet.create({
   },
   memberName: { fontSize: 12, color: "#49616a" },
   memberIdentity: { flexDirection: "row", alignItems: "center", gap: 9 },
-  manage: { padding: 12, gap: 10 },
+  manage: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    gap: 6,
+    backgroundColor: "#E6EEF8",
+  },
+  manageLabel: { fontSize: 13, fontWeight: "600", color: "#344D6C" },
+  remove: { minHeight: 44, paddingHorizontal: 6, justifyContent: "center" },
+  removeLabel: { color: "#AF1839", fontSize: 13, fontWeight: "600" },
   manageRow: {
     gap: 7,
     paddingBottom: 8,
