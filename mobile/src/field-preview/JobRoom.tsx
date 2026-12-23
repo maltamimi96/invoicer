@@ -1,3 +1,4 @@
+import type { ThreadConfig } from "../../field-preview/messaging";
 import { PrivateSheet, useExitGuard, type ExitGuard } from "./ScreenSafety";
 import { KIcon } from "./Navigation";
 import React, { useEffect, useRef, useState } from "react";
@@ -32,6 +33,7 @@ import {
 import type { RoomAPI, RoomData } from "../../field-preview/room";
 
 type Props = {
+  messaging?: ThreadConfig;
   api: RoomAPI;
   jobId: string;
   initial: "Chat" | "Overview" | "Task" | "Tasks" | "Materials";
@@ -118,7 +120,15 @@ function Button({
 export default function JobRoom(props: Props) {
   return <Room key={props.jobId} {...props} />;
 }
-function Room({ api, jobId, initial, onUpdate, onSection, exitGuard }: Props) {
+function Room({
+  messaging,
+  api,
+  jobId,
+  initial,
+  onUpdate,
+  onSection,
+  exitGuard,
+}: Props) {
   const [tab, setTab] = useState(initial === "Task" ? "Tasks" : initial),
     [data, setData] = useState<RoomData | null>(null);
   const [loading, setLoading] = useState(true),
@@ -148,10 +158,33 @@ function Room({ api, jobId, initial, onUpdate, onSection, exitGuard }: Props) {
     field = useRef<TextInput>(null);
   const postRequest = useRef<{ signature: string; id: string } | null>(null),
     taskRequest = useRef<{ signature: string; id: string } | null>(null);
+  const [rich, setRich] = useState({ dirty: false, saving: false });
+  const draftChange = React.useCallback(
+    (dirty: boolean, saving: boolean) =>
+      setRich((old) =>
+        old.dirty === dirty && old.saving === saving ? old : { dirty, saving },
+      ),
+    [],
+  );
+  function showSection(
+    next: "Overview" | "Tasks" | "Materials",
+    task?: string,
+  ) {
+    const go = () => {
+      if (task) {
+        setTitle(task.slice(0, 160));
+        setTaskOpen(true);
+      }
+      setTab(next);
+    };
+    if ((rich.dirty || rich.saving) && exitGuard?.current)
+      exitGuard.current(go);
+    else go();
+  }
   useExitGuard(
     exitGuard,
-    !!(text || quote || title || assignee || due),
-    !!busy,
+    !!(text || quote || title || assignee || due || rich.dirty),
+    !!busy || rich.saving,
   );
   const chatOpen = useRef(tab === "Chat");
   useEffect(() => {
@@ -340,7 +373,7 @@ function Room({ api, jobId, initial, onUpdate, onSection, exitGuard }: Props) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="View job"
-          onPress={() => setTab("Overview")}
+          onPress={() => showSection("Overview")}
           style={s.ribbon}
         >
           <BriefcaseBusiness size={16} color={C.blue} />
@@ -400,7 +433,46 @@ function Room({ api, jobId, initial, onUpdate, onSection, exitGuard }: Props) {
           {notice}
         </Text>
       )}
-      {tab === "Chat" ? (
+      {tab === "Chat" && messaging ? (
+        <messaging.Thread
+          key={jobId}
+          context={messaging}
+          target={{ kind: "job", id: jobId }}
+          messages={data.messages}
+          writable={data.canPost}
+          loading={loading}
+          disabled={disabled}
+          onDraft={draftChange}
+          revocation={revoked}
+          refresh={() => refresh()}
+          openJob={showSection}
+          createTask={
+            data.canAssign ? (body) => showSection("Tasks", body) : undefined
+          }
+          extra={[
+            ...data.tasks.map((t) => ({
+              kind: "task" as const,
+              id: t.id,
+              label: t.title,
+              hint: [t.assignee, t.due_date, t.status]
+                .filter(Boolean)
+                .join(" · "),
+            })),
+            ...data.materials.map((m) => ({
+              kind: "material" as const,
+              id: m.id,
+              label: m.name,
+              hint: [m.qty, m.unit].filter(Boolean).join(" "),
+            })),
+            ...data.people.map((p) => ({
+              kind: "person" as const,
+              id: p.id,
+              label: p.name,
+              hint: "Job contact",
+            })),
+          ]}
+        />
+      ) : tab === "Chat" ? (
         <>
           <View style={s.visibility}>
             <Text style={s.visibilityTitle}>Company-visible job updates</Text>

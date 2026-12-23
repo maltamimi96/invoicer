@@ -71,3 +71,42 @@ export function useExitGuard(
     };
   }, [ref, dirty, busy]);
 }
+
+// Android's system picker may briefly background the activity. The account
+// remains masked and the exception expires even if the OS never responds.
+let handoffUntil = 0;
+export function systemPickerPending() {
+  return Date.now() < handoffUntil;
+}
+export async function withSystemPicker<T>(
+  run: () => Promise<T>,
+  expired?: (result: T) => void,
+): Promise<T> {
+  if (!active() || systemPickerPending()) throw Error("BUSY");
+  const until = Date.now() + 90000;
+  handoffUntil = until;
+  try {
+    const result = await run();
+    if (!active())
+      await new Promise<void>((resolve) => {
+        const sub = AppState.addEventListener("change", (state) => {
+          if (state === "active") {
+            clearTimeout(timer);
+            sub.remove();
+            resolve();
+          }
+        });
+        const timer = setTimeout(() => {
+          sub.remove();
+          resolve();
+        }, 1500);
+      });
+    if (!active() || Date.now() >= until || handoffUntil !== until) {
+      expired?.(result);
+      throw Error("ACCESS");
+    }
+    return result;
+  } finally {
+    if (handoffUntil === until) handoffUntil = 0;
+  }
+}

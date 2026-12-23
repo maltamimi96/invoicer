@@ -1,0 +1,11 @@
+{
+ "owner":"web-lead",
+ "outcome":"Authenticated job and participant conversations support media, replies, forwarding, reactions, references and notifications.",
+ "scope":"New native messaging runtime, scoped storage and database functions, recipient inbox, optional push queue, no live migration, update or delivery.",
+ "risks":"Cross-business disclosure, draft loss, duplicates after retry, device permissions, revoked access to attachments or alerts.",
+ "recovery":"Withhold rollout, stop the opt-in worker and preserve messaging records and private attachments. Never push this bundle to the previous runtime.",
+ "acceptance":{
+ "Validate development isolation and reviewed source.":["guard","specs"],
+ "Check native exports, actor and recipient isolation, reply/forward permissions, reaction changes, attachment access, alerts and retry safety.":["unit","browser","database","build","bundle","typecheck","changed-lint"]
+ }
+}

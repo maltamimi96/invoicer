@@ -53,6 +53,11 @@ for (const p of [
   "field-preview/session.ts",
   "field-preview/room.ts",
   "field-preview/staff.ts",
+  "field-preview/messaging.ts",
+  "src/field-preview/ChatMedia.tsx",
+  "src/field-preview/MessageAlerts.tsx",
+  "src/field-preview/ThreadBridge.tsx",
+  "src/field-preview/RichThread.tsx",
   "src/field-preview/StaffChat.tsx",
   "src/field-preview/JobRoom.tsx",
   "src/field-preview/QuickAdd.tsx",
@@ -106,7 +111,7 @@ write("app.json", {
     newArchEnabled: true,
     ...(release
       ? {
-          runtimeVersion: "kirei-field-ios-r1",
+          runtimeVersion: "kirei-field-messaging-r2",
           updates: {
             enabled: true,
             url: "https://u.expo.dev/3b4cb8dc-1952-4a78-89e4-e8d987868f86",
@@ -115,17 +120,44 @@ write("app.json", {
           },
         }
       : { updates: { enabled: false, checkAutomatically: "NEVER" } }),
-    plugins: [["expo-secure-store", { faceIDPermission: prompt }]],
+    plugins: [
+      ["expo-secure-store", { faceIDPermission: prompt }],
+      [
+        "expo-audio",
+        {
+          microphonePermission:
+            "Record a voice note to share in a Kirei conversation.",
+        },
+      ],
+      [
+        "expo-image-picker",
+        {
+          photosPermission: "Choose photos to attach to a Kirei message.",
+          cameraPermission: "Take a photo to attach to a Kirei message.",
+        },
+      ],
+      ["expo-notifications", { defaultChannel: "field-messages" }],
+    ],
     ios: {
       bundleIdentifier: expo.ios.bundleIdentifier,
       supportsTablet: true,
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
         NSFaceIDUsageDescription: prompt,
+        NSMicrophoneUsageDescription:
+          "Record a voice note to share in a Kirei conversation.",
+        NSPhotoLibraryUsageDescription:
+          "Choose photos to attach to a Kirei message.",
+        NSCameraUsageDescription: "Take a photo to attach to a Kirei message.",
       },
     },
     android: {
       package: expo.android.package,
+      permissions: [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA",
+        "android.permission.POST_NOTIFICATIONS",
+      ],
       adaptiveIcon: expo.android.adaptiveIcon,
     },
   },

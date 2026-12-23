@@ -1,3 +1,10 @@
+import type {
+  Integration,
+  ThreadConfig,
+  Target,
+  ChatAlert,
+  Destination,
+} from "../../field-preview/messaging";
 import { PrivateSheet, type ExitGuard } from "./ScreenSafety";
 import { KIcon, Navigation, type Tab } from "./Navigation";
 import release from "./version.json";
@@ -69,8 +76,10 @@ const date = (j: Job) =>
     : "Not scheduled";
 const filters = ["All", "Active", "Draft", "Completed"];
 type Controls = {
+  integration?: Integration;
   Room?: React.ComponentType<{
     api: RoomAPI;
+    messaging?: ThreadConfig;
     jobId: string;
     initial: Mode;
     exitGuard?: ExitGuard;
@@ -97,6 +106,7 @@ export default function App({
   );
 }
 function Workspace({
+  integration,
   jobs,
   Room,
   room,
@@ -119,6 +129,15 @@ function Workspace({
     id?: string;
   } | null>(null);
   const [directory, setDirectory] = useState<StaffThread[]>([]);
+  const [members, setMembers] = useState<{ id: string; name: string }[]>([]);
+  const [focus, setFocus] = useState<ThreadConfig["focus"]>();
+  const [alerts, setAlerts] = useState<ChatAlert[]>([]);
+  const [readIds, markRead] = useState<Set<string>>(new Set());
+  const read = React.useCallback((ids: string[]) => {
+    markRead((old) =>
+      ids.every((id) => old.has(id)) ? old : new Set([...old, ...ids]),
+    );
+  }, []);
   const [availability, available] = useState<
     "loading" | "ready" | "unavailable" | "error"
   >("loading");
@@ -149,11 +168,13 @@ function Workspace({
         const response = await staff.list();
         if (valid) {
           setDirectory(response.threads);
+          setMembers(response.people);
           available("ready");
         }
       } catch (e) {
         if (valid) {
           setDirectory([]);
+          setMembers([]);
           available(
             e instanceof Error && e.message === "UNAVAILABLE"
               ? "unavailable"
@@ -178,6 +199,7 @@ function Workspace({
   function pick(id: string, next: Mode) {
     add(false);
     assist(false);
+    setFocus(undefined);
     setInChat(next === "Chat");
     setMode(next);
     show(!room && next === "Overview");
@@ -191,6 +213,7 @@ function Workspace({
         unread: false,
       });
     if (item.staff) {
+      setFocus(undefined);
       staffOpen({ id: item.staff.id });
     } else pick(item.id, next);
   }
@@ -263,6 +286,62 @@ function Workspace({
     });
     return () => sub.remove();
   }, [job, details, fromList, tab, staffMode, assistant]);
+  const destinations: Destination[] = [
+    ...jobs.flatMap((j) =>
+      j.id
+        ? [
+            {
+              kind: "job" as const,
+              id: j.id,
+              label: j.title || j.number,
+              hint: j.number + " · Company-visible",
+            },
+          ]
+        : [],
+    ),
+    ...directory.map((t) => ({
+      kind: "staff" as const,
+      id: t.id,
+      label: t.title,
+      hint:
+        t.kind === "group"
+          ? "Group · " + t.participants.length + " members"
+          : "Direct · Participants only",
+    })),
+  ];
+  function go(t: Target, messageId?: string) {
+    guarded(() => {
+      assist(false);
+      add(false);
+      expand(false);
+      switchTab("Chats");
+      open(null);
+      staffOpen(null);
+      if (t.kind === "staff") staffOpen({ id: t.id });
+      else pick(t.id, "Chat");
+      setFocus(messageId ? { target: t, id: messageId } : undefined);
+      change(t.kind === "staff" ? "staff:" + t.id : t.id, { unread: false });
+    });
+  }
+  const messaging: ThreadConfig | undefined = integration
+    ? {
+        api: integration.api,
+        Thread: integration.Thread,
+        focus,
+        onRead: read,
+        navigate: go,
+        choices: [
+          ...destinations,
+          ...members.map((m) => ({
+            id: m.id,
+            kind: "person" as const,
+            label: m.name,
+            hint: "Team member",
+          })),
+        ],
+        destinations: account?.role === "viewer" ? [] : destinations,
+      }
+    : undefined;
   const tools =
     room && account
       ? {
@@ -295,6 +374,7 @@ function Workspace({
         >
           <StaffChat
             api={staff}
+            messaging={messaging}
             exitGuard={exitGuard}
             onClose={() => guarded(() => staffOpen(null))}
             composing={staffMode.create}
@@ -330,11 +410,17 @@ function Workspace({
     return jobItem({ ...j, latest });
   });
   if (chat && canStaff) items.push(...directory.map(teamItem));
+  const displayPrefs = { ...prefs };
+  for (const a of alerts) {
+    if (readIds.has(a.message_id)) continue;
+    const id = a.kind === "staff" ? "staff:" + a.thread_id : a.thread_id;
+    displayPrefs[id] = { ...displayPrefs[id], unread: true };
+  }
   const filtered = items.filter((i) => {
     const j = i.job;
     const matches =
       active === "All" ||
-      (active === "Unread" && isUnread(i, prefs[i.id])) ||
+      (active === "Unread" && isUnread(i, displayPrefs[i.id])) ||
       (active === "Pinned" && prefs[i.id]?.pinned) ||
       (active === "Jobs" && j) ||
       (active === "Groups" && i.kind === "Group") ||
@@ -809,6 +895,16 @@ function Workspace({
                   {tab}
                 </Text>
               </View>
+              {integration && (
+                <integration.Notifications
+                  api={integration.api}
+                  destinations={destinations}
+                  onAlerts={setAlerts}
+                  readIds={readIds}
+                  hidden={!!sheet || adding}
+                  open={go}
+                />
+              )}
               {account?.logo_url && (
                 <Pressable
                   accessibilityLabel={
@@ -853,7 +949,7 @@ function Workspace({
               canStaff={canStaff}
               worker={account?.role === "worker"}
               manager={account?.role === "owner" || account?.role === "admin"}
-              prefs={prefs}
+              prefs={displayPrefs}
               save={change}
               onOpen={visit}
               assistant={tools ? () => assist(true) : undefined}
@@ -874,6 +970,7 @@ function Workspace({
               key={job.id}
               jobId={job.id}
               api={room}
+              messaging={messaging}
               initial={mode}
               exitGuard={exitGuard}
               onSection={setInChat}

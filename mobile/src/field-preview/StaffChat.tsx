@@ -1,3 +1,4 @@
+import type { ThreadConfig } from "../../field-preview/messaging";
 import { useExitGuard, type ExitGuard } from "./ScreenSafety";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -31,6 +32,7 @@ import type {
 } from "../../field-preview/staff";
 
 type Props = {
+  messaging?: ThreadConfig;
   exitGuard?: ExitGuard;
   api: StaffAPI;
   onClose: () => void;
@@ -80,6 +82,7 @@ export default function StaffChat(props: Props) {
   return <Chat key={props.api.userId} {...props} />;
 }
 function Chat({
+  messaging,
   api,
   onClose,
   initialId,
@@ -116,13 +119,22 @@ function Chat({
   const thread = directory?.threads.find((t) => t.id === selected),
     draft = selected ? drafts[selected] || blank() : blank();
   const disabled = loading || stale || !!busy;
+  const [rich, setRich] = useState({ dirty: false, saving: false });
+  const draftChange = React.useCallback(
+    (dirty: boolean, saving: boolean) =>
+      setRich((old) =>
+        old.dirty === dirty && old.saving === saving ? old : { dirty, saving },
+      ),
+    [],
+  );
   useExitGuard(
     exitGuard,
     !!(
+      rich.dirty ||
       Object.values(drafts).some((d) => d.text || d.reply) ||
       (creating && (title || people.length))
     ),
-    !!busy,
+    !!busy || rich.saving,
   );
   function wipe() {
     setDirectory(null);
@@ -226,7 +238,7 @@ function Chat({
   }
   function back() {
     if (lock.current) return;
-    if (initialId || composing) return onClose();
+    if (initialId || composing || (messaging && selected)) return onClose();
     serial.current++;
     setSelected(null);
     selectedRef.current = null;
@@ -647,143 +659,206 @@ function Chat({
                 ))}
             </ScrollView>
           )}
-          <ScrollView
-            ref={log}
-            style={s.flex}
-            contentContainerStyle={s.messages}
-            keyboardShouldPersistTaps="handled"
-            refreshControl={
-              <RefreshControl
-                refreshing={loading}
-                onRefresh={() => void refresh()}
-              />
-            }
-            onContentSizeChange={() => {
-              if (follow.current) log.current?.scrollToEnd({ animated: false });
-            }}
-            onScroll={(event) => {
-              const { layoutMeasurement, contentOffset, contentSize } =
-                event.nativeEvent;
-              follow.current =
-                layoutMeasurement.height + contentOffset.y >=
-                contentSize.height - 70;
-            }}
-            scrollEventThrottle={100}
-          >
-            <Text style={s.latest}>
-              Latest {messages.length} messages · Refreshes while open
-            </Text>
-            {!messages.length && !loading && (
-              <Text style={s.hint}>No messages yet.</Text>
-            )}
-            {messages.map((message) => {
-              const replied = messages.find(
-                (m) => m.id === message.reply_to_id,
-              );
-              return (
-                <View
-                  key={message.id}
-                  style={[s.bubble, message.sender_id === api.userId && s.own]}
-                >
-                  <Text style={s.author}>{personName(message.sender_id)}</Text>
-                  {message.reply_to_id && (
-                    <View style={s.quote}>
-                      <Text style={s.quoteText} numberOfLines={3}>
-                        {replied
-                          ? `${personName(replied.sender_id)}: ${replied.body}`
-                          : "Reply to an earlier message"}
+          {messaging && thread && directory ? (
+            <messaging.Thread
+              key={thread.id}
+              context={{
+                ...messaging,
+                destinations: [
+                  ...messaging.destinations.filter((d) => d.kind !== "staff"),
+                  ...directory.threads.map((t) => ({
+                    kind: "staff" as const,
+                    id: t.id,
+                    label: t.title,
+                    hint:
+                      t.kind === "direct"
+                        ? "Direct · Participants only"
+                        : "Group · " + t.participants.length + " members",
+                  })),
+                ],
+                choices: [
+                  ...messaging.choices.filter((c) => c.kind === "job"),
+                  ...directory.people.map((p) => ({
+                    id: p.id,
+                    kind: "person" as const,
+                    label: p.name,
+                    hint: "Team member",
+                  })),
+                  ...directory.threads.map((t) => ({
+                    kind: "staff" as const,
+                    id: t.id,
+                    label: t.title,
+                    hint:
+                      t.kind === "direct"
+                        ? "Direct conversation"
+                        : "Team group",
+                  })),
+                ],
+              }}
+              target={{ kind: "staff", id: thread.id }}
+              onDraft={draftChange}
+              messages={messages.map((m) => ({
+                id: m.id,
+                content: m.body,
+                created_at: m.created_at,
+                mine: m.sender_id === api.userId,
+                author: personName(m.sender_id),
+                reply_id: m.reply_to_id,
+              }))}
+              writable={api.canWrite}
+              disabled={disabled}
+              loading={loading}
+              refresh={() => refresh()}
+              extra={[]}
+              revocation={() => fail(Error("ACCESS"))}
+            />
+          ) : (
+            <>
+              <ScrollView
+                ref={log}
+                style={s.flex}
+                contentContainerStyle={s.messages}
+                keyboardShouldPersistTaps="handled"
+                refreshControl={
+                  <RefreshControl
+                    refreshing={loading}
+                    onRefresh={() => void refresh()}
+                  />
+                }
+                onContentSizeChange={() => {
+                  if (follow.current)
+                    log.current?.scrollToEnd({ animated: false });
+                }}
+                onScroll={(event) => {
+                  const { layoutMeasurement, contentOffset, contentSize } =
+                    event.nativeEvent;
+                  follow.current =
+                    layoutMeasurement.height + contentOffset.y >=
+                    contentSize.height - 70;
+                }}
+                scrollEventThrottle={100}
+              >
+                <Text style={s.latest}>
+                  Latest {messages.length} messages · Refreshes while open
+                </Text>
+                {!messages.length && !loading && (
+                  <Text style={s.hint}>No messages yet.</Text>
+                )}
+                {messages.map((message) => {
+                  const replied = messages.find(
+                    (m) => m.id === message.reply_to_id,
+                  );
+                  return (
+                    <View
+                      key={message.id}
+                      style={[
+                        s.bubble,
+                        message.sender_id === api.userId && s.own,
+                      ]}
+                    >
+                      <Text style={s.author}>
+                        {personName(message.sender_id)}
                       </Text>
+                      {message.reply_to_id && (
+                        <View style={s.quote}>
+                          <Text style={s.quoteText} numberOfLines={3}>
+                            {replied
+                              ? `${personName(replied.sender_id)}: ${replied.body}`
+                              : "Reply to an earlier message"}
+                          </Text>
+                        </View>
+                      )}
+                      <Text selectable style={s.body}>
+                        {message.body}
+                      </Text>
+                      <Text style={s.time}>
+                        {new Date(message.created_at).toLocaleString()}
+                      </Text>
+                      {api.canWrite && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Reply to ${personName(message.sender_id)} at ${new Date(message.created_at).toLocaleString()}`}
+                          disabled={disabled}
+                          onPress={() => {
+                            edit({ reply: message.id });
+                            input.current?.focus();
+                          }}
+                          style={s.reply}
+                        >
+                          <Reply size={15} color={C.blue} />
+                          <Text style={s.buttonText}>Reply</Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  );
+                })}
+              </ScrollView>
+              {api.canWrite ? (
+                <View style={s.composer}>
+                  {draft.reply && (
+                    <View style={s.replyPreview}>
+                      <Text numberOfLines={2} style={s.quoteText}>
+                        {messages.find((m) => m.id === draft.reply)?.body ||
+                          "Reply to an earlier message"}
+                      </Text>
+                      <Pressable
+                        accessibilityLabel="Cancel reply"
+                        accessibilityRole="button"
+                        disabled={!!busy}
+                        onPress={() => edit({ reply: null })}
+                        style={s.icon}
+                      >
+                        <X size={18} color={C.muted} />
+                      </Pressable>
                     </View>
                   )}
-                  <Text selectable style={s.body}>
-                    {message.body}
-                  </Text>
-                  <Text style={s.time}>
-                    {new Date(message.created_at).toLocaleString()}
-                  </Text>
-                  {api.canWrite && (
+                  <View style={s.composeRow}>
+                    <TextInput
+                      ref={input}
+                      accessibilityLabel="Staff message"
+                      placeholder="Message participants…"
+                      placeholderTextColor={C.muted}
+                      multiline
+                      maxLength={10000}
+                      editable={!busy}
+                      value={draft.text}
+                      onChangeText={(value) => edit({ text: value })}
+                      style={[s.input, s.messageInput]}
+                    />
                     <Pressable
+                      accessibilityLabel={
+                        busy === "Sending"
+                          ? "Sending staff message"
+                          : "Send staff message"
+                      }
                       accessibilityRole="button"
-                      accessibilityLabel={`Reply to ${personName(message.sender_id)} at ${new Date(message.created_at).toLocaleString()}`}
-                      disabled={disabled}
-                      onPress={() => {
-                        edit({ reply: message.id });
-                        input.current?.focus();
+                      disabled={disabled || !draft.text.trim()}
+                      accessibilityState={{
+                        disabled: disabled || !draft.text.trim(),
                       }}
-                      style={s.reply}
+                      onPress={send}
+                      style={[
+                        s.send,
+                        (disabled || !draft.text.trim()) && s.disabled,
+                      ]}
                     >
-                      <Reply size={15} color={C.blue} />
-                      <Text style={s.buttonText}>Reply</Text>
+                      {busy === "Sending" ? (
+                        <ActivityIndicator color="#fff" />
+                      ) : (
+                        <Send size={20} color="#fff" />
+                      )}
                     </Pressable>
-                  )}
-                </View>
-              );
-            })}
-          </ScrollView>
-          {api.canWrite ? (
-            <View style={s.composer}>
-              {draft.reply && (
-                <View style={s.replyPreview}>
-                  <Text numberOfLines={2} style={s.quoteText}>
-                    {messages.find((m) => m.id === draft.reply)?.body ||
-                      "Reply to an earlier message"}
+                  </View>
+                  <Text style={s.hint}>
+                    {draft.text.length}/10000 · Participants only
                   </Text>
-                  <Pressable
-                    accessibilityLabel="Cancel reply"
-                    accessibilityRole="button"
-                    disabled={!!busy}
-                    onPress={() => edit({ reply: null })}
-                    style={s.icon}
-                  >
-                    <X size={18} color={C.muted} />
-                  </Pressable>
                 </View>
+              ) : (
+                <Text style={s.readOnly}>
+                  Your role has read-only access to this conversation.
+                </Text>
               )}
-              <View style={s.composeRow}>
-                <TextInput
-                  ref={input}
-                  accessibilityLabel="Staff message"
-                  placeholder="Message participants…"
-                  placeholderTextColor={C.muted}
-                  multiline
-                  maxLength={10000}
-                  editable={!busy}
-                  value={draft.text}
-                  onChangeText={(value) => edit({ text: value })}
-                  style={[s.input, s.messageInput]}
-                />
-                <Pressable
-                  accessibilityLabel={
-                    busy === "Sending"
-                      ? "Sending staff message"
-                      : "Send staff message"
-                  }
-                  accessibilityRole="button"
-                  disabled={disabled || !draft.text.trim()}
-                  accessibilityState={{
-                    disabled: disabled || !draft.text.trim(),
-                  }}
-                  onPress={send}
-                  style={[
-                    s.send,
-                    (disabled || !draft.text.trim()) && s.disabled,
-                  ]}
-                >
-                  {busy === "Sending" ? (
-                    <ActivityIndicator color="#fff" />
-                  ) : (
-                    <Send size={20} color="#fff" />
-                  )}
-                </Pressable>
-              </View>
-              <Text style={s.hint}>
-                {draft.text.length}/10000 · Participants only
-              </Text>
-            </View>
-          ) : (
-            <Text style={s.readOnly}>
-              Your role has read-only access to this conversation.
-            </Text>
+            </>
           )}
         </>
       ) : (

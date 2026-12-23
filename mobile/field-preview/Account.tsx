@@ -1,3 +1,8 @@
+import { systemPickerPending } from "../src/field-preview/ScreenSafety";
+import { createMessaging } from "./messaging";
+import * as chatMedia from "../src/field-preview/ChatMedia";
+import ThreadBridge from "../src/field-preview/ThreadBridge";
+import MessageAlerts, { unregister } from "../src/field-preview/MessageAlerts";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -81,6 +86,7 @@ function Gate({ url, publicKey }: Config) {
   const verification = useRef(verificationWindow()).current;
   const [cleanup, requireCleanup] = useState(false);
   function reset() {
+    chatMedia.clearChatCache();
     verification.end();
     connection.current = null;
     list([]);
@@ -113,6 +119,7 @@ function Gate({ url, publicKey }: Config) {
       .catch(() => remember(false));
   }
   useEffect(() => {
+    chatMedia.clearChatCache();
     let alive = true;
     const valid = begin();
     safe
@@ -124,7 +131,29 @@ function Gate({ url, publicKey }: Config) {
       .finally(() => {
         if (alive && valid()) ready();
       });
+    let pickerTimeout: ReturnType<typeof setTimeout> | undefined;
     const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") clearTimeout(pickerTimeout);
+      if (state === "background" && systemPickerPending()) {
+        mask(true);
+        clearTimeout(pickerTimeout);
+        pickerTimeout = setTimeout(() => {
+          if (AppState.currentState !== "active") lock();
+        }, 90000);
+        return;
+      }
+      if (
+        state === "active" &&
+        pickerTimeout &&
+        !systemPickerPending() &&
+        connection.current
+      ) {
+        pickerTimeout = undefined;
+        lock();
+        mask(false);
+        return;
+      }
+      if (state === "active") pickerTimeout = undefined;
       mask(state !== "active");
       if (state === "background" && verification.active()) {
         epoch.invalidate();
@@ -140,6 +169,7 @@ function Gate({ url, publicKey }: Config) {
     });
     return () => {
       alive = false;
+      clearTimeout(pickerTimeout);
       subscription.remove();
       epoch.invalidate();
     };
@@ -158,10 +188,17 @@ function Gate({ url, publicKey }: Config) {
         notice(
           "Could not clear device storage. Unlock your phone and try again.",
         );
-    } finally {
-      if (valid()) ready();
+    }
+    try {
+      await unregister(old?.client, old?.uid);
+    } catch {
+      if (valid())
+        notice(
+          "Device access cleared. Phone alerts may continue until you sign in again. You can disable Kirei notifications in phone settings.",
+        );
     }
     if (old) await old.client.auth.signOut({ scope: "local" }).catch(() => {});
+    if (valid()) ready();
   }
   async function updateToken(c: Connection, valid: () => boolean) {
     if (!c.biometric || !valid()) return;
@@ -319,6 +356,18 @@ function Gate({ url, publicKey }: Config) {
     if (!account || !c) return undefined;
     let open = true;
     return {
+      integration: {
+        api: createMessaging(
+          c.client,
+          c.uid,
+          account,
+          () => open && connection.current === c,
+          uuid.v4,
+          chatMedia,
+        ),
+        Thread: ThreadBridge,
+        Notifications: MessageAlerts,
+      },
       staff: staffAPI(
         c.client,
         c.uid,
@@ -347,6 +396,7 @@ function Gate({ url, publicKey }: Config) {
           snapshot={workspace}
           account={account}
           staff={room?.staff}
+          integration={room?.integration}
           room={room?.api}
           Room={JobRoom}
           created={(job) =>

@@ -8,7 +8,7 @@ const project = "3b4cb8dc-1952-4a78-89e4-e8d987868f86";
 const target = "field-testflight";
 assert.equal(expo.extra.eas.projectId, project);
 assert.equal(expo.ios.bundleIdentifier, "com.kireihq.app");
-assert.equal(expo.runtimeVersion, "kirei-field-ios-r1");
+assert.equal(expo.runtimeVersion, "kirei-field-messaging-r2");
 assert.equal(expo.updates.enabled, true);
 assert.equal(expo.updates.url, "https://u.expo.dev/" + project);
 assert.equal(eas.build.fieldtest.channel, target);

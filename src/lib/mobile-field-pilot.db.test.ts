@@ -1,3 +1,4 @@
+import { createMessaging } from "../../mobile/field-preview/messaging";
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
@@ -332,6 +333,51 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
     await expect(crew.messages(group)).rejects.toThrow("ACCESS");
     await expect(crew.send(group,"Late update",randomUUID(),null)).rejects.toThrow("ACCESS");
 
+    // Real adapter and private storage, only on a disposable hosted database.
+    const imageBytes = Uint8Array.from(pilotPhoto).buffer;
+    const mediaIO = {
+      readMedia: async () => imageBytes,
+      saveMedia: async (bytes: ArrayBuffer, meta: { name: string; bytes: number; mime: string }) => {
+        expect(Buffer.from(bytes)).toEqual(pilotPhoto);
+        return { ...meta, uri: "file:///isolated.png" };
+      },
+      cleanupMedia: vi.fn(),
+    };
+    async function chat(person: typeof owner) {
+      const active = (await accountBusinesses(person.accessClient,person.id)).find(b=>b.id===businessId)!;
+      return createMessaging(person.accessClient,person.id,active,()=>true,randomUUID,mediaIO);
+    }
+    const managerChat = await chat(owner), workerChat = await chat(worker);
+    const thread = {kind:"job" as const,id:job}, direct = {kind:"staff" as const,id:dmA};
+    const asset = {uri:"file:///isolated.png",name:"site.png",mime:"image/png",bytes:pilotPhoto.length};
+    const request = randomUUID();
+    const photo = {body:"Check these sheets",refs:[{kind:"person" as const,id:worker.id}],file:asset};
+    await managerChat.send(thread,photo,request);
+    await managerChat.send(thread,photo,request);
+    const matches = (await workerRoom.load(job)).messages.filter(m=>m.content===photo.body);
+    expect(matches).toHaveLength(1);
+    const messageId = matches[0].id;
+    const [detail] = await workerChat.details(thread,[messageId]);
+    expect(detail.refs).toEqual(photo.refs);
+    expect(detail.file).toMatchObject({mime:asset.mime,bytes:asset.bytes});
+    expect(await workerChat.download(thread,detail.file!)).toMatchObject(asset);
+    expect((await workerChat.alerts()).filter(a=>a.message_id===messageId)).toMatchObject([{event:"mention"}]);
+    await workerChat.read(thread,[messageId]);
+    expect((await workerChat.alerts()).some(a=>a.message_id===messageId)).toBe(false);
+    await workerChat.react(thread,messageId,"👍");
+    expect((await managerChat.details(thread,[messageId]))[0].reactions).toEqual([{emoji:"👍",mine:false,count:1}]);
+    await workerChat.send(thread,{body:"Received",refs:[],replyId:messageId},randomUUID());
+    const reply=(await ownerRoom.load(job)).messages.at(-1)!;
+    expect((await managerChat.details(thread,[reply.id]))[0].reply_id).toBe(messageId);
+    await workerChat.forward(thread,{...matches[0],...detail},direct,randomUUID());
+    const forwarded=(await boss.messages(dmA)).at(-1)!;
+    const [copy]=await managerChat.details(direct,[forwarded.id]);
+    expect(copy).toMatchObject({forwarded:true,refs:[],reactions:[],reply_id:null});
+    expect(copy.file?.path).not.toBe(detail.file?.path);
+    expect(await managerChat.download(direct,copy.file!)).toMatchObject(asset);
+    const outsiderRead = await outsider.accessClient.storage.from("field-chat").download(detail.file!.path);
+    expect(outsiderRead.error).toBeTruthy();
+
     // Changing the selected business must re-evaluate this account's role.
     await admin.from("business_members").insert({
       business_id: otherBusinessId, user_id: owner.id, email: owner.email,
@@ -354,6 +400,9 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("online mobile job handoff", (
       .select("id").eq("business_id", businessId).throwOnError();
     expect(removedRows).toEqual([]);
     await expect(workerRoom.load(job)).rejects.toThrow("ACCESS");
+    await expect(workerChat.details(direct,[forwarded.id])).rejects.toThrow("ACCESS");
+    const revokedFile=await worker.accessClient.storage.from("field-chat").download(copy.file!.path);
+    expect(revokedFile.error).toBeTruthy();
     // All synthetic data is disposed with the GitHub-hosted test stack.
   }, 60000);
 });

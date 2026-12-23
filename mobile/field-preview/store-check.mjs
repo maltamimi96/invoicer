@@ -8,7 +8,20 @@ const { expo } = json("app.json"),
   eas = json("eas.json");
 const live = process.argv.includes("--testflight");
 assert.equal(expo.updates.enabled, live);
-assert.equal(expo.runtimeVersion, live ? "kirei-field-ios-r1" : undefined);
+for (const name of ["expo-audio", "expo-image-picker", "expo-notifications"])
+  assert(expo.plugins.some((p) => p[0] === name));
+for (const key of [
+  "NSMicrophoneUsageDescription",
+  "NSPhotoLibraryUsageDescription",
+  "NSCameraUsageDescription",
+])
+  assert(expo.ios.infoPlist[key]);
+for (const name of ["expo-document-picker", "expo-sharing", "expo-file-system"])
+  assert(json("package.json").dependencies[name]);
+assert.equal(
+  expo.runtimeVersion,
+  live ? "kirei-field-messaging-r2" : undefined,
+);
 assert.equal(
   expo.updates.url,
   live ? "https://u.expo.dev/3b4cb8dc-1952-4a78-89e4-e8d987868f86" : undefined,
