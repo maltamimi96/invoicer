@@ -100,6 +100,7 @@ function Gate({ url, publicKey }: Config) {
   const savedOnDevice = useRef(false);
   const restoreBusy = useRef(false);
   const authenticating = useRef(false);
+  const refreshingBiometric = useRef(false);
   const mounted = useRef(true);
   const loginRef = useRef(login);
   loginRef.current = login;
@@ -121,6 +122,12 @@ function Gate({ url, publicKey }: Config) {
       verification.pending()
     )
       return;
+    // A real background transition can invalidate an in-flight refresh.
+    // Wait for it to settle before authorizing another protected token read.
+    if (authenticating.current) {
+      loading(true);
+      return;
+    }
     restoreBusy.current = true;
     const valid = begin();
     let unlock = false;
@@ -194,6 +201,7 @@ function Gate({ url, publicKey }: Config) {
           authorized: !!connection.current,
           remembered: savedOnDevice.current,
           authenticating: authenticating.current,
+          refreshingBiometric: refreshingBiometric.current,
           handoff: systemPickerPending(),
           verifying: verification.active(),
         });
@@ -207,6 +215,7 @@ function Gate({ url, publicKey }: Config) {
               authorized: !!connection.current,
               remembered: savedOnDevice.current,
               authenticating: authenticating.current,
+              refreshingBiometric: refreshingBiometric.current,
               handoff: false,
               verifying: false,
             });
@@ -227,6 +236,7 @@ function Gate({ url, publicKey }: Config) {
           authorized: true,
           remembered: savedOnDevice.current,
           authenticating: authenticating.current,
+          refreshingBiometric: refreshingBiometric.current,
           handoff: false,
           verifying: false,
         });
@@ -378,6 +388,7 @@ function Gate({ url, publicKey }: Config) {
           rememberDevice(false);
           throw Error();
         }
+        refreshingBiometric.current = biometric && !!token;
         const response = token
           ? await client.auth.refreshSession({ refresh_token: token })
           : await client.auth.signInWithPassword({
@@ -443,8 +454,11 @@ function Gate({ url, publicKey }: Config) {
         notice(failure);
       }
     } finally {
+      refreshingBiometric.current = false;
       authenticating.current = false;
       if (valid()) ready();
+      else if (mounted.current && AppState.currentState === "active")
+        void restoreRef.current();
     }
   }
   const account = workspace?.business;

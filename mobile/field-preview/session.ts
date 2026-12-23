@@ -90,17 +90,19 @@ export function automaticUnlock() {
       authorized,
       remembered,
       authenticating,
+      refreshingBiometric = false,
       handoff,
       verifying,
     }: {
       authorized: boolean;
       remembered: boolean;
       authenticating: boolean;
+      refreshingBiometric?: boolean;
       handoff: boolean;
       verifying: boolean;
     }) {
       if (
-        !authenticating &&
+        (!authenticating || refreshingBiometric) &&
         !handoff &&
         !verifying &&
         (authorized || remembered)

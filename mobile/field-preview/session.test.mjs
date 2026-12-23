@@ -144,7 +144,7 @@ test("denied biometrics do not loop on foreground, prompts, picker or MFA handof
   assert.equal(gate.take({ ...eligible, blocked: true }), false);
   assert.equal(gate.take(eligible), true);
   assert.equal(gate.pending(), false);
-  // Cancellation/denial leaves the password and manual retry paths available,
+  // Cancellation/denial leaves the password fallback available,
   // but repeated active notifications must not read the protected token again.
   for (let i = 0; i < 3; i++) assert.equal(gate.take(eligible), false);
   for (const exemption of ["authenticating", "handoff", "verifying"]) {
@@ -248,4 +248,31 @@ test("preference storage failures do not poison later restoration", async () => 
     await memory.restore("james", [{ id: "roofing" }, { id: "electrical" }]),
     "roofing",
   );
+});
+
+test("interrupted biometric refresh allows one fresh unlock after invalidation", async () => {
+  const auto = automaticUnlock(),
+    epoch = generation();
+  const eligible = {
+    enabled: true,
+    available: true,
+    active: true,
+    blocked: false,
+  };
+  const pending = epoch.begin();
+  assert.equal(auto.take(eligible), true);
+  const delayed = Promise.resolve().then(() => pending());
+  auto.background({
+    authorized: false,
+    remembered: true,
+    authenticating: true,
+    refreshingBiometric: true,
+    handoff: false,
+    verifying: false,
+  });
+  epoch.invalidate();
+  assert.equal(auto.take({ ...eligible, blocked: true }), false);
+  assert.equal(await delayed, false);
+  assert.equal(auto.take(eligible), true);
+  assert.equal(auto.take(eligible), false);
 });
