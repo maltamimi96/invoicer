@@ -205,7 +205,7 @@ const s = StyleSheet.create({
     position: "absolute",
     bottom: 0,
     zIndex: 10,
-    backgroundColor: "rgba(42,42,45,0.93)",
+    backgroundColor: "rgba(42,42,45,0.99)",
     borderColor: "#505054",
     borderTopColor: "#76767a",
     borderWidth: StyleSheet.hairlineWidth,
