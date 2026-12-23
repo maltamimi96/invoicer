@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { photoMetadata, maxAttachmentBytes } from "./photo.ts";
 import { boundedLogo, staticLogo, maxLogoSize } from "./logo.ts";
-import { accountBusinesses } from "./access.ts";
+import { accountBusinesses, publicArtwork } from "./access.ts";
 
 test("picker respects the selected copy's bytes even with a stale HEIC name", () => {
   const jpeg = Uint8Array.of(255, 216, 255, 224).buffer;
@@ -102,4 +102,27 @@ test("unknown and oversized vector bodies are refused before decoding", () => {
   ])
     assert.equal(boundedLogo(length), false);
   assert.equal(boundedLogo(String(maxLogoSize)), true);
+});
+
+test("job and staff images require the exact origin and the relevant public bucket", () => {
+  const base = "https://assets.invalid/storage/v1/object/public/";
+  const client = {
+    storage: {
+      from: (bucket) => ({
+        getPublicUrl: () => ({ data: { publicUrl: base + bucket + "/asset" } }),
+      }),
+    },
+  };
+  for (const bucket of ["logos", "work-order-photos"]) {
+    const photo = base + bucket + "/fixture/site.jpg";
+    assert.equal(publicArtwork(client, photo, bucket), photo);
+    for (const invalid of [
+      null,
+      photo.replace("assets.invalid", "foreign.invalid"),
+      photo.replace("public", "authenticated"),
+      photo.replace(bucket, "another"),
+      "file:///test.jpg",
+    ])
+      assert.equal(publicArtwork(client, invalid, bucket), undefined);
+  }
 });

@@ -1,3 +1,4 @@
+import { Avatar, teamItem } from "./Inbox";
 import type { ThreadConfig } from "../../field-preview/messaging";
 import { useExitGuard, type ExitGuard } from "./ScreenSafety";
 import React, { useEffect, useRef, useState } from "react";
@@ -368,15 +369,16 @@ function Chat({
           onPress={selected || creating ? back : onClose}
           style={s.icon}
         >
-          <ArrowLeft color="#fff" size={23} />
+          <ArrowLeft color="#0666ed" size={23} />
         </Pressable>
+        {thread && <Avatar item={teamItem(thread)} size={40} />}
         <View style={s.headerCopy}>
-          <Text style={[s.heading, s.white]}>
+          <Text style={s.heading} numberOfLines={1}>
             {creating
               ? "New conversation"
               : thread?.title || "Staff conversations"}
           </Text>
-          <Text style={[s.hint, { color: "#dce7f9" }]}>
+          <Text style={[s.hint, { color: "#646975" }]}>
             {thread
               ? `${thread.participants.length} participants · ${thread.kind === "group" ? "Group" : "Direct"}`
               : "Participant-only staff messaging"}
@@ -390,9 +392,9 @@ function Chat({
           style={s.icon}
         >
           {loading ? (
-            <ActivityIndicator color="#fff" />
+            <ActivityIndicator color="#0666ed" />
           ) : (
-            <RefreshCw size={19} color="#fff" />
+            <RefreshCw size={19} color="#0666ed" />
           )}
         </Pressable>
         {!selected && !creating && api.canWrite && !!directory && (
@@ -936,8 +938,8 @@ const s = StyleSheet.create({
     alignItems: "center",
     gap: 5,
     padding: 10,
-    backgroundColor: C.navy,
-    borderBottomWidth: 1,
+    backgroundColor: "white",
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: C.line,
   },
   headerCopy: { flex: 1, minWidth: 0 },

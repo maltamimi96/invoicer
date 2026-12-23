@@ -102,7 +102,7 @@ export default function ThreadBridge(props: BridgeProps) {
       ? focus.id
       : undefined;
   return (
-    <View style={{ flex: 1, backgroundColor: "#f2f5f9" }}>
+    <View style={{ flex: 1, backgroundColor: "#f5f7fa" }}>
       <Text
         style={{
           fontSize: 11,

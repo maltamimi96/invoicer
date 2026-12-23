@@ -434,7 +434,7 @@ export function MediaCard({
         <Image
           source={{ uri: file.uri }}
           accessibilityLabel={file.name}
-          style={[s.image, compact && { height: 145 }]}
+          style={[s.image, compact && { height: 196 }]}
           resizeMode="cover"
           onError={() =>
             setError("Image could not be displayed. Choose it again.")

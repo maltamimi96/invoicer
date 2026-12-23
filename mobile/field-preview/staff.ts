@@ -1,5 +1,6 @@
 export type StaffPerson = { id: string; name: string };
 export type StaffThread = {
+  portrait?: string;
   id: string;
   kind: "direct" | "group";
   title: string;
@@ -38,7 +39,7 @@ export type StaffAPI = {
 };
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { accountBusinesses, type Business } from "./access";
+import { accountBusinesses, publicArtwork, type Business } from "./access";
 function check(error: { code?: string } | null) {
   if (!error) return;
   if (["PGRST205", "PGRST200", "PGRST202", "42P01"].includes(error.code || ""))
@@ -110,7 +111,7 @@ export function staffAPI(
       ] = await Promise.all([
         client
           .from("member_profiles")
-          .select("user_id,name")
+          .select("user_id,name,avatar_url")
           .eq("business_id", bid)
           .eq("is_active", true)
           .throwOnError(),
@@ -147,11 +148,20 @@ export function staffAPI(
       const people = [...names.keys()]
         .filter((id) => id !== userId)
         .map(person);
+      const portraits = new Map<string, string>();
+      for (const p of roster) {
+        const uri = publicArtwork(client, p.avatar_url, "logos");
+        if (p.user_id && uri) portraits.set(p.user_id, uri);
+      }
       const threads: StaffThread[] = chats.map((c) => {
         const members = participants
           .filter((p) => p.conversation_id === c.id)
           .map((p) => person(p.user_id));
+        const peer = members.find((p) => p.id !== userId);
         return {
+          ...(c.kind === "direct" && peer && portraits.has(peer.id)
+            ? { portrait: portraits.get(peer.id) }
+            : {}),
           id: c.id,
           kind: c.kind,
           created_by: c.created_by,
@@ -159,10 +169,7 @@ export function staffAPI(
           updated_at: c.updated_at,
           latest: c.staff_conversation_messages[0],
           participants: members,
-          title:
-            c.kind === "group"
-              ? c.title
-              : members.find((p) => p.id !== userId)?.name || "Direct chat",
+          title: c.kind === "group" ? c.title : peer?.name || "Direct chat",
         };
       });
       return { threads, people };

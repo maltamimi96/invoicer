@@ -1,4 +1,3 @@
-import Svg, { Path } from "react-native-svg";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -499,7 +498,6 @@ function Thread(p: RichProps) {
   );
   return (
     <View style={s.root}>
-      <ChatBackdrop />
       {feedback}
       <ScrollView
         ref={log}
@@ -554,8 +552,7 @@ function Thread(p: RichProps) {
             new Date(p.messages[index - 1].created_at).toDateString() !==
               date.toDateString();
           const audio = item.file?.mime === "audio/mp4" && !!downloads[item.id];
-          const lightInk = audio && item.mine;
-          const ink = lightInk ? "#d6e2f5" : C.muted;
+          const ink = C.muted;
           const original = p.messages.find((m) => m.id === item.reply_id);
           // Older jobs stored their quoted excerpts as text. Keep them inert.
           const legacy =
@@ -586,7 +583,6 @@ function Thread(p: RichProps) {
                   s.bubble,
                   item.mine && s.own,
                   item.file && s.hasFile,
-                  lightInk && s.voice,
                   highlight === item.id && s.highlight,
                 ]}
               >
@@ -646,9 +642,7 @@ function Thread(p: RichProps) {
                         Transcript
                       </Text>
                     )}
-                    <Text style={[s.body, lightInk && { color: "white" }]}>
-                      {caption}
-                    </Text>
+                    <Text style={s.body}>{caption}</Text>
                   </>
                 )}
                 {!!item.refs?.length && referenceChips(item.refs)}
@@ -755,7 +749,7 @@ function Thread(p: RichProps) {
               onPress={() => setAdd(true)}
               style={s.icon}
             >
-              <Plus size={24} color={C.navy} />
+              <Plus size={23} color={C.muted} />
             </Pressable>
             <TextInput
               ref={input}
@@ -775,6 +769,7 @@ function Thread(p: RichProps) {
               }}
               editable={!writeBlocked}
               multiline
+              numberOfLines={Platform.OS === "web" ? 1 : undefined}
               maxLength={limit}
               style={s.input}
             />
@@ -789,7 +784,7 @@ function Thread(p: RichProps) {
               }}
               style={s.icon}
             >
-              <AtSign size={21} color={C.blue} />
+              <AtSign size={21} color={C.muted} />
             </Pressable>
             {!file && !body.trim() && (
               <Pressable
@@ -1116,155 +1111,156 @@ function Thread(p: RichProps) {
     </View>
   );
 }
-// Light construction marks behind the conversation, drawn as a single static path.
-const grid = Array.from({ length: 17 }, (_, row) =>
-  Array.from({ length: 10 }, (_, col) => {
-    const x = col * 64 + (row % 2) * 32,
-      y = row * 64 + 16;
-    return (row + col * 2) % 5 === 0
-      ? `M${x} ${y}l8 -8h6l-8 8 8 8h-6z`
-      : `M${x} ${y}h3m-1.5 -1.5v3`;
-  }).join(" "),
-).join(" ");
-const ChatBackdrop = React.memo(function ChatBackdrop() {
-  return (
-    <View
-      accessible={false}
-      pointerEvents="none"
-      style={StyleSheet.absoluteFill}
-    >
-      <Svg
-        width="100%"
-        height="100%"
-        viewBox="0 0 640 1088"
-        preserveAspectRatio="xMidYMid slice"
-      >
-        <Path d={grid} stroke="#cbd9ea" strokeWidth={1.25} fill="none" />
-      </Svg>
-    </View>
-  );
-});
-
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#edf3fa" },
+  root: { flex: 1, backgroundColor: "#f5f7fa" },
   flex: { flex: 1 },
   grow: { flex: 1, minWidth: 0 },
   hint: { fontSize: 12, lineHeight: 18, color: C.muted },
-  messages: { padding: 12, gap: 13 },
+  messages: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 12,
+    gap: 10,
+  },
   empty: { textAlign: "center", padding: 24, fontSize: 13, color: C.muted },
   day: {
     alignSelf: "center",
-    color: C.muted,
-    backgroundColor: "#fff",
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    fontSize: 12,
-    fontWeight: "600",
-    marginBottom: 12,
-    overflow: "hidden",
+    color: "#64748b",
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    fontSize: 11,
+    fontWeight: "500",
+    letterSpacing: 0.2,
+    marginTop: 3,
+    marginBottom: 10,
   },
   messageRow: { alignItems: "flex-start" },
-  hasFile: { width: "88%" },
-  voice: { backgroundColor: C.navy, borderColor: C.navy },
+  hasFile: { width: "90%" },
   menu: {
-    width: 36,
-    height: 32,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
+    borderRadius: 22,
   },
   ownRow: { alignItems: "flex-end" },
   bubble: {
-    maxWidth: "94%",
-    paddingHorizontal: 12,
-    paddingTop: 11,
-    paddingBottom: 1,
-    backgroundColor: "#fff",
-    borderRadius: 16,
-    borderBottomLeftRadius: 4,
+    maxWidth: "90%",
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 0,
+    backgroundColor: "#ffffff",
+    borderRadius: 22,
+    borderBottomLeftRadius: 8,
     borderWidth: 1,
-    borderColor: C.line,
-    gap: 6,
+    borderColor: "#e8edf3",
+    gap: 7,
+    shadowColor: "#24364f",
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 3,
+    shadowOpacity: 0.025,
+    elevation: 1,
   },
   own: {
-    backgroundColor: "#dceaff",
-    borderColor: "#dceaff",
-    borderBottomLeftRadius: 16,
-    borderBottomRightRadius: 4,
+    backgroundColor: "#e8f3ff",
+    borderColor: "#e0edfb",
+    borderBottomLeftRadius: 22,
+    borderBottomRightRadius: 8,
+    shadowOpacity: 0,
+    elevation: 0,
   },
   highlight: { borderWidth: 2, borderColor: C.blue },
-  author: { fontSize: 13, fontWeight: "700", color: "#b32510" },
-  body: { fontSize: 14, lineHeight: 22, color: C.navy },
+  author: { fontSize: 12, lineHeight: 17, fontWeight: "600", color: "#3e668e" },
+  body: { fontSize: 15, lineHeight: 23, color: C.navy },
   forwarded: { fontSize: 11, fontStyle: "italic", color: C.muted },
   quote: {
-    borderLeftWidth: 3,
-    borderColor: C.blue,
-    backgroundColor: "#f3f7ff",
-    borderRadius: 7,
-    padding: 8,
+    borderLeftWidth: 2,
+    borderColor: "#8eb7e4",
+    backgroundColor: "#f5f8fc",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
     minHeight: 44,
+    gap: 2,
   },
   quoteAuthor: {
     fontSize: 11,
-    fontWeight: "700",
-    color: C.blue,
-    marginBottom: 3,
+    lineHeight: 16,
+    fontWeight: "600",
+    color: "#446b96",
+    marginBottom: 1,
   },
   quoteText: { fontSize: 12, lineHeight: 18, color: C.muted },
   meta: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: 2,
     justifyContent: "flex-end",
-    marginTop: -4,
+    marginTop: -12,
+    marginBottom: -6,
+    marginRight: -7,
   },
-  time: { fontSize: 11, color: C.muted },
+  time: { fontSize: 10, lineHeight: 14, fontWeight: "400", color: C.muted },
   icon: {
-    width: 40,
+    width: 44,
     minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
+    borderRadius: 22,
   },
   attachment: {
     padding: 8,
     minHeight: 58,
-    borderRadius: 10,
-    backgroundColor: "#edf3ff",
+    borderRadius: 13,
+    backgroundColor: "#f2f6fc",
     flexDirection: "row",
     gap: 8,
     alignItems: "center",
   },
   attachmentTitle: { fontSize: 13, fontWeight: "600", color: C.blue },
-  reactions: { flexDirection: "row", flexWrap: "wrap", gap: 5, marginTop: 4 },
+  reactions: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 5 },
   reaction: {
-    minHeight: 38,
-    paddingHorizontal: 9,
+    minHeight: 44,
+    paddingHorizontal: 11,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 13,
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: C.line,
+    borderColor: "#e1e8f1",
     backgroundColor: "#fff",
   },
-  reactionMine: { borderColor: C.blue, backgroundColor: "#eaf1ff" },
+  reactionMine: { borderColor: "#8db6e8", backgroundColor: "#edf5ff" },
   composer: {
-    padding: 8,
-    backgroundColor: "#fff",
-    borderTopWidth: 1,
-    borderColor: C.line,
-    gap: 6,
+    paddingHorizontal: 10,
+    paddingTop: 6,
+    paddingBottom: 10,
+    backgroundColor: "transparent",
+    gap: 7,
   },
-  composeRow: { flexDirection: "row", alignItems: "flex-end", gap: 3 },
+  composeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 0,
+    padding: 5,
+    borderRadius: 28,
+    backgroundColor: "#fff",
+    borderWidth: 1,
+    borderColor: "#e3e9f1",
+    shadowColor: "#24364f",
+    shadowOffset: { width: 0, height: 3 },
+    shadowRadius: 12,
+    shadowOpacity: 0.07,
+    elevation: 3,
+  },
   input: {
     flex: 1,
     minWidth: 0,
     minHeight: 44,
-    maxHeight: 112,
-    borderRadius: 18,
-    backgroundColor: C.light,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    maxHeight: 104,
+    paddingHorizontal: 2,
+    paddingVertical: 11,
     fontSize: 16,
+    lineHeight: 22,
     color: C.navy,
     textAlignVertical: "top",
   },
@@ -1274,42 +1270,54 @@ const s = StyleSheet.create({
     borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: C.navy,
+    backgroundColor: "#2463d6",
   },
   replyPreview: {
     flexDirection: "row",
     alignItems: "center",
-    borderLeftWidth: 3,
-    borderColor: C.blue,
-    backgroundColor: "#edf3ff",
-    paddingLeft: 9,
+    borderLeftWidth: 2,
+    borderColor: "#8eb7e4",
+    backgroundColor: "#fff",
+    borderRadius: 12,
+    paddingLeft: 12,
+    paddingVertical: 4,
+    marginHorizontal: 6,
   },
-  draftFile: { maxHeight: 150, gap: 5 },
+  draftFile: {
+    maxHeight: 150,
+    gap: 5,
+    padding: 8,
+    borderRadius: 14,
+    backgroundColor: "#fff",
+  },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 5 },
   refChip: {
     flexDirection: "row",
     maxWidth: "100%",
     alignItems: "center",
-    backgroundColor: "#eaf1ff",
+    backgroundColor: "#f0f6ff",
     borderWidth: 1,
-    borderColor: "#c9daf6",
-    borderRadius: 10,
+    borderColor: "#d8e5f6",
+    borderRadius: 13,
   },
   refOpen: {
-    minHeight: 38,
-    paddingHorizontal: 9,
+    minHeight: 44,
+    paddingHorizontal: 10,
     justifyContent: "center",
     flexShrink: 1,
   },
   refLabel: { fontSize: 12, color: C.blue, fontWeight: "600" },
   refRemove: {
-    width: 34,
-    minHeight: 38,
+    width: 44,
+    minHeight: 44,
     justifyContent: "center",
     alignItems: "center",
   },
   readOnly: {
-    padding: 13,
+    padding: 12,
+    marginHorizontal: 10,
+    marginBottom: 10,
+    borderRadius: 18,
     color: C.muted,
     fontSize: 12,
     backgroundColor: "#fff",

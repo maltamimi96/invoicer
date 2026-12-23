@@ -13,6 +13,7 @@ export type AccountData = {
     number: string;
     title: string;
     property_address: string | null;
+    cover?: string;
     status: string;
     scheduled_date: string | null;
     created_at?: string;
@@ -21,24 +22,33 @@ export type AccountData = {
   asOf: string;
 };
 
-// Only public logos from the configured Kirei storage origin. Never contact a URL supplied by another tenant.
-function logo(row: { logo_url?: string | null }, client: SupabaseClient) {
-  if (!row.logo_url) return {};
+// Only public assets from the configured Kirei storage origin. Never contact a URL supplied by another tenant.
+export function publicArtwork(
+  client: SupabaseClient,
+  value: unknown,
+  bucket: "logos" | "work-order-photos",
+) {
+  if (typeof value !== "string" || !value || value.length > 2048)
+    return undefined;
   try {
-    const asset = new URL(row.logo_url);
+    const asset = new URL(value);
     const folder = new URL(
-      client.storage.from("logos").getPublicUrl("asset").data.publicUrl,
+      client.storage.from(bucket).getPublicUrl("asset").data.publicUrl,
     );
     if (
       asset.protocol === "https:" &&
       asset.origin === folder.origin &&
-      asset.pathname.startsWith("/storage/v1/object/public/logos/") &&
+      asset.pathname.startsWith("/storage/v1/object/public/" + bucket + "/") &&
       !asset.username &&
       !asset.password
     )
-      return { logo_url: asset.href };
+      return asset.href;
   } catch {}
-  return {};
+  return undefined;
+}
+function logo(row: { logo_url?: string | null }, client: SupabaseClient) {
+  const logo_url = publicArtwork(client, row.logo_url, "logos");
+  return logo_url ? { logo_url } : {};
 }
 async function assertUser(client: SupabaseClient, userId: string) {
   const { data, error } = await client.auth.getUser();
@@ -111,7 +121,7 @@ export async function accountJobs(
   const { data } = await client
     .from("work_orders")
     .select(
-      "id,number,title,property_address,status,scheduled_date,assigned_to_profile_id,created_at,work_order_updates(content,created_at)",
+      "id,number,title,property_address,status,scheduled_date,assigned_to_profile_id,created_at,cover:photos->0->>url,work_order_updates(content,created_at)",
     )
     .eq("business_id", business.id)
     .eq("work_order_updates.business_id", business.id)
@@ -164,16 +174,21 @@ export async function accountJobs(
         scheduled_date,
         created_at,
         work_order_updates,
-      }) => ({
-        created_at,
-        latest: work_order_updates[0] ?? null,
-        title,
-        property_address,
-        id,
-        number,
-        status,
-        scheduled_date,
-      }),
+        cover,
+      }) => {
+        const image = publicArtwork(client, cover, "work-order-photos");
+        return {
+          created_at,
+          ...(image ? { cover: image } : {}),
+          latest: work_order_updates[0] ?? null,
+          title,
+          property_address,
+          id,
+          number,
+          status,
+          scheduled_date,
+        };
+      },
     ),
   };
 }

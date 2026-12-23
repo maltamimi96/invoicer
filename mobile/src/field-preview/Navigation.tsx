@@ -1,3 +1,9 @@
+import {
+  MessagesSquare,
+  BriefcaseBusiness,
+  CalendarDays,
+  LayoutGrid,
+} from "lucide-react-native";
 import React, { useState, useEffect } from "react";
 import {
   Keyboard,
@@ -58,6 +64,12 @@ export function Navigation({
   active: Tab;
   onChange: (t: Tab) => void;
 }) {
+  const icons = {
+    Chats: MessagesSquare,
+    Jobs: BriefcaseBusiness,
+    Schedule: CalendarDays,
+    More: LayoutGrid,
+  };
   const [keyboard, visible] = useState(Keyboard.isVisible());
 
   const { width, fontScale } = useWindowDimensions();
@@ -75,7 +87,8 @@ export function Navigation({
     <View accessibilityRole="tablist" style={s.dock}>
       {tabs.map((label) => {
         const selected = active === label,
-          color = selected ? "#b52919" : "#576c85";
+          color = selected ? "#095ddb" : "#343842",
+          Icon = icons[label];
         return (
           <Pressable
             key={label}
@@ -83,21 +96,13 @@ export function Navigation({
             accessibilityState={{ selected }}
             accessibilityLabel={label}
             onPress={() => onChange(label)}
-            style={({ pressed }) => [s.tab, pressed && s.pressed]}
+            style={({ pressed }) => [
+              s.tab,
+              selected && s.active,
+              pressed && s.pressed,
+            ]}
           >
-            {selected && (
-              <View
-                style={{
-                  position: "absolute",
-                  top: 0,
-                  width: 28,
-                  height: 3,
-                  backgroundColor: "#dc3e20",
-                  borderRadius: 2,
-                }}
-              />
-            )}
-            <KIcon name={label} color={color} />
+            <Icon color={color} size={22} strokeWidth={selected ? 2.2 : 1.85} />
             <Text
               numberOfLines={1}
               maxFontSizeMultiplier={1.4}
@@ -118,29 +123,32 @@ export function Navigation({
 }
 const s = StyleSheet.create({
   dock: {
-    backgroundColor: "white",
-    width: "100%",
-
+    backgroundColor: "#ffffff",
     alignSelf: "center",
+    width: "92%",
+    maxWidth: 520,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 10,
-    borderTopWidth: 1,
-    borderColor: "#e1e7ef",
-
-    shadowColor: "#102947",
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 9,
+    borderWidth: 1,
+    borderColor: "#e7e9ef",
+    borderRadius: 36,
+    padding: 5,
+    marginTop: 5,
+    marginBottom: 7,
+    shadowColor: "#0b1b3b",
+    shadowOpacity: 0.15,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 7,
   },
   tab: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
     gap: 3,
-    minHeight: 56,
+    minHeight: 53,
+    borderRadius: 28,
   },
-
-  pressed: { backgroundColor: "#d5e4f8" },
+  active: { backgroundColor: "#eaf2ff" },
+  pressed: { backgroundColor: "#dbe9fc" },
 });

@@ -61,7 +61,7 @@ const tones = {
   Direct: ["#12665e", "#def3ed"],
   Group: [red, "#ffebe5"],
 };
-const surfaces = { Job: "#f7faff", Group: "#fff7f3", Direct: "#f3fbf8" };
+
 function stamp(date?: string, time = false) {
   if (!date) return "";
   const d = new Date(date);
@@ -108,28 +108,34 @@ export function teamItem(staff: StaffThread): Item {
   };
 }
 export function Avatar({ item, size = 48 }: { item: Item; size?: number }) {
+  const uri = item.job?.cover ?? item.staff?.portrait;
+  const [error, failed] = useState<string>();
+  const [ink, backgroundColor] = tones[item.kind];
   const shape = {
     width: size,
     height: size,
-    borderRadius: item.kind === "Direct" ? size : 11,
+    borderRadius: size / 2,
+    backgroundColor,
   };
-  if (item.job)
+  if (uri && uri !== error)
     return (
       <Image
+        key={uri}
         accessible={false}
-        source={require("./roof.png")}
-        style={shape}
+        source={{ uri }}
         resizeMode="cover"
+        style={shape}
+        onError={() => failed(uri)}
       />
     );
   return (
-    <View style={[shape, s.center, { backgroundColor: tones[item.kind][1] }]}>
-      {item.staff?.kind === "group" ? (
-        <Users size={23} color={red} />
+    <View style={[shape, s.center]}>
+      {item.job ? (
+        <BriefcaseBusiness size={size * 0.47} color={ink} strokeWidth={1.8} />
+      ) : item.kind === "Group" ? (
+        <Users size={size * 0.5} color={ink} strokeWidth={1.8} />
       ) : (
-        <Text
-          style={{ fontSize: 16, fontWeight: "700", color: tones.Direct[0] }}
-        >
+        <Text style={{ fontSize: size * 0.36, fontWeight: "600", color: ink }}>
           {item.title
             .trim()
             .split(/\s+/)
@@ -261,31 +267,43 @@ export function Inbox({
   }
   return (
     <View style={s.inbox}>
-      <View
-        pointerEvents="none"
-        accessible={false}
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        style={StyleSheet.absoluteFillObject}
-      >
-        <View style={s.backdropBlue} />
-        <View style={s.backdropTeal} />
-      </View>
       <View style={s.toolbar}>
-        <Find
-          query={query}
-          change={(v) => {
-            reset();
-            search(v);
-          }}
-          hint={hint}
-        />
+        <View style={[s.row, { gap: 10 }]}>
+          <View style={{ flex: 1 }}>
+            {" "}
+            <Find
+              query={query}
+              change={(v) => {
+                reset();
+                search(v);
+              }}
+              hint={hint}
+            />
+          </View>
+          {chat && assistant && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Kirei Assistant"
+              onPress={assistant}
+              style={({ pressed }) => [
+                s.center,
+                s.assistant,
+                pressed && { opacity: 0.55 },
+              ]}
+            >
+              <Image
+                source={require("./mark.png")}
+                style={{ width: 25, height: 25 }}
+              />
+            </Pressable>
+          )}
+        </View>
         <ScrollView
           style={{ flexGrow: 0 }}
           horizontal
           showsHorizontalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ flexGrow: 1, gap: 5 }}
+          contentContainerStyle={{ flexGrow: 1, gap: 5, alignItems: "center" }}
         >
           {filters.map((f) => (
             <Pressable
@@ -296,28 +314,25 @@ export function Inbox({
                 reset();
                 select(f);
               }}
-              style={[
-                s.center,
-                {
-                  flexGrow: 1,
-                  minHeight: 44,
-                  paddingHorizontal: 9,
-                  borderRadius: 10,
-                  backgroundColor: f === filter ? navy : "#ffffff",
-                  borderWidth: 1,
-                  borderColor: f === filter ? navy : "#dce5f0",
-                },
-              ]}
+              style={[s.center, { flexGrow: 1, minHeight: 44 }]}
             >
-              <Text
-                style={{
-                  fontSize: 13,
-                  fontWeight: "700",
-                  color: f === filter ? "white" : "#455b73",
-                }}
+              <View
+                style={[
+                  s.filter,
+                  { backgroundColor: f === filter ? "#18191e" : "#f2f3f6" },
+                ]}
               >
-                {f}
-              </Text>
+                <Text
+                  style={{
+                    fontSize: 13,
+                    letterSpacing: -0.16,
+                    fontWeight: "600",
+                    color: f === filter ? "#fff" : "#575d68",
+                  }}
+                >
+                  {f}
+                </Text>
+              </View>
             </Pressable>
           ))}
         </ScrollView>
@@ -332,49 +347,8 @@ export function Inbox({
         onScroll={(e) => scroll(Math.max(e.nativeEvent.contentOffset.y, 0))}
         scrollEventThrottle={100}
         keyExtractor={(i) => i.id}
-        contentContainerStyle={{
-          padding: 14,
-          paddingTop: 12,
-          gap: 14,
-          paddingBottom: 24,
-        }}
+        contentContainerStyle={{ paddingBottom: 24 }}
         keyboardShouldPersistTaps="handled"
-        ListHeaderComponent={
-          chat && assistant ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={assistant}
-              style={[
-                s.row,
-                {
-                  backgroundColor: "#e5eeff",
-                  borderRadius: 16,
-                  borderWidth: 1,
-                  borderColor: "#cad9f5",
-                  minHeight: 60,
-                  paddingHorizontal: 15,
-                  gap: 12,
-                },
-              ]}
-            >
-              <Image
-                source={require("./mark.png")}
-                style={{ width: 32, height: 32 }}
-              />
-              <Text
-                style={{
-                  color: "#143e9e",
-                  fontWeight: "700",
-                  fontSize: 15,
-                  flex: 1,
-                }}
-              >
-                Kirei Assistant
-              </Text>
-              <ChevronRight size={17} color={muted} />
-            </Pressable>
-          ) : null
-        }
         ListEmptyComponent={
           <View style={{ padding: 20, gap: 8 }}>
             <Text style={s.title}>
@@ -413,15 +387,25 @@ export function Inbox({
             unread = chat && isUnread(i, p),
             job = i.job,
             [ink, bg] = tones[i.kind];
+          const when = job?.scheduled_date;
+          const schedule = when
+            ? stamp(when.length === 10 ? when + "T12:00:00" : when).replace(
+                / \d{4}$/,
+                "",
+              )
+            : "";
+          const participants =
+            i.staff?.kind === "group"
+              ? i.staff.participants.map((person) => person.name).join(", ")
+              : "";
+          const context = job
+            ? i.subtitle
+            : i.kind === "Group"
+              ? i.subtitle
+              : "";
           return (
             <View
-              style={[
-                s.tile,
-                {
-                  backgroundColor: p?.color || surfaces[i.kind],
-                  borderLeftColor: ink,
-                },
-              ]}
+              style={[s.tile, p?.color ? { backgroundColor: p.color } : null]}
             >
               <Pressable
                 accessibilityRole="button"
@@ -429,97 +413,43 @@ export function Inbox({
                 onPress={() => onOpen(i, chat ? "Chat" : "Overview")}
                 style={({ pressed }) => [
                   s.cardBody,
-                  pressed && { opacity: 0.72 },
+                  pressed && { backgroundColor: "#f3f5f9" },
                 ]}
               >
-                <View style={s.cardHeader}>
-                  <View>
-                    <Avatar item={i} size={56} />
-                    {unread && (
-                      <View accessibilityLabel="Unread" style={s.dot} />
-                    )}
-                  </View>
-                  <View style={s.cardHeading}>
-                    <View
-                      style={[
-                        s.row,
-                        {
-                          flexWrap: "wrap",
-                          paddingRight: privateNotes ? 0 : 24,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[s.kind, { color: ink, backgroundColor: bg }]}
-                      >
-                        {i.kind}
-                      </Text>
-                      {p?.pinned && (
-                        <View style={s.row}>
-                          <Pin color={ink} size={11} />
-                          <Text style={[s.pinLabel, { color: ink }]}>
-                            Pinned
-                          </Text>
-                        </View>
-                      )}
-                    </View>
+                <View style={{ marginTop: 2 }}>
+                  <Avatar item={i} size={62} />
+                  {unread && <View accessibilityLabel="Unread" style={s.dot} />}
+                </View>
+                <View style={s.cardHeading}>
+                  <View style={s.row}>
                     <Text numberOfLines={2} style={s.cardTitle}>
                       {i.title}
                     </Text>
-                    {!!i.subtitle && (
-                      <Text numberOfLines={2} style={s.meta}>
-                        {i.subtitle}
+                    {p?.pinned && (
+                      <Pin
+                        color={muted}
+                        size={13}
+                        accessibilityLabel="Pinned"
+                      />
+                    )}
+                    {!!i.activity && (
+                      <Text
+                        style={[
+                          s.time,
+                          unread && { color: blue, fontWeight: "700" },
+                        ]}
+                      >
+                        {stamp(i.activity, true)}
                       </Text>
                     )}
                   </View>
-                </View>
-                {job && (job.property_address || job.scheduled_date) && (
-                  <View style={s.details}>
-                    {!!job.property_address && (
-                      <View style={s.detailRow}>
-                        <MapPin size={14} color={ink} />
-                        <Text
-                          numberOfLines={2}
-                          style={[s.detailText, { flex: 1 }]}
-                        >
-                          {job.property_address}
-                        </Text>
-                      </View>
-                    )}
-                    {!!job.scheduled_date && (
-                      <View style={s.detailRow}>
-                        <CalendarDays size={14} color={ink} />
-                        <Text style={s.detailText}>
-                          Scheduled{" "}
-                          {stamp(
-                            job.scheduled_date.length === 10
-                              ? job.scheduled_date + "T12:00:00"
-                              : job.scheduled_date,
-                            false,
-                          )}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                )}
-                {!!i.staff?.participants.length && (
-                  <View style={s.detailRow}>
-                    <Users size={14} color={ink} />
-                    <Text numberOfLines={2} style={[s.detailText, { flex: 1 }]}>
-                      {i.staff.participants
-                        .map((person) => person.name)
-                        .join(" · ")}
-                    </Text>
-                  </View>
-                )}
-                {chat && (
-                  <View style={s.preview}>
+                  {chat && (
                     <Text
                       numberOfLines={2}
                       style={[
-                        s.previewText,
-                        unread && s.unreadPreview,
-                        !i.snippet && { color: muted },
+                        s.preview,
+                        !privateNotes && { paddingRight: 28 },
+                        unread && { color: navy, fontWeight: "600" },
                       ]}
                     >
                       {i.snippet ||
@@ -529,23 +459,48 @@ export function Inbox({
                             ? "No job updates yet"
                             : "No messages yet")}
                     </Text>
-                  </View>
-                )}
-                <View style={s.cardFooter}>
-                  <View style={s.footerLeft}>
-                    {unread && <Text style={s.unreadLabel}>Unread</Text>}
-                    {!!i.created && (
-                      <Text numberOfLines={1} style={s.foot}>
-                        Created {stamp(i.created)}
+                  )}
+                  <View style={[s.row, { paddingRight: 31, marginTop: 3 }]}>
+                    <View style={[s.tag, { backgroundColor: bg }]}>
+                      <Text style={[s.kind, { color: ink }]}>{i.kind}</Text>
+                    </View>
+                    {!!context && (
+                      <Text style={[s.meta, { flex: 1 }]} numberOfLines={1}>
+                        {context}
+                      </Text>
+                    )}
+                    {!context && !!i.created && (
+                      <Text style={s.meta} numberOfLines={1}>
+                        Since {stamp(i.created)}
                       </Text>
                     )}
                   </View>
-                  {!!i.snippet && (
-                    <Text style={s.activityTime}>
-                      {stamp(i.activity, true)}
+                  {!!job?.property_address && (
+                    <View style={s.row}>
+                      <MapPin size={13} color={muted} />
+                      <Text numberOfLines={1} style={[s.meta, { flex: 1 }]}>
+                        {job.property_address}
+                      </Text>
+                    </View>
+                  )}
+                  {!!participants && (
+                    <Text numberOfLines={1} style={s.meta}>
+                      {participants}
                     </Text>
                   )}
-                  {!chat && <ChevronRight size={16} color={ink} />}
+                  {!!context && (!!i.created || !!when) && (
+                    <View style={s.row}>
+                      {!!when && <CalendarDays size={13} color={ink} />}
+                      <Text numberOfLines={1} style={s.meta}>
+                        {[
+                          schedule,
+                          i.created ? "Created " + stamp(i.created) : "",
+                        ]
+                          .filter(Boolean)
+                          .join("  ·  ")}
+                      </Text>
+                    </View>
+                  )}
                 </View>
               </Pressable>
               {!privateNotes && (
@@ -553,18 +508,9 @@ export function Inbox({
                   accessibilityRole="button"
                   accessibilityLabel={"Options for " + i.title}
                   onPress={() => choose(i.id)}
-                  style={[
-                    s.center,
-                    {
-                      position: "absolute",
-                      right: 5,
-                      top: 6,
-                      width: 44,
-                      height: 44,
-                    },
-                  ]}
+                  style={[s.center, s.options]}
                 >
-                  <Ellipsis size={20} color={muted} />
+                  <Ellipsis size={19} color="#828995" />
                 </Pressable>
               )}
             </View>
@@ -706,7 +652,7 @@ export function Inbox({
                   style={[
                     s.defaultSwatch,
                     {
-                      backgroundColor: surfaces[current.kind],
+                      backgroundColor: "white",
                       borderColor: tones[current.kind][0],
                     },
                   ]}
@@ -726,108 +672,70 @@ export function Inbox({
   );
 }
 const s = StyleSheet.create({
-  inbox: { flex: 1, backgroundColor: "#edf2f8", overflow: "hidden" },
-  backdropBlue: {
-    position: "absolute",
-    width: 360,
-    height: 360,
-    borderRadius: 180,
-    top: -140,
-    right: -140,
-    backgroundColor: "#e0e9fa",
+  inbox: { flex: 1, backgroundColor: "white" },
+  toolbar: { gap: 5, paddingTop: 3, paddingHorizontal: 17, paddingBottom: 2 },
+  assistant: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "#eff3fa",
   },
-  backdropTeal: {
-    position: "absolute",
-    width: 320,
-    height: 420,
-    borderRadius: 160,
-    bottom: -120,
-    left: -220,
-    backgroundColor: "#e0eee9",
-    transform: [{ rotate: "-18deg" }],
-  },
-  toolbar: {
+  filter: {
+    width: "100%",
+    minHeight: 32,
     paddingHorizontal: 12,
-    paddingTop: 13,
-    paddingBottom: 12,
-    gap: 11,
-    backgroundColor: "#f5f8fc",
-    borderBottomWidth: 1,
-    borderBottomColor: "#dce5f0",
+    borderRadius: 18,
+    justifyContent: "center",
+    alignItems: "center",
   },
   cardBody: {
-    minHeight: 166,
-    paddingHorizontal: 15,
-    paddingVertical: 15,
-    gap: 12,
-  },
-  cardHeader: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  cardHeading: { flex: 1, minWidth: 0, gap: 5 },
-  cardTitle: {
-    fontSize: 18,
-    lineHeight: 24,
-    letterSpacing: -0.35,
-    fontWeight: "700",
-    color: navy,
-    paddingRight: 5,
-  },
-  kind: {
-    fontSize: 10,
-    lineHeight: 15,
-    fontWeight: "700",
-    letterSpacing: 0.2,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  pinLabel: { fontSize: 10, fontWeight: "600" },
-  details: { gap: 7 },
-  detailRow: { flexDirection: "row", alignItems: "flex-start", gap: 7 },
-  detailText: { fontSize: 12, lineHeight: 18, color: muted },
-  preview: { paddingTop: 10, borderTopWidth: 1, borderTopColor: "#16233910" },
-  previewText: { fontSize: 15, lineHeight: 22, fontWeight: "400", color: navy },
-  unreadPreview: { fontWeight: "700" },
-  cardFooter: {
     flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 8,
+    gap: 13,
+    paddingLeft: 17,
+    paddingRight: 18,
+    alignItems: "flex-start",
+    paddingTop: 16,
   },
-  footerLeft: {
+  cardHeading: {
     flex: 1,
     minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 7,
+    gap: 4,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: "#e4e6eb",
+    paddingBottom: 16,
   },
-  activityTime: {
-    fontSize: 11,
-    lineHeight: 16,
-    fontWeight: "600",
-    color: muted,
-  },
-  unreadLabel: {
-    color: red,
-    backgroundColor: "#ffe8e1",
-    borderRadius: 5,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    fontSize: 10,
+  cardTitle: {
+    flex: 1,
+    fontSize: 18,
+    lineHeight: 23,
+    letterSpacing: -0.45,
     fontWeight: "700",
+    color: "#111318",
   },
+  time: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: "#686d76",
+    fontVariant: ["tabular-nums"],
+  },
+  preview: {
+    fontSize: 15,
+    letterSpacing: -0.16,
+    lineHeight: 20,
+    color: "#545964",
+  },
+  tag: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 },
+  kind: { fontSize: 11, lineHeight: 16, fontWeight: "600" },
+  options: { position: "absolute", right: 6, top: 41, width: 44, height: 44 },
   defaultColour: { minHeight: 48, paddingVertical: 9, gap: 9, marginTop: 10 },
   defaultSwatch: { width: 24, height: 24, borderRadius: 7, borderWidth: 2 },
   row: { flexDirection: "row", alignItems: "center", gap: 6 },
   center: { alignItems: "center", justifyContent: "center" },
   search: {
-    backgroundColor: "#ffffff",
-    borderWidth: 1,
-    borderColor: "#dce5f2",
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    marginHorizontal: 4,
-    gap: 9,
+    backgroundColor: "#f2f3f6",
+    paddingHorizontal: 14,
+    borderRadius: 22,
+    gap: 8,
   },
   title: {
     fontSize: 16,
@@ -836,23 +744,12 @@ const s = StyleSheet.create({
     letterSpacing: -0.35,
     color: navy,
   },
-  meta: { fontSize: 12, lineHeight: 16, color: muted },
-  foot: { fontSize: 11, lineHeight: 16, color: muted },
-  tile: {
-    borderRadius: 20,
-    borderWidth: 1,
-    borderLeftWidth: 3,
-    borderColor: "#16233912",
-    shadowRadius: 8,
-    shadowOpacity: 0.045,
-    shadowOffset: { width: 0, height: 3 },
-    shadowColor: navy,
-    elevation: 1,
-  },
+  meta: { fontSize: 12, lineHeight: 17, color: "#686d76", flexShrink: 1 },
+  tile: { backgroundColor: "#fff" },
   dot: {
     position: "absolute",
-    top: -3,
-    right: -3,
+    top: 1,
+    right: 0,
     backgroundColor: red,
     width: 15,
     height: 15,
