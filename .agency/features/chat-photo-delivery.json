@@ -1,0 +1,12 @@
+{
+ "owner":"web-lead",
+ "outcome":"Send chat messages without waiting for the full workspace refresh and display recent private photos inline.",
+ "scope":"The Kirei field messenger on the internal iOS test channel only. Preserve upload limits, permissions, document handling and full-resolution originals.",
+ "risks":"Incorrect send status, duplicate downloads, network load, media after revocation, duplicate retry.",
+ "recovery":"Restore the previous internal update if necessary.",
+ "acceptance":{
+  "Show a pending photo while uploading, keep a retryable draft on failure, reconcile by real message ID and reuse the local image after confirmation.":["unit","typecheck","browser"],
+  "Automatically preview supported recent photos up to the existing 8 MiB cap. Bound traffic and keep PDFs manual. Handle retries and cleanup.":["unit","browser","bundle"],
+  "An active conversation responds to a matching authenticated alert and preserves delivery and read rules. Check both mobile packages and foreground and group contexts without touching live services.":["specs","guard","database","changed-lint","build","unit"]
+ }
+}

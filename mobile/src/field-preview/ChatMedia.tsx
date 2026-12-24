@@ -41,8 +41,15 @@ export type { LocalMedia } from "../../field-preview/messaging";
 import {
   maxAttachmentBytes as LIMIT,
   photoMetadata,
+  isPhoto,
 } from "../../field-preview/photo";
 const owned = new Set<string>();
+// Only reuse validation for the same object we wrote and read back. Picked
+// input, uploads and shared content still undergo full byte validation.
+const verifiedPhotos = new WeakSet<LocalMedia>();
+function readyPhoto(file: LocalMedia) {
+  return verifiedPhotos.has(file) && owned.has(file.uri);
+}
 // Only our app's randomised scratch copies, never a picker source or user file.
 export function clearChatCache() {
   try {
@@ -160,6 +167,7 @@ export async function saveMedia(
     target.create({ overwrite: false });
     target.write(new Uint8Array(bytes));
     await readMedia(result);
+    if (isPhoto(meta.mime)) verifiedPhotos.add(result);
     return result;
   } catch (e) {
     cleanupMedia(result);
@@ -473,7 +481,7 @@ export function MediaCard({
   file: LocalMedia;
   compact?: boolean;
 }) {
-  const [ready, setReady] = useState(false),
+  const [ready, setReady] = useState(() => readyPhoto(file)),
     [error, setError] = useState(""),
     [zoom, setZoom] = useState(false);
   const [scale, setScale] = useState(1);
@@ -481,16 +489,18 @@ export function MediaCard({
   const active = useRef(true);
   useEffect(() => {
     active.current = true;
-    setReady(false);
+    const verified = readyPhoto(file);
+    setReady(verified);
     setError("");
     let current = true;
-    void readMedia(file)
-      .then(() => {
-        if (current) setReady(true);
-      })
-      .catch((e) => {
-        if (current) setError(errorText(e));
-      });
+    if (!verified)
+      void readMedia(file)
+        .then(() => {
+          if (current) setReady(true);
+        })
+        .catch((e) => {
+          if (current) setError(errorText(e));
+        });
     const sub = AppState.addEventListener("change", (state) => {
       if (state !== "active") setZoom(false);
     });

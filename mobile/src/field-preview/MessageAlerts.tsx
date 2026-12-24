@@ -128,13 +128,13 @@ export default function MessageAlerts(props: AlertProps) {
     let acknowledged = new Set<string>();
     let alive = true,
       reading = false,
-      refreshAfterTap = false;
+      reloadPending = false;
     async function load() {
       if (reading || AppState.currentState !== "active") return;
       reading = true;
       try {
         const data = await api.alerts();
-        if (alive && !refreshAfterTap) {
+        if (alive && !reloadPending) {
           const ids = data.map((a) => a.id);
           const fresh = ids.filter((id) => !acknowledged.has(id));
           if (fresh.length && AppState.currentState === "active")
@@ -157,8 +157,8 @@ export default function MessageAlerts(props: AlertProps) {
         }
       } finally {
         reading = false;
-        if (alive && refreshAfterTap) {
-          refreshAfterTap = false;
+        if (alive && reloadPending) {
+          reloadPending = false;
           void load();
         }
       }
@@ -186,13 +186,15 @@ export default function MessageAlerts(props: AlertProps) {
       if (alive && typeof id === "string") {
         loaded(false);
         aim(id);
-        if (reading) refreshAfterTap = true;
+        if (reading) reloadPending = true;
         else void load();
       }
     }
-    const event = Notifications.addNotificationReceivedListener(
-      () => void load(),
-    );
+    const event = Notifications.addNotificationReceivedListener(() => {
+      // A push may arrive while the previous unread snapshot is in flight.
+      if (reading) reloadPending = true;
+      else void load();
+    });
     const tap = Notifications.addNotificationResponseReceivedListener(tapped);
     void Notifications.getLastNotificationResponseAsync()
       .then(tapped)

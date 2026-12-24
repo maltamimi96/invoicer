@@ -255,7 +255,22 @@ function Room({
               setOpeningChat(true);
               setData(chat);
             }
-          : undefined,
+          : silent && messaging && chatOpen.current
+            ? (chat) => {
+                // The scoped chat is ready before materials and tasks.
+                if (
+                  !alive.current ||
+                  version !== serial.current ||
+                  !chatOpen.current
+                )
+                  return;
+                setData((old) =>
+                  old && old.role === chat.role
+                    ? { ...old, messages: chat.messages }
+                    : old,
+                );
+              }
+            : undefined,
       );
       if (alive.current && version === serial.current) {
         if (silent && chatOpen.current && AppState.currentState === "active")

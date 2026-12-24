@@ -193,10 +193,90 @@ function BoundThread(props: BridgeProps) {
       [...extra, ...context.choices].map((c) => [c.kind + ":" + c.id, c]),
     ).values(),
   );
-  const rich = React.useMemo(
-    () => messages.map((m) => ({ ...m, ...details?.get(m.id) })),
-    [messages, details],
+  // The RPC returns the committed message ID. Keep the sender's own content
+  // visible until the authorised transcript and its file metadata catch up.
+  // Never use these echoes as pagination cursors or persist them as history.
+  const [sent, setSent] = useState<Message[]>([]);
+  const attached = useRef(true);
+  const syncing = useRef(false),
+    repeat = useRef(false);
+  React.useLayoutEffect(() => {
+    attached.current = true;
+    return () => {
+      attached.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!sent.length) return;
+    if (props.stale) {
+      setSent([]);
+      return;
+    }
+    if (past) return;
+    const remaining = sent.filter((m) => !details?.has(m.id));
+    if (remaining.length !== sent.length) setSent(remaining);
+  }, [details, sent, past, props.stale]);
+  const rich = React.useMemo(() => {
+    const pending = new Map(
+      (past || props.stale ? [] : sent).map((m) => [m.id, m]),
+    );
+    const rows = messages.map((m) => {
+      const ack = pending.get(m.id);
+      pending.delete(m.id);
+      return {
+        ...m,
+        ...(details?.get(m.id) ??
+          (ack && { file: ack.file, refs: ack.refs, reply_id: ack.reply_id })),
+      };
+    });
+    return [...rows, ...pending.values()].slice(-100);
+  }, [messages, details, sent, past, props.stale]);
+  async function reconcile() {
+    if (!attached.current || AppState.currentState !== "active") return;
+    if (syncing.current) {
+      repeat.current = true;
+      return;
+    }
+    syncing.current = true;
+    try {
+      do {
+        repeat.current = false;
+        await latest.current.refresh();
+      } while (
+        repeat.current &&
+        attached.current &&
+        AppState.currentState === "active" &&
+        !latest.current.stale
+      );
+    } finally {
+      syncing.current = false;
+    }
+  }
+  // Alerts have already passed the business and membership checks. Use them
+  // only as hints to reread this thread. They never advance the read receipt.
+  const alert = context.alerts?.find(
+    (a) => a.kind === target.kind && a.thread_id === target.id,
   );
+  const signalled = useRef("");
+  useEffect(() => {
+    if (
+      !alert ||
+      signalled.current === alert.id ||
+      !details ||
+      past ||
+      props.disabled ||
+      props.loading ||
+      AppState.currentState !== "active"
+    )
+      return;
+    signalled.current = alert.id;
+    if (
+      !live.some((m) => m.id === alert.message_id) &&
+      (!live.length ||
+        Date.parse(alert.created_at) >= Date.parse(live.at(-1)!.created_at))
+    )
+      void reconcile().catch(() => {});
+  }, [alert?.id, !!details, !!past, props.disabled, props.loading]);
   function openRef(c: Choice) {
     if (c.kind === "person") {
       setInfo(c);
@@ -277,12 +357,29 @@ function BoundThread(props: BridgeProps) {
           choices={choices}
           focusId={focused}
           requestId={api.requestId}
-          refresh={refresh}
+          refresh={reconcile}
           onDraft={props.onDraft}
           send={async (d, key) => {
-            await run(() => api.send(target, d, key));
-            if (past) toLatest();
-            await refresh();
+            const { id, file } = await run(() => api.send(target, d, key));
+            if (attached.current) {
+              if (past) toLatest();
+              const confirmed: Message = {
+                id,
+                file,
+                authorId: api.uid,
+                author: "You",
+                mine: true,
+                content: d.body.trim() || file?.name || "",
+                created_at: new Date().toISOString(),
+                refs: d.refs,
+                reply_id: d.replyId,
+              };
+              setSent((old) =>
+                [...old.filter((m) => m.id !== id), confirmed].slice(-100),
+              );
+              void reconcile().catch(() => {});
+            }
+            return id;
           }}
           react={async (id, emoji) => {
             await run(() => api.react(target, id, emoji));

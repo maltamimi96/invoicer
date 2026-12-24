@@ -1,7 +1,7 @@
 import { portraitAPI, thumbnail } from "./portraits.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { photoMetadata, maxAttachmentBytes } from "./photo.ts";
+import { photoMetadata, maxAttachmentBytes, recentMedia } from "./photo.ts";
 import { boundedLogo, staticLogo, maxLogoSize } from "./logo.ts";
 import { swipeIntent, swipeRelease } from "../src/field-preview/swipeRules.ts";
 import { accountBusinesses, accountJobs, publicArtwork } from "./access.ts";
@@ -389,4 +389,131 @@ test("status RPC transmits no draft, separates alert delivery and seen, rejects 
   const delayed = worker.status(target, req);
   active = false;
   await assert.rejects(delayed, /ACCESS/);
+});
+
+test("recent photo previews include gallery-size images and bound automatic transfers per window", () => {
+  const item = (mime, bytes) => ({ file: { mime, bytes } });
+  const jpeg = item("image/jpeg", maxAttachmentBytes);
+  const png = item("image/png", 4 * 1024 * 1024);
+  const voice = item("audio/mp4", 300);
+  const pdf = item("application/pdf", 500);
+  assert.deepEqual(recentMedia([voice, png, jpeg, pdf]), [jpeg, png]);
+  assert.deepEqual(recentMedia([jpeg, voice, pdf]), [jpeg, voice]);
+  assert.deepEqual(recentMedia([jpeg, ...Array(10).fill({})]), []);
+  assert.equal(recentMedia(Array(10).fill(item("image/jpeg", 150))).length, 3);
+  assert.deepEqual(
+    recentMedia([
+      item("image/jpeg", maxAttachmentBytes + 1),
+      item("image/png", 0),
+      item("audio/mp4", maxAttachmentBytes),
+      item("image/svg+xml", 40),
+      pdf,
+    ]),
+    [],
+  );
+});
+
+test("lost photo acknowledgement retries the same private object and uses the actual server message ID", async () => {
+  const file = {
+    ...photoMetadata(Uint8Array.of(255, 216, 255, 224).buffer, "Site.HEIC"),
+    uri: "file:///fixture",
+  };
+  const target = { kind: "staff", id: "group" };
+  const draft = { file, body: "Check this", refs: [] };
+  const uploads = [],
+    requests = [];
+  let saved;
+  const api = createMessaging(
+    {
+      storage: {
+        from: (b) => {
+          assert.equal(b, "field-chat");
+          return {
+            upload: async (path, bytes, options) => {
+              assert.equal(options.upsert, false);
+              uploads.push(path);
+              return {
+                error: uploads.length === 1 ? null : { statusCode: 409 },
+              };
+            },
+          };
+        },
+      },
+      rpc: async (name, args) => {
+        assert.equal(name, "field_send_message");
+        assert.equal(args.p_business_id, "biz");
+        requests.push(args);
+        if (!saved) {
+          saved = args;
+          throw Error("lost response");
+        }
+        assert.deepEqual(args, saved);
+        return { data: "server-message-id" };
+      },
+    },
+    "sender",
+    { id: "biz", role: "worker" },
+    () => true,
+    () => "",
+    { readMedia: async () => new ArrayBuffer(4) },
+  );
+  await assert.rejects(api.send(target, draft, "same-key"), /lost response/);
+  const result = await api.send(target, draft, "same-key");
+  assert.equal(result.id, "server-message-id");
+  assert.equal(result.file.path, "biz/staff/group/sender/same-key.jpg");
+  assert.equal(result.file.uri, undefined);
+  assert.equal(requests.length, 2);
+  assert.deepEqual(uploads, [result.file.path, result.file.path]);
+});
+
+test("private preview rejects the wrong business or thread, missing access, invalid lengths and late downloads", async () => {
+  let active = true;
+  const purged = [];
+  const obj = {
+    path: "biz/job/roof/sender/key.png",
+    name: "Roof.png",
+    mime: "image/png",
+    bytes: 8,
+  };
+  const t = { kind: "job", id: "roof" };
+  let loads = 0;
+  const api = createMessaging(
+    {
+      storage: {
+        from: () => ({
+          download: async () => {
+            loads++;
+            return { data: new Blob([new Uint8Array(8)]) };
+          },
+        }),
+      },
+    },
+    "self",
+    { id: "biz", role: "viewer" },
+    () => active,
+    () => "",
+    {
+      saveMedia: async () => {
+        active = false;
+        return { uri: "local" };
+      },
+      cleanupMedia: (f) => purged.push(f.uri),
+    },
+  );
+  await assert.rejects(
+    api.send(t, { file: obj, body: "", refs: [] }, "k"),
+    /ACCESS/,
+  );
+  await assert.rejects(
+    api.download(t, { ...obj, path: "other/job/roof/s/key.png" }),
+    /INVALID/,
+  );
+  await assert.rejects(api.download({ ...t, id: "second" }, obj), /INVALID/);
+  await assert.rejects(api.download(t, { ...obj, bytes: 8388609 }), /INVALID/);
+  assert.equal(loads, 0);
+  await assert.rejects(api.download(t, { ...obj, bytes: 9 }), /REQUEST/);
+  await assert.rejects(api.download(t, obj), /ACCESS/);
+  assert.deepEqual(purged, ["local"]);
+  await assert.rejects(api.download(t, obj), /ACCESS/);
+  assert.equal(loads, 2);
 });

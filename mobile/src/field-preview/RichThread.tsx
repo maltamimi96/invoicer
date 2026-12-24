@@ -1,3 +1,4 @@
+import { isPhoto, recentMedia } from "../../field-preview/photo";
 import { useTextOutbox } from "./useTextOutbox";
 import { useHeaderTools } from "./GlassHeader";
 import { useChatTones } from "./useChatTones";
@@ -15,6 +16,7 @@ import Animated, {
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Clipboard,
   Animated as Motion,
   Easing,
@@ -381,51 +383,111 @@ function Thread(p: RichProps) {
       }
     };
   }, []);
-  // Fetch only small, recent previews, serially. Private originals and larger
-  // attachments stay on demand. A denied preview never blocks text chat.
-  const recent = (p.history?.reading ? [] : p.messages)
-    .slice(-10)
-    .filter(
-      (m) =>
-        m.file &&
-        m.file.mime !== "application/pdf" &&
-        m.file.bytes <= 2 * 1024 * 1024,
-    )
-    .slice(-3);
+  const recent = recentMedia(p.messages);
   const previewKey = recent.map((m) => m.id).join("/");
+  const [previews, setPreviews] = useState<
+    Record<string, "loading" | "failed">
+  >({});
+  const [foreground, setForeground] = useState(
+    AppState.currentState === "active",
+  );
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) =>
+      setForeground(state === "active"),
+    );
+    return () => sub.remove();
+  }, []);
+  const sendingPhoto =
+    busy === "Sending" && file && isPhoto(file.mime) ? file : null;
+  // Keep a small per-thread file cache. A long photo conversation must not
+  // retain every original until the user leaves it.
+  const photos = useRef(new Map<string, LocalMedia>());
+  function remember(id: string, value: LocalMedia) {
+    const evicted: string[] = [];
+    if (isPhoto(value.mime)) {
+      const cache = photos.current;
+      const old = cache.get(id);
+      if (old && old.uri !== value.uri) dispose(old);
+      cache.delete(id);
+      cache.set(id, value);
+      let bytes = 0;
+      for (const [key, local] of [...cache].reverse()) {
+        bytes += local.bytes;
+        if (bytes <= 32 * 1024 * 1024 || preview?.uri === local.uri) continue;
+        cache.delete(key);
+        evicted.push(key);
+        dispose(local);
+      }
+      setPreviews((old) => {
+        const next = { ...old };
+        delete next[id];
+        return next;
+      });
+    }
+    setDownloads((old) => {
+      const next = { ...old, [id]: value };
+      for (const key of evicted) delete next[key];
+      return next;
+    });
+  }
   const pendingFiles = useRef(new Map<string, Promise<LocalMedia>>());
   function getFile(item: Message) {
+    const cached = photos.current.get(item.id);
+    if (cached) return Promise.resolve(cached);
     const pending = pendingFiles.current.get(item.id);
     if (pending) return pending;
+    if (AppState.currentState !== "active")
+      return Promise.reject(Error("CLOSED"));
+    if (isPhoto(item.file?.mime))
+      setPreviews((old) => ({ ...old, [item.id]: "loading" }));
     const work = p
       .download(item.file!)
       .then((value) => {
-        if (!mounted.current) {
+        if (!mounted.current || AppState.currentState !== "active") {
           cleanupMedia(value);
           throw Error("CLOSED");
         }
+        const local = photos.current.get(item.id);
+        if (local) {
+          cleanupMedia(value);
+          return local;
+        }
         owned.current.set(value.uri, value);
-        setDownloads((old) => ({ ...old, [item.id]: value }));
+        remember(item.id, value);
         return value;
+      })
+      .catch((error) => {
+        if (mounted.current && isPhoto(item.file?.mime))
+          setPreviews((old) => ({ ...old, [item.id]: "failed" }));
+        throw error;
       })
       .finally(() => pendingFiles.current.delete(item.id));
     pendingFiles.current.set(item.id, work);
     return work;
   }
   useEffect(() => {
-    if (p.disabled || p.loading) return;
+    if (p.disabled || p.loading || !foreground) return;
     let current = true;
     async function loadRecent() {
       for (const item of recent) {
         if (!current) return;
-        if (!downloads[item.id]) await getFile(item).catch(() => {});
+        // A fast confirmation can render the new row before the draft
+        // hands its local file to the cache. Resume after that handoff.
+        if (item.mine && sendingPhoto && isPhoto(item.file?.mime)) continue;
+        if (!downloads[item.id]) {
+          try {
+            await getFile(item);
+          } catch (e) {
+            if (e instanceof Error && e.message === "ACCESS") return;
+          }
+        }
       }
     }
     void loadRecent();
     return () => {
       current = false;
     };
-  }, [previewKey, p.disabled, p.loading]);
+  }, [previewKey, p.disabled, p.loading, foreground, !!sendingPhoto]);
   const blocked = p.disabled || p.loading || !!busy,
     writeBlocked = blocked || !p.writable || !outbox.ready,
     canType =
@@ -628,11 +690,16 @@ function Thread(p: RichProps) {
           );
           return;
         }
-        await p.send(draft, key);
+        follow.current = true;
+        const id = await p.send(draft, key);
+        if (!mounted.current) return;
+        // The sender already owns a verified private copy. Transfer it from
+        // the draft to the committed row rather than downloading it again.
+        if (isPhoto(file.mime)) remember(id, file);
+        else dispose(file);
         sentTone();
       }
       if (!mounted.current) return;
-      if (file) dispose(file);
       setBody("");
       setFile(undefined);
       setReplyId(undefined);
@@ -913,6 +980,33 @@ function Thread(p: RichProps) {
                     (downloads[item.id] &&
                     item.file.mime !== "application/pdf" ? (
                       <MediaCard file={downloads[item.id]} compact />
+                    ) : isPhoto(item.file.mime) ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          previews[item.id] === "loading"
+                            ? "Loading photo"
+                            : previews[item.id] === "failed"
+                              ? "Retry photo"
+                              : "Load photo"
+                        }
+                        disabled={blocked || previews[item.id] === "loading"}
+                        onPress={() => void getFile(item).catch(() => {})}
+                        style={s.photoPlaceholder}
+                      >
+                        {previews[item.id] === "loading" ? (
+                          <ActivityIndicator color={C.blue} />
+                        ) : (
+                          <Camera size={26} color={C.blue} />
+                        )}
+                        <Text style={s.attachmentTitle}>
+                          {previews[item.id] === "loading"
+                            ? "Loading photo…"
+                            : previews[item.id] === "failed"
+                              ? "Retry photo"
+                              : "Load photo"}
+                        </Text>
+                      </Pressable>
                     ) : (
                       <Pressable
                         accessibilityRole="button"
@@ -1026,6 +1120,7 @@ function Thread(p: RichProps) {
       writeBlocked,
       dark,
       downloads,
+      previews,
       highlight,
       prefs.stars,
       activity.receipts,
@@ -1154,10 +1249,34 @@ function Thread(p: RichProps) {
             onPress={() => goPage("older")}
           />
         )}
-        {!p.messages.length && !p.loading && (
-          <Text style={[s.empty, dark && s.white]}>No messages yet.</Text>
-        )}
+        {!p.messages.length &&
+          !p.loading &&
+          !sendingPhoto &&
+          !outbox.queue.length && (
+            <Text style={[s.empty, dark && s.white]}>No messages yet.</Text>
+          )}
         {rows}
+        {sendingPhoto && (
+          <View style={s.ownRow} testID="pending-photo">
+            <View style={[s.bubble, s.own, s.hasFile]}>
+              <MediaCard file={sendingPhoto} compact />
+              {!!body.trim() && (
+                <Text style={[s.body, s.white]}>{body.trim()}</Text>
+              )}
+              <View
+                style={[
+                  s.meta,
+                  { marginTop: 3, marginRight: 0, marginBottom: 3, gap: 5 },
+                ]}
+                accessible
+                accessibilityLabel="Sending photo"
+              >
+                <Clock color="#d6e0ed" size={14} />
+                <Text style={[s.time, s.white]}>Sending photo…</Text>
+              </View>
+            </View>
+          </View>
+        )}
         {p.history?.reading && (
           <Button
             label="Newer messages"
@@ -1242,7 +1361,7 @@ function Thread(p: RichProps) {
               </Pressable>
             </Animated.View>
           )}
-          {file && (
+          {file && !sendingPhoto && (
             <View style={s.draftFile}>
               <MediaCard file={file} compact />
               <Button
@@ -1952,6 +2071,14 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 22,
+  },
+  photoPlaceholder: {
+    height: 196,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 9,
+    backgroundColor: "#e8eef8",
   },
   attachment: {
     padding: 8,

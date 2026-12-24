@@ -28,3 +28,36 @@ export function photoMetadata(data: ArrayBuffer, original?: string | null) {
     name: (stem || "Photo") + "." + extension,
   };
 }
+
+export function isPhoto(mime?: string) {
+  return mime === "image/jpeg" || mime === "image/png";
+}
+
+// A photo may be larger than a voice-note preview. Prefer recent images,
+// including the newest full-sized one, without fetching an entire album.
+export function recentMedia<
+  T extends { file?: { mime: string; bytes: number } | null },
+>(rows: T[]) {
+  let remaining = 12 * 1024 * 1024;
+  const selected: T[] = [];
+  const recent = rows.slice(-10).reverse();
+  for (const photos of [true, false]) {
+    for (const row of recent) {
+      const file = row.file;
+      if (!file || (photos ? !isPhoto(file.mime) : file.mime !== "audio/mp4"))
+        continue;
+      const limit = photos ? maxAttachmentBytes : 2 * 1024 * 1024;
+      if (
+        !Number.isSafeInteger(file.bytes) ||
+        file.bytes < 1 ||
+        file.bytes > limit ||
+        file.bytes > remaining
+      )
+        continue;
+      remaining -= file.bytes;
+      selected.push(row);
+      if (selected.length === 3) return selected;
+    }
+  }
+  return selected;
+}

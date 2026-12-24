@@ -60,7 +60,7 @@ export type RichProps = {
   };
   requestId: () => string;
   refresh: () => Promise<void>;
-  send: (draft: Outgoing, key: string) => Promise<void>;
+  send: (draft: Outgoing, key: string) => Promise<string>;
   forward: (msg: Message, to: Destination, key: string) => Promise<void>;
   react: (id: string, emoji: string | null) => Promise<void>;
   download: (file: Attachment) => Promise<LocalMedia>;
@@ -95,6 +95,7 @@ type MediaIO = {
 };
 export type Messaging = ReturnType<typeof createMessaging>;
 export type MessagingContext = {
+  alerts?: ChatAlert[];
   recent?: import("./recentText").RecentText;
   api: Messaging;
   purge?: (target: Target) => void;
@@ -253,6 +254,7 @@ export function createMessaging(
       true,
     );
     if (typeof result !== "string" || !result) throw Error("REQUEST");
+    return { id: result, file };
   }
   return {
     uid,

@@ -402,6 +402,7 @@ function Workspace({
   const messaging: ThreadConfig | undefined = integration
     ? {
         api: integration.api,
+        alerts,
         recent,
         purge: (target) => {
           recent?.forget(target);
