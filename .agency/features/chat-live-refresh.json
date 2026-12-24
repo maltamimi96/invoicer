@@ -1,9 +1,9 @@
 {
  "owner":"web-lead",
  "outcome":"Receive new foreground messages without push or receipts and restore the current chat after verified login.",
- "scope":"Local field messenger only. No live writes, backend migration, public push or distribution.",
+ "scope":"Internal field messenger only. No live testing, backend migration, web deployment or public app distribution.",
  "risks":"Stale workspaces, cross-account access, excess reads, overlapping refreshes and misleading phone registration.",
- "recovery":"Keep the previous internal field version. Revert this local chat-only change.",
+ "recovery":"Restore the previous internal update following approval.",
  "acceptance":{
   "When receipts and push are unavailable, a visible job, direct or group conversation checks a scoped latest ID within two seconds in normal operation. No overlapping requests, background polling, or invented read receipts.":["unit","typecheck","browser"],
   "Reuse only fresh business checks during startup. Restore no transcript or credentials from a previous workspace. Preserve MFA, lock, expiry, cancellation and role restrictions.":["database","unit","browser","guard"],
