@@ -58,6 +58,56 @@ export function useActivity(p: RichProps, covered: boolean) {
       clearSignal();
       if (alive) show((prev) => (prev.length ? [] : prev));
     };
+    let failures = 0,
+      retryAt = 0,
+      nextProbe = 0,
+      lastStatus = 0;
+    function checkLatest(next?: string | null) {
+      if (
+        !next ||
+        refreshing ||
+        props.current.history?.reading ||
+        props.current.messages.some((m) => m.id === next)
+      )
+        return;
+      refreshing = next;
+      void props.current
+        .refresh()
+        .catch(() => {})
+        .finally(() => {
+          refreshing = "";
+        });
+    }
+    // An older backend may have chat but no receipt/typing RPC. This must
+    // never leave the active conversation dependent on push or unread alerts.
+    async function probe(valid: () => boolean) {
+      const current = props.current;
+      if (
+        !valid() ||
+        current.history?.reading ||
+        current.loading ||
+        refreshing ||
+        Date.now() < nextProbe ||
+        Date.now() < retryAt
+      )
+        return;
+      nextProbe = Date.now() + 1000;
+      try {
+        const next = await current.latestId();
+        if (!valid()) return;
+        failures = 0;
+        checkLatest(next);
+      } catch (e) {
+        if (!valid()) return;
+        if (e instanceof Error && e.message === "ACCESS") {
+          pause();
+          props.current.lostAccess();
+          return;
+        }
+        retryAt =
+          Date.now() + Math.min(15000, 1200 * 2 ** Math.min(++failures, 4));
+      }
+    }
     async function sync() {
       if (!active()) return;
       if (busy) {
@@ -76,7 +126,10 @@ export function useActivity(p: RichProps, covered: boolean) {
           .catch(() => unread.forEach((id) => read.delete(id)));
       }
       try {
-        if (unavailable) return;
+        if (unavailable) {
+          await probe(valid);
+          return;
+        }
         const arrived = current.messages
           .filter((m) => !m.mine && !delivered.has(m.id))
           .map((m) => m.id);
@@ -89,6 +142,7 @@ export function useActivity(p: RichProps, covered: boolean) {
           lastBeat = Date.now();
         }
         const mine = current.messages.filter((m) => m.mine).map((m) => m.id);
+        lastStatus = Date.now();
         const result = await current.status({
           mine,
           delivered: arrived,
@@ -122,22 +176,8 @@ export function useActivity(p: RichProps, covered: boolean) {
             return prev;
           return new Map(result.receipts.map((r) => [r.id, r]));
         });
-        // Refresh the full, permission-checked source only on a new message.
-        const next = result.latest_id;
-        if (
-          next &&
-          !props.current.history?.reading &&
-          next !== refreshing &&
-          !props.current.messages.some((m) => m.id === next)
-        ) {
-          refreshing = next;
-          void props.current
-            .refresh()
-            .catch(() => {})
-            .finally(() => {
-              refreshing = "";
-            });
-        }
+        checkLatest(result.latest_id);
+        failures = 0;
       } catch (error) {
         if (!valid()) return;
         if (error instanceof Error && error.message === "ACCESS") {
@@ -145,6 +185,10 @@ export function useActivity(p: RichProps, covered: boolean) {
           props.current.lostAccess();
         } else if (error instanceof Error && error.message === "UNAVAILABLE") {
           unavailable = true;
+          await probe(valid);
+        } else {
+          // A temporarily unhealthy receipt service must not block reading.
+          await probe(valid);
         }
       } finally {
         busy = false;
@@ -209,8 +253,13 @@ export function useActivity(p: RichProps, covered: boolean) {
       void sync();
     });
     const timer = setInterval(() => {
-      if (!unavailable || visible.some((id) => !read.has(id))) void sync();
-    }, 2600);
+      if (
+        unavailable ||
+        Date.now() - lastStatus >= 2400 ||
+        visible.some((id) => !read.has(id))
+      )
+        void sync();
+    }, 1250);
     return () => {
       alive = false;
       pause();

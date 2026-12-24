@@ -517,3 +517,87 @@ test("private preview rejects the wrong business or thread, missing access, inva
   await assert.rejects(api.download(t, obj), /ACCESS/);
   assert.equal(loads, 2);
 });
+
+test("foreground checks read only one scoped ID, independent of push, typing or receipts", async () => {
+  for (const kind of ["job", "staff"]) {
+    const calls = [];
+    const query = {
+      from(t) {
+        calls.push(t);
+        return this;
+      },
+      select(s) {
+        calls.push(s);
+        return this;
+      },
+      eq(k, v) {
+        calls.push([k, v]);
+        return this;
+      },
+      order(k, o) {
+        calls.push([k, o.ascending]);
+        return this;
+      },
+      limit(n) {
+        calls.push(n);
+        return { data: [{ id: "new" }] };
+      },
+    };
+    const api = createMessaging(
+      query,
+      "self",
+      { id: "biz", role: "viewer" },
+      () => true,
+      () => "",
+      {},
+    );
+    assert.equal(await api.latestId({ kind, id: "visible" }), "new");
+    assert.deepEqual(calls, [
+      kind === "job" ? "work_order_updates" : "staff_conversation_messages",
+      "id",
+      ["business_id", "biz"],
+      [kind === "job" ? "work_order_id" : "conversation_id", "visible"],
+      ["created_at", false],
+      ["id", true],
+      1,
+    ]);
+  }
+});
+test("foreground checks discard late IDs and propagate revoked access", async () => {
+  let live = true;
+  const target = { kind: "staff", id: "t" };
+  const query = {
+    from() {
+      return this;
+    },
+    select() {
+      return this;
+    },
+    eq() {
+      return this;
+    },
+    order() {
+      return this;
+    },
+    limit() {
+      return { data: [], error: { code: "42501" } };
+    },
+  };
+  const api = createMessaging(
+    query,
+    "self",
+    { id: "biz", role: "worker" },
+    () => live,
+    () => "",
+    {},
+  );
+  await assert.rejects(api.latestId(target), /ACCESS/);
+  query.limit = () => ({ data: [] });
+  assert.equal(await api.latestId(target), null);
+  query.limit = () => ({ data: [{}] });
+  await assert.rejects(api.latestId(target), /REQUEST/);
+  query.limit = () => ({ data: [{ id: "private" }] });
+  const late = api.latestId(target);
+  live = false;
+  await assert.rejects(late, /ACCESS/);
+});

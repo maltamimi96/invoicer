@@ -8,6 +8,7 @@ import {
   Platform,
   StyleSheet,
   Alert,
+  Linking,
 } from "react-native";
 import { ChevronRight, X } from "lucide-react-native";
 import * as Notifications from "expo-notifications";
@@ -111,6 +112,16 @@ export default function MessageAlerts(props: AlertProps) {
     [failed, fail] = useState(false),
     [busy, wait] = useState(false),
     [on, enabled] = useState(false);
+  const [checked, setChecked] = useState(false);
+  const [dismissed, dismiss] = useState(false);
+  const [incoming, announce] = useState<ChatAlert | null>(null);
+  const prior = useRef<Set<string> | null>(null);
+  const receiptsSupported = useRef(true);
+  useEffect(() => {
+    if (!incoming) return;
+    const t = setTimeout(() => announce(null), 3500);
+    return () => clearTimeout(t);
+  }, [incoming]);
   const [tick, reload] = useState(0);
   const [focus, aim] = useState<string | null>(null);
   const newest = useRef(props);
@@ -126,6 +137,7 @@ export default function MessageAlerts(props: AlertProps) {
     // A fetched envelope reached this signed-in app. Push-provider success
     // alone says nothing about a recipient device. Never advance Seen here.
     let acknowledged = new Set<string>();
+    let failures = 0;
     let alive = true,
       reading = false,
       reloadPending = false;
@@ -134,23 +146,58 @@ export default function MessageAlerts(props: AlertProps) {
       reading = true;
       try {
         const data = await api.alerts();
-        if (alive && !reloadPending) {
+        if (alive && AppState.currentState === "active" && !reloadPending) {
+          failures = 0;
           const ids = data.map((a) => a.id);
           const fresh = ids.filter((id) => !acknowledged.has(id));
-          if (fresh.length && AppState.currentState === "active")
+          if (
+            fresh.length &&
+            receiptsSupported.current &&
+            AppState.currentState === "active"
+          )
             void api
               .delivered(fresh)
               .then(() => {
                 if (alive) acknowledged = new Set(ids);
               })
-              .catch(() => {});
-          set(data);
-          newest.current.onAlerts(data);
+              .catch((error) => {
+                if (
+                  alive &&
+                  error instanceof Error &&
+                  error.message === "UNAVAILABLE"
+                )
+                  receiptsSupported.current = false;
+              });
+          const previous = prior.current;
+          const next = data.find(
+            (row) =>
+              !previous?.has(row.id) &&
+              !newest.current.readIds.has(row.message_id),
+          );
+          const open = newest.current.activeThread;
+          if (
+            previous &&
+            next &&
+            !newest.current.hidden &&
+            (open?.kind !== next.kind || open.id !== next.thread_id)
+          )
+            announce(next);
+          if (
+            !previous ||
+            previous.size !== ids.length ||
+            ids.some((id) => !previous.has(id))
+          ) {
+            set(data);
+            newest.current.onAlerts(data);
+          }
+          prior.current = new Set(ids);
           fail(false);
           loaded(true);
         }
       } catch {
-        if (alive) {
+        if (alive && AppState.currentState === "active") {
+          failures++;
+          prior.current = null;
           set([]);
           newest.current.onAlerts([]);
           fail(true);
@@ -164,23 +211,46 @@ export default function MessageAlerts(props: AlertProps) {
       }
     }
     void load();
-    void serialize(async () => {
-      const s = await registration();
-      if (!alive || s?.uid !== api.uid) return;
-      if (s.pending) {
-        await api.device(s.token, false);
-        await SecureStore.deleteItemAsync(tokenKey);
-        if (alive) enabled(false);
-      } else if (s.business === api.businessId) {
-        const permissions = await Notifications.getPermissionsAsync();
-        if (alive)
-          enabled(
-            permissions.granted &&
-              Date.now() - (s.registeredAt || 0) < 30 * 86400000,
-          );
-      }
-    }).catch(() => {});
-    const timer = setInterval(load, 20000);
+    const registrationCheck = () =>
+      serialize(async () => {
+        const s = await registration();
+        if (!alive) return;
+        if (!s || s.uid !== api.uid) {
+          enabled(false);
+          return;
+        }
+        if (s.pending) {
+          await api.device(s.token, false);
+          await SecureStore.deleteItemAsync(tokenKey);
+          if (alive) enabled(false);
+        } else if (s.business !== api.businessId) {
+          enabled(false);
+        } else {
+          const permissions = await Notifications.getPermissionsAsync();
+          if (alive)
+            enabled(
+              permissions.granted &&
+                Date.now() - (s.registeredAt || 0) < 30 * 86400000,
+            );
+        }
+      })
+        .catch(() => {})
+        .finally(() => {
+          if (alive) setChecked(true);
+        });
+    void registrationCheck();
+    let timer: ReturnType<typeof setTimeout>;
+    function schedule() {
+      const interval = newest.current.inbox ? 3500 : 10000;
+      timer = setTimeout(
+        async () => {
+          await load();
+          if (alive) schedule();
+        },
+        Math.min(30000, interval * 2 ** Math.min(3, failures)),
+      );
+    }
+    schedule();
     function tapped(response: Notifications.NotificationResponse | null) {
       const id = response?.notification.request.content.data?.fieldAlert;
       if (alive && typeof id === "string") {
@@ -200,11 +270,15 @@ export default function MessageAlerts(props: AlertProps) {
       .then(tapped)
       .catch(() => {});
     const state = AppState.addEventListener("change", (s) => {
-      if (s === "active") void load();
+      if (s === "active") {
+        if (reading) reloadPending = true;
+        else void load();
+        void registrationCheck();
+      } else announce(null);
     });
     return () => {
       alive = false;
-      clearInterval(timer);
+      clearTimeout(timer);
       event.remove();
       tap.remove();
       state.remove();
@@ -250,12 +324,25 @@ export default function MessageAlerts(props: AlertProps) {
         } else await enable(api);
       });
       enabled(!on);
+      dismiss(true);
     } catch (e) {
+      if (e instanceof Error && e.message === "PERMISSION") {
+        Alert.alert(
+          "Phone alerts are off",
+          "Allow notifications in Settings, then enable phone alerts in Kirei.",
+          [
+            { text: "Cancel", style: "cancel" },
+            {
+              text: "Open Settings",
+              onPress: () => void Linking.openSettings().catch(() => {}),
+            },
+          ],
+        );
+        return;
+      }
       Alert.alert(
         "Notification settings unchanged",
-        e instanceof Error && e.message === "PERMISSION"
-          ? "Allow notifications in phone settings. You can still check messages here."
-          : "Could not update this device. Check your connection and try again.",
+        "Could not update this device. Check your connection and try again.",
       );
     } finally {
       wait(false);
@@ -263,6 +350,52 @@ export default function MessageAlerts(props: AlertProps) {
   }
   return (
     <>
+      {props.inbox && checked && !on && !dismissed && !visible && (
+        <View style={s.prompt}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => show(true)}
+            style={{ flex: 1, minHeight: 44, justifyContent: "center" }}
+          >
+            <Text style={{ color: "#92c4ff", fontWeight: "600", fontSize: 14 }}>
+              Enable phone alerts for this business
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss phone alert reminder"
+            style={s.icon}
+            onPress={() => dismiss(true)}
+          >
+            <X size={17} color="#b7c5d6" />
+          </Pressable>
+        </View>
+      )}
+      {incoming &&
+        !visible &&
+        !hidden &&
+        !readIds.has(incoming.message_id) &&
+        alerts.some((a) => a.id === incoming.id) &&
+        (props.activeThread?.kind !== incoming.kind ||
+          props.activeThread.id !== incoming.thread_id) && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLiveRegion="polite"
+            style={s.banner}
+            onPress={() => {
+              announce(null);
+              visit(incoming);
+            }}
+          >
+            <Text
+              numberOfLines={1}
+              style={{ color: "white", fontWeight: "600" }}
+            >
+              {recipient(incoming)?.label || "Kirei"} · New message
+            </Text>
+          </Pressable>
+        )}
       {visible && (
         <PrivateSheet
           transparent
@@ -359,6 +492,26 @@ export default function MessageAlerts(props: AlertProps) {
   );
 }
 const s = StyleSheet.create({
+  prompt: {
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingLeft: 17,
+    paddingRight: 6,
+    backgroundColor: "#132235",
+  },
+  banner: {
+    position: "absolute",
+    zIndex: 15,
+    top: 64,
+    left: 12,
+    right: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    backgroundColor: "#24344a",
+    borderRadius: 18,
+    elevation: 6,
+  },
   icon: {
     width: 44,
     height: 44,

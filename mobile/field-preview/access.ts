@@ -52,11 +52,12 @@ function logo(row: { logo_url?: string | null }, client: SupabaseClient) {
 }
 async function assertUser(client: SupabaseClient, userId: string) {
   const { data, error } = await client.auth.getUser();
-  if (error || !userId || data.user?.id !== userId)
-    throw Error("Sign in again");
+  if (error) throw error;
+  if (!userId || data.user?.id !== userId) throw Error("Sign in again");
   if (data.user.factors?.some((f) => f.status === "verified")) {
     const level = await client.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (level.error || level.data.currentLevel !== "aal2")
+    if (level.error) throw level.error;
+    if (level.data.currentLevel !== "aal2")
       throw Error("Second factor required");
   }
 }
@@ -102,8 +103,8 @@ export async function accountBusinesses(
   client: SupabaseClient,
   userId: string,
 ): Promise<Business[]> {
-  await assertUser(client, userId);
-  const [owned, links] = await Promise.all([
+  const [, owned, links] = await Promise.all([
+    assertUser(client, userId),
     client
       .from("businesses")
       .select("id,name,logo_url")
@@ -147,10 +148,15 @@ export async function accountJobs(
   client: SupabaseClient,
   userId: string,
   businessId: string,
+  selected?: Business,
 ): Promise<AccountData> {
-  const business = (await accountBusinesses(client, userId)).find(
-    (b) => b.id === businessId,
-  );
+  // A selected workspace avoids enumerating every membership again, but its
+  // identity, MFA and exact current role are always independently revalidated.
+  if (selected && selected.id !== businessId) throw Error("ACCESS");
+  if (selected) await chatBusiness(client, userId, selected);
+  const business =
+    selected ||
+    (await accountBusinesses(client, userId)).find((b) => b.id === businessId);
   if (!business) throw Error("Access unavailable");
   // Database RLS restricts both direct and multi-worker assignments. Verify again
   // against the caller's profiles before rendering any worker data.

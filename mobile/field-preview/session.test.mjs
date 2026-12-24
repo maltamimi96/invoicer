@@ -287,3 +287,187 @@ test("interrupted biometric refresh allows one fresh unlock after invalidation",
   assert.equal(auto.take(eligible), true);
   assert.equal(auto.take(eligible), false);
 });
+
+test("biometric replacement failure preserves the previous protected token", async () => {
+  const { v, store, g, data } = setup();
+  await v.save("old", g.begin());
+  const put = store.put;
+  store.put = async (k, value) => {
+    if (k === tokenKey) throw Error("locked");
+    return put(k, value);
+  };
+  await assert.rejects(v.save("rotated", g.begin()), /locked/);
+  assert.equal(data.get(tokenKey), "old");
+  assert.equal(await v.enabled(), true);
+  store.put = put;
+  await v.save("rotated", g.begin());
+  assert.equal(await v.unlock(), "rotated");
+});
+
+test("transient session failures retry once; authorization and MFA failures never retry", async () => {
+  const { retrySession } = await import("./session.ts");
+  let attempts = 0;
+  assert.equal(
+    await retrySession(
+      async () => {
+        if (++attempts === 1)
+          throw Object.assign(Error("offline"), {
+            name: "AuthRetryableFetchError",
+          });
+        return "session";
+      },
+      () => true,
+      async () => {},
+    ),
+    "session",
+  );
+  assert.equal(attempts, 2);
+  for (const message of [
+    "ACCESS",
+    "Second factor required",
+    "Invalid credentials",
+  ]) {
+    attempts = 0;
+    await assert.rejects(
+      retrySession(
+        async () => {
+          attempts++;
+          throw Error(message);
+        },
+        () => true,
+        async () => {},
+      ),
+    );
+    assert.equal(attempts, 1);
+  }
+  attempts = 0;
+  await assert.rejects(
+    retrySession(
+      async () => {
+        attempts++;
+        throw Error("Network request failed");
+      },
+      () => true,
+      async () => {},
+    ),
+  );
+  assert.equal(attempts, 2);
+});
+
+test("logout or background invalidation prevents a delayed session retry", async () => {
+  const { retrySession } = await import("./session.ts");
+  let attempts = 0,
+    valid = true;
+  await assert.rejects(
+    retrySession(
+      async () => {
+        attempts++;
+        throw Error("Failed to fetch");
+      },
+      () => valid,
+      async () => {
+        valid = false;
+      },
+    ),
+  );
+  assert.equal(attempts, 1);
+});
+
+test("startup overlaps identity and membership reads without releasing unverified businesses", async () => {
+  const { accountBusinesses } = await import("./access.ts");
+  const calls = [];
+  let release;
+  const identity = new Promise((resolve) => {
+    release = resolve;
+  });
+  const client = {
+    auth: {
+      getUser: () => {
+        calls.push("identity");
+        return identity;
+      },
+    },
+    from(table) {
+      const q = {
+        select() {
+          return q;
+        },
+        eq() {
+          return q;
+        },
+        throwOnError() {
+          calls.push(table);
+          return Promise.resolve({ data: [] });
+        },
+      };
+      return q;
+    },
+  };
+  let settled = false;
+  const pending = accountBusinesses(client, "synthetic-user").then((v) => {
+    settled = true;
+    return v;
+  });
+  await Promise.resolve();
+  assert.deepEqual(calls, ["identity", "businesses", "business_members"]);
+  assert.equal(settled, false);
+  release({ data: { user: { id: "synthetic-user" } }, error: null });
+  assert.deepEqual(await pending, []);
+});
+
+test("selected workspace avoids enumeration but rejects a newly changed role", async () => {
+  const { accountJobs } = await import("./access.ts");
+  const calls = [];
+  const client = {
+    auth: {
+      getUser: async () => ({ data: { user: { id: "synthetic-user" } } }),
+    },
+    from(table) {
+      calls.push(table);
+      const q = {
+        select() {
+          return q;
+        },
+        eq() {
+          return q;
+        },
+        maybeSingle() {
+          return q;
+        },
+        throwOnError() {
+          return Promise.resolve({
+            data:
+              table === "businesses"
+                ? { id: "business", user_id: "other" }
+                : [{ role: "viewer" }],
+          });
+        },
+      };
+      return q;
+    },
+  };
+  await assert.rejects(
+    accountJobs(client, "synthetic-user", "business", {
+      id: "business",
+      role: "admin",
+      name: "Synthetic",
+    }),
+    /ACCESS/,
+  );
+  assert.deepEqual(calls, ["businesses", "business_members"]);
+});
+
+test("iOS rotation recreates a protected item instead of triggering update authentication", async () => {
+  const { store, data } = setup();
+  const put = store.put;
+  store.put = async (k, value) => {
+    if (k === tokenKey) assert.equal(data.has(tokenKey), false);
+    await put(k, value);
+  };
+  const ios = vault(store, { removeBeforeWrite: true });
+  await ios.save("old", () => true);
+  await ios.save("rotated", () => true);
+  assert.equal(await ios.unlock(), "rotated");
+  await ios.clear();
+  assert.equal(data.size, 0);
+});

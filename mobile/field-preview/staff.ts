@@ -204,10 +204,13 @@ export function staffAPI(
       // One fresh identity/role check per opening. History still rechecks
       // conversation visibility after fetching the participant-scoped rows.
       active();
-      const company = await chatBusiness(client, userId, business);
-      active();
+      // Overlap only the selected conversation's RLS-protected history
+      // with verification. Never publish it before both checks complete.
       const result = await Promise.all([
-        directory(company.user_id),
+        chatBusiness(client, userId, business).then((company) => {
+          active();
+          return directory(company.user_id);
+        }),
         history(id),
       ]);
       active();

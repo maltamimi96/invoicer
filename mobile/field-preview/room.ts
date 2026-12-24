@@ -128,16 +128,17 @@ export function jobRoom(
   }
   async function context(id: string) {
     active();
-    const company = await chatBusiness(client, uid, business);
-    active();
+    const verified = chatBusiness(client, uid, business);
     const role = business.role;
     const manager = isManager(role);
     const [
+      company,
       { data: row },
       { data: links },
       { data: profiles },
       { data: members },
     ] = await Promise.all([
+      verified,
       client
         .from("work_orders")
         .select(
@@ -160,12 +161,15 @@ export function jobRoom(
         .eq("is_active", true)
         .throwOnError(),
       manager
-        ? client
-            .from("business_members")
-            .select("user_id,email,role")
-            .eq("business_id", bid)
-            .eq("status", "active")
-            .throwOnError()
+        ? verified.then(() => {
+            active();
+            return client
+              .from("business_members")
+              .select("user_id,email,role")
+              .eq("business_id", bid)
+              .eq("status", "active")
+              .throwOnError();
+          })
         : { data: [] },
     ]);
     active();

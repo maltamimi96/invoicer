@@ -66,3 +66,6 @@ For quick repeat opens show a noninteractive preview of the last ten short text 
 ### Chat photo delivery
 
 Keep selected media private and thread-scoped. Treat the send RPC's returned ID as confirmation only, never as delivery or read. Use verified alerts to wake the open conversation. Reconcile with normal authorised reads. Limit automatic photo downloads and retain on-demand access for documents and older items.
+
+### Foreground chat refresh
+Status and phone alerts are optional signals. When status is unavailable, check only the newest authorized message ID in the visible conversation. Use the normal scoped refresh before showing content. Never use local navigation memory to grant access or unlock a workspace.

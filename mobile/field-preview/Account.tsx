@@ -46,6 +46,8 @@ import {
 } from "./access";
 import {
   automaticUnlock,
+  retrySession,
+  transientSessionError,
   businessMemory,
   generation,
   tokenKey,
@@ -64,7 +66,7 @@ const deviceStore = {
   put: (k: string, v: string) => SecureStore.setItemAsync(k, v, options(k)),
   remove: (k: string) => SecureStore.deleteItemAsync(k, options(k)),
 };
-const safe = vault(deviceStore);
+const safe = vault(deviceStore, { removeBeforeWrite: Platform.OS === "ios" });
 const lastBusiness = businessMemory(deviceStore);
 const bioLabel = Platform.OS === "ios" ? "Face ID or Touch ID" : "biometrics";
 type Connection = {
@@ -97,6 +99,14 @@ function Gate({ url, publicKey }: Config) {
   const [factor, challenge] = useState(""),
     [code, enter] = useState("");
   const connection = useRef<Connection | null>(null);
+  const resumeChat = useRef<{
+    uid: string;
+    businessId: string;
+    role: string;
+    target: import("./messaging").Target;
+  } | null>(null);
+  const [retryWorkspace, setRetryWorkspace] = useState(false);
+  const retryId = useRef<string | undefined>(undefined);
   const epoch = useRef(generation()).current;
   const available = SecureStore.canUseBiometricAuthentication();
   const working = useRef(false),
@@ -168,6 +178,7 @@ function Gate({ url, publicKey }: Config) {
   function reset() {
     chatMedia.clearChatCache();
     verification.end();
+    setRetryWorkspace(false);
     connection.current = null;
     list([]);
     display(null);
@@ -276,6 +287,7 @@ function Gate({ url, publicKey }: Config) {
   async function signOut() {
     if (signingOut.current) return;
     signingOut.current = true;
+    resumeChat.current = null;
     auto.cancel();
     savedOnDevice.current = false;
     const old = connection.current;
@@ -316,8 +328,16 @@ function Gate({ url, publicKey }: Config) {
       }
     }
   }
-  async function load(c: Connection, id: string, valid: () => boolean) {
-    const data = await accountJobs(c.client, c.uid, id);
+  async function load(
+    c: Connection,
+    id: string,
+    valid: () => boolean,
+    selected?: Business,
+  ) {
+    const data = await retrySession(
+      () => accountJobs(c.client, c.uid, id, selected),
+      valid,
+    );
     if (!valid()) return;
     await updateToken(c, valid);
     if (!valid()) return;
@@ -329,19 +349,38 @@ function Gate({ url, publicKey }: Config) {
     const c = connection.current;
     if (!c || working.current) return;
     const valid = begin();
+    setRetryWorkspace(false);
     try {
-      if (id) await load(c, id, valid);
+      if (id)
+        await load(
+          c,
+          id,
+          valid,
+          businesses.find((b) => b.id === id),
+        );
       else {
         display(null);
         list([]);
-        const all = await accountBusinesses(c.client, c.uid);
+        const all = await retrySession(
+          () => accountBusinesses(c.client, c.uid),
+          valid,
+        );
         if (valid() && all.length) list(all);
         else throw Error();
       }
-    } catch {
+    } catch (error) {
       if (valid()) {
-        reset();
-        notice("We couldn’t confirm your access. Please sign in again.");
+        if (transientSessionError(error)) {
+          display(null);
+          retryId.current = id;
+          setRetryWorkspace(true);
+          notice(
+            "Couldn’t reconnect. Your sign-in is still available. Try again when you’re online.",
+          );
+        } else {
+          reset();
+          notice("We couldn’t confirm your access. Please sign in again.");
+        }
       }
     } finally {
       if (valid()) ready();
@@ -355,8 +394,10 @@ function Gate({ url, publicKey }: Config) {
   async function login(method: "password" | "biometric" | "totp") {
     if (working.current || authenticating.current || cleanup) return;
     authenticating.current = true;
+    if (method === "password") resumeChat.current = null;
     auto.cancel();
     const valid = begin();
+    let authenticated = false;
     let failure =
       "Check your email and password or try again when you’re online.";
     try {
@@ -396,12 +437,26 @@ function Gate({ url, publicKey }: Config) {
           throw Error();
         }
         refreshingBiometric.current = biometric && !!token;
-        const response = token
-          ? await client.auth.refreshSession({ refresh_token: token })
-          : await client.auth.signInWithPassword({
-              email: email.trim().toLowerCase(),
-              password,
-            });
+        const response = await retrySession(async () => {
+          const result = token
+            ? await client.auth.refreshSession({ refresh_token: token })
+            : await client.auth.signInWithPassword({
+                email: email.trim().toLowerCase(),
+                password,
+              });
+          if (result.error) throw result.error;
+          return result;
+        }, valid);
+        // A server rotation must survive ordinary background invalidation, but
+        // must never survive explicit logout or removed device consent.
+        let rotated = false;
+        if (biometric && response.data.session) {
+          rotated = await safe.save(
+            response.data.session.refresh_token,
+            () =>
+              mounted.current && savedOnDevice.current && !signingOut.current,
+          );
+        }
         if (!valid()) return;
         passwordChange("");
         reveal(false);
@@ -416,7 +471,7 @@ function Gate({ url, publicKey }: Config) {
           client,
           uid: response.data.user.id,
           biometric: biometric || (optIn && available),
-          lastToken: "",
+          lastToken: rotated ? response.data.session.refresh_token : "",
         };
         connection.current = c;
         const factors =
@@ -440,9 +495,13 @@ function Gate({ url, publicKey }: Config) {
           }
         }
       }
+      authenticated = true;
       failure =
         "No active business could be confirmed. Check your connection or contact your administrator.";
-      const all = await accountBusinesses(c.client, c.uid);
+      const all = await retrySession(
+        () => accountBusinesses(c!.client, c!.uid),
+        valid,
+      );
       if (!valid()) return;
       if (!all.length) throw Error();
       failure =
@@ -454,11 +513,28 @@ function Gate({ url, publicKey }: Config) {
         .catch(() => (all.length === 1 ? all[0].id : null));
       if (!valid()) return;
       list(all);
-      if (previous) await load(c, previous, valid);
-    } catch {
+      if (previous)
+        await load(
+          c,
+          previous,
+          valid,
+          all.find((b) => b.id === previous),
+        );
+    } catch (error) {
       if (valid()) {
-        reset();
-        notice(failure);
+        if (
+          authenticated &&
+          connection.current &&
+          transientSessionError(error)
+        ) {
+          display(null);
+          retryId.current = undefined;
+          setRetryWorkspace(true);
+          notice("Couldn’t reconnect. Try again when you’re online.");
+        } else {
+          reset();
+          notice(failure);
+        }
       }
     } finally {
       refreshingBiometric.current = false;
@@ -527,6 +603,7 @@ function Gate({ url, publicKey }: Config) {
           api={room.portraits}
         >
           <App
+            resumeChat={resumeChat}
             profile={<ProfilePhoto />}
             key={account.id + account.role}
             snapshot={workspace}
@@ -559,7 +636,13 @@ function Gate({ url, publicKey }: Config) {
                       "Saved chat drafts stay with this business on this device. Unsent attachments and unfinished forms will be cleared.",
                       [
                         { text: "Cancel" },
-                        { text: "Switch", onPress: () => void choose() },
+                        {
+                          text: "Switch",
+                          onPress: () => {
+                            resumeChat.current = null;
+                            void choose();
+                          },
+                        },
                       ],
                     )
                 : undefined
@@ -615,6 +698,26 @@ function Gate({ url, publicKey }: Config) {
                       onPress={() => void signOut()}
                     >
                       <Text style={s.link}>Retry sign-out</Text>
+                    </Pressable>
+                  </>
+                ) : retryWorkspace ? (
+                  <>
+                    <Text style={s.hint}>{message}</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={busy}
+                      style={s.business}
+                      onPress={() => void choose(retryId.current)}
+                    >
+                      <Text style={s.link}>Try reconnecting</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={busy}
+                      style={s.secondary}
+                      onPress={() => void signOut()}
+                    >
+                      <Text style={s.link}>Sign out</Text>
                     </Pressable>
                   </>
                 ) : businesses.length ? (

@@ -214,3 +214,25 @@ test("selected business checks reject ambiguous membership, mismatched identity,
   };
   await assert.rejects(f.staff.open("group"), /Second factor/);
 });
+
+test("scoped chat reads overlap verification but never display until access is confirmed", async () => {
+  for (const kind of ["staff", "job"]) {
+    const f = setup(),
+      release = f.hold("businesses");
+    let displayed = false;
+    const work =
+      kind === "staff"
+        ? f.staff.open("group")
+        : f.room.load("job", () => (displayed = true));
+    await tick();
+    assert(
+      f.calls.includes(
+        kind === "staff" ? "staff_conversation_messages" : "work_orders",
+      ),
+    );
+    assert(!displayed);
+    f.close();
+    release();
+    await assert.rejects(work, /ACCESS/);
+  }
+});

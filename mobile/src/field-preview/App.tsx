@@ -84,6 +84,12 @@ const date = (j: Job) =>
     : "Not scheduled";
 const filters = ["All", "Active", "Draft", "Completed"];
 type Controls = {
+  resumeChat?: React.MutableRefObject<{
+    uid: string;
+    businessId: string;
+    role: string;
+    target: Target;
+  } | null>;
   profile?: React.ReactNode;
   integration?: Integration;
   Room?: React.ComponentType<{
@@ -135,6 +141,7 @@ export default function App({
   );
 }
 function Workspace({
+  resumeChat,
   profile,
   integration,
   jobs: sourceJobs,
@@ -162,10 +169,29 @@ function Workspace({
     if (exitGuard.current) exitGuard.current(leave);
     else leave();
   }
+  // An in-memory navigation hint only. Reopening still mounts the normal
+  // chat gate with fresh membership checks, never old messages or images.
+  const [resume] = useState(() => {
+    const saved = resumeChat?.current;
+    if (
+      !saved ||
+      !integration ||
+      saved.uid !== integration.api.uid ||
+      saved.businessId !== integration.api.businessId ||
+      saved.role !== account?.role
+    )
+      return;
+    if (
+      saved.target.kind === "job" &&
+      !sourceJobs.some((j) => j.id === saved.target.id)
+    )
+      return;
+    return saved.target;
+  });
   const [staffMode, staffOpen] = useState<{
     create?: boolean;
     id?: string;
-  } | null>(null);
+  } | null>(resume?.kind === "staff" ? { id: resume.id } : null);
   // Never reuse one workspace's text in a new login, business or role.
   const recent = React.useMemo(
     () => (integration && !busy ? recentText() : undefined),
@@ -294,8 +320,32 @@ function Workspace({
     } else pick(item.id, next);
   }
   const [inChat, setInChat] = useState(true);
-  const [selection, open] = useState<string | null>(null);
+  const [selection, open] = useState<string | null>(
+    resume?.kind === "job" ? resume.id : null,
+  );
   const job = jobs.find((item) => jobKey(item) === selection) ?? null;
+  const activeThread: Target | undefined = staffMode?.id
+    ? { kind: "staff", id: staffMode.id }
+    : job?.id && inChat
+      ? { kind: "job", id: job.id }
+      : undefined;
+  React.useLayoutEffect(() => {
+    if (!resumeChat || !integration || !account) return;
+    resumeChat.current = activeThread
+      ? {
+          uid: integration.api.uid,
+          businessId: integration.api.businessId,
+          role: account.role,
+          target: activeThread,
+        }
+      : null;
+  }, [
+    resumeChat,
+    integration?.api,
+    account?.role,
+    activeThread?.kind,
+    activeThread?.id,
+  ]);
   const [details, show] = useState(false);
   const [tab, switchTab] = useState<Tab>("Chats");
   const offsets = React.useRef<Record<Tab, number>>({
@@ -450,9 +500,26 @@ function Workspace({
   // inbox button moves off screen when opening a job or staff conversation.
   const [openCount, openNotifications] = useState(0);
   const unreadCount = alerts.filter((a) => !readIds.has(a.message_id)).length;
+  const lastStaffAlert = alerts.find((a) => a.kind === "staff")?.id;
+  const previousStaffAlert = React.useRef<string | undefined>(undefined);
+  React.useEffect(() => {
+    if (
+      lastStaffAlert &&
+      lastStaffAlert !== previousStaffAlert.current &&
+      !staffMode &&
+      !job &&
+      tab === "Chats"
+    )
+      invalidate((n) => n + 1);
+    previousStaffAlert.current = lastStaffAlert;
+  }, [lastStaffAlert, staffMode, job, tab]);
   const notifications = integration && (
     <integration.Notifications
       api={integration.api}
+      inbox={
+        tab === "Chats" && !job && !staffMode && !assistant && !sheet && !adding
+      }
+      activeThread={activeThread}
       destinations={destinations}
       openCount={openCount}
       onAlerts={setAlerts}
@@ -524,6 +591,18 @@ function Workspace({
     if (readIds.has(a.message_id)) continue;
     const id = a.kind === "staff" ? "staff:" + a.thread_id : a.thread_id;
     displayPrefs[id] = { ...displayPrefs[id], unread: true };
+    // A fresh alert can beat the directory. Do not show yesterday’s message
+    // as today's activity or fetch the entire job workspace just for a badge.
+    const item = items.find((i) => i.id === id);
+    if (item && Date.parse(a.created_at) > (Date.parse(item.activity) || 0)) {
+      item.activity = a.created_at;
+      item.snippet =
+        a.event === "mention"
+          ? "Mentioned you"
+          : a.event === "reply"
+            ? "New reply"
+            : "New message";
+    }
   }
   const filtered = items.filter((i) => {
     const j = i.job;

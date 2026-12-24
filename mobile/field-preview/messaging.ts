@@ -39,6 +39,7 @@ export type Outgoing = {
 };
 export type RichProps = {
   scope: string;
+  latestId: () => Promise<string | null>;
   status: (request: ActivityRequest) => Promise<Activity>;
   markVisible: (ids: string[]) => Promise<void>;
   lostAccess: () => void;
@@ -298,6 +299,31 @@ export function createMessaging(
         { ...scope(t), p_message_id: id, p_emoji: emoji },
         true,
       ),
+    // Read one ID, never message bodies. The usual identity, role and
+    // participant checks still run before updating the conversation.
+    async latestId(t: Target): Promise<string | null> {
+      active();
+      if (!t.id || (t.kind !== "job" && t.kind !== "staff"))
+        throw Error("INVALID");
+      const job = t.kind === "job";
+      const { data, error } = await client
+        .from(job ? "work_order_updates" : "staff_conversation_messages")
+        .select("id")
+        .eq("business_id", bid)
+        .eq(job ? "work_order_id" : "conversation_id", t.id)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: true })
+        .limit(1);
+      active();
+      checked(error);
+      if (
+        !Array.isArray(data) ||
+        data.length > 1 ||
+        (data.length && typeof data[0]?.id !== "string")
+      )
+        throw Error("REQUEST");
+      return data[0]?.id ?? null;
+    },
     async status(t: Target, request: ActivityRequest) {
       const result = await rpc<Activity>(
         "field_chat_status",
@@ -350,6 +376,8 @@ export type ThreadConfig = MessagingContext & {
   Thread: React.ComponentType<BridgeProps>;
 };
 export type AlertProps = {
+  inbox?: boolean;
+  activeThread?: Target;
   openCount: number;
   api: Messaging;
   destinations: Destination[];

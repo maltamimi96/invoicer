@@ -328,6 +328,7 @@ function BoundThread(props: BridgeProps) {
       )}
       {details ? (
         <RichThread
+          latestId={() => api.latestId(target)}
           status={(request) => api.status(target, request)}
           history={{
             reading: !!past,

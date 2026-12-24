@@ -7,7 +7,10 @@ type Store = {
   put: (key: string, value: string) => Promise<void>;
   remove: (key: string) => Promise<void>;
 };
-export function vault(store: Store) {
+export function vault(
+  store: Store,
+  options: { removeBeforeWrite?: boolean } = {},
+) {
   let pending: Promise<unknown> = Promise.resolve();
   function serial<T>(action: () => Promise<T>) {
     const next = pending.then(action, action);
@@ -37,7 +40,11 @@ export function vault(store: Store) {
     save: (token: string, valid: () => boolean) =>
       serial(async () => {
         if (!valid() || !token) return false;
-        await clear();
+        // iOS authenticates updates to an existing protected item a second time.
+        // Recreating it preserves the single prompt used by the existing vault.
+        // Other platforms retain the old token if an atomic replacement fails.
+        if (options.removeBeforeWrite) await clear();
+        if (!valid()) return false;
         await store.put(tokenKey, token);
         if (!valid()) {
           await clear();
@@ -155,4 +162,38 @@ export function businessMemory(store: Store) {
         if (!valid()) await store.remove(key(uid));
       }),
   };
+}
+
+// Retry only transport/service failures, never denied credentials, MFA or access.
+export function transientSessionError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const e = error as {
+    name?: string;
+    message?: string;
+    status?: number;
+    code?: string;
+  };
+  return (
+    e.name === "AuthRetryableFetchError" ||
+    (typeof e.status === "number" && (e.status === 429 || e.status >= 500)) ||
+    ["PGRST000", "PGRST001", "PGRST002"].includes(e.code || "") ||
+    /network request failed|failed to fetch|networkerror|load failed|fetch failed/i.test(
+      e.message || "",
+    )
+  );
+}
+export async function retrySession<T>(
+  run: () => Promise<T>,
+  valid: () => boolean,
+  wait: () => Promise<void> = () =>
+    new Promise((resolve) => setTimeout(resolve, 400)),
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (!valid() || !transientSessionError(error)) throw error;
+    await wait();
+    if (!valid()) throw error;
+    return run();
+  }
 }
