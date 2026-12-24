@@ -69,3 +69,6 @@ Keep selected media private and thread-scoped. Treat the send RPC's returned ID 
 
 ### Foreground chat refresh
 Status and phone alerts are optional signals. When status is unavailable, check only the newest authorized message ID in the visible conversation. Use the normal scoped refresh before showing content. Never use local navigation memory to grant access or unlock a workspace.
+
+### Realtime field chat
+Use a single active workspace channel for content-free hints. Only authorized reads can change the transcript, typing dots or ticks. Keep fallback polling, including on older servers. The signals migration depends on field_chat_status. It does not replace the background notification queue. Neither migration is authorized for a live target by development checks.

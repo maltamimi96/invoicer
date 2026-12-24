@@ -199,6 +199,8 @@ try {
     !suite.assertionResults.length || suite.assertionResults.some((item) => item.status !== "passed"))) {
     throw new Error("Required database tests did not all execute and pass.");
   }
+  // Real authenticated sockets; guarded runner-owned loopback fixtures only.
+  command(process.execPath, ["--experimental-strip-types", "scripts/field-chat-realtime.mjs"], { env });
 } finally {
   if (attemptedStart) {
     const stopped = spawnSync(supabaseBin, ["stop", "--workdir", tempRoot, "--no-backup"], { cwd: root, stdio: "inherit" });

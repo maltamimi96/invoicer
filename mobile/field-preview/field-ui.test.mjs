@@ -601,3 +601,119 @@ test("foreground checks discard late IDs and propagate revoked access", async ()
   live = false;
   await assert.rejects(late, /ACCESS/);
 });
+
+function simulatedFeed() {
+  const channels = [];
+  let valid = true;
+  const api = createMessaging(
+    {
+      channel(name) {
+        const live = {
+          name,
+          on(type, filter, receive) {
+            Object.assign(this, { type, filter, receive });
+            return this;
+          },
+          subscribe(report) {
+            this.report = report;
+            return this;
+          },
+        };
+        channels.push(live);
+        return live;
+      },
+      async removeChannel(channel) {
+        channel.removed = true;
+        channel.report("CLOSED");
+      },
+    },
+    "member",
+    { id: "business", role: "worker" },
+    () => valid,
+    () => "",
+    {},
+  );
+  return {
+    channels,
+    watch: api.watch,
+    revoke: () => {
+      valid = false;
+    },
+  };
+}
+
+test("one signed-in signal feed routes scoped invalidations without payloads, with no stale callbacks", () => {
+  const { watch, channels, revoke } = simulatedFeed();
+  const inbox = [],
+    thread = [];
+  const closeInbox = watch((e) => inbox.push(e));
+  const live = channels[0];
+  assert.equal(live.type, "postgres_changes");
+  assert.deepEqual(live.filter, {
+    table: "field_chat_signals",
+    schema: "public",
+    event: "*",
+    filter: "business_id=eq.business",
+  });
+  live.report("SUBSCRIBED");
+  const closeThread = watch((e) => thread.push(e));
+  assert.equal(channels.length, 1);
+  const row = {
+    business_id: "business",
+    kind: "job",
+    thread_id: "job1",
+    nonce: "n1",
+    event: "message",
+    unexpected: "private",
+  };
+  for (const patch of [
+    { business_id: "another" },
+    { kind: "other" },
+    { event: "unknown" },
+    { nonce: null },
+    { thread_id: "" },
+  ])
+    live.receive({ eventType: "INSERT", new: { ...row, ...patch } });
+  live.receive({ eventType: "DELETE", new: row });
+  live.receive({ eventType: "INSERT", new: row });
+  live.receive({ eventType: "UPDATE", new: row });
+  assert.deepEqual(inbox, [
+    { event: "ready" },
+    { kind: "job", id: "job1", event: "message" },
+  ]);
+  assert.deepEqual(thread, inbox);
+  closeThread();
+  assert.equal(live.removed, undefined);
+  for (const event of ["typing", "receipt"])
+    live.receive({
+      eventType: "UPDATE",
+      new: { ...row, kind: "staff", nonce: event, event },
+    });
+  assert.equal(thread.length, 2);
+  assert.equal(inbox.length, 4);
+  revoke();
+  live.receive({ eventType: "UPDATE", new: { ...row, nonce: "late" } });
+  closeInbox();
+  assert.equal(live.removed, true);
+  assert.equal(inbox.length, 4);
+});
+
+test("socket failures trigger a bounded rejoin, resync on ready, and cancellation on background", async () => {
+  const { watch, channels } = simulatedFeed();
+  const states = [];
+  const close = watch((e) => states.push(e.event));
+  channels[0].report("SUBSCRIBED");
+  channels[0].report("CHANNEL_ERROR");
+  assert.equal(channels[0].removed, true);
+  channels[0].report("SUBSCRIBED");
+  assert.deepEqual(states, ["ready", "offline"]);
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  assert.equal(channels.length, 2);
+  assert.notEqual(channels[0].name, channels[1].name);
+  channels[1].report("SUBSCRIBED");
+  assert.deepEqual(states, ["ready", "offline", "ready"]);
+  channels[1].report("TIMED_OUT");
+  close();
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  assert.equal(channels.length, 2);
+});

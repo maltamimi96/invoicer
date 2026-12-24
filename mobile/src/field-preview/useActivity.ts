@@ -4,7 +4,7 @@ import type { RichProps } from "../../field-preview/messaging";
 import { inView, typingLabel, type Receipt } from "./activityRules";
 
 // One controller per keyed thread. No text, device tokens or profile photos
-// are passed to the activity RPC. Poll only while this conversation is open.
+// are passed to the activity RPC. Refetch on hints and reconcile missed events.
 export function useActivity(p: RichProps, covered: boolean) {
   const props = useRef(p);
   props.current = p;
@@ -58,24 +58,70 @@ export function useActivity(p: RichProps, covered: boolean) {
       clearSignal();
       if (alive) show((prev) => (prev.length ? [] : prev));
     };
+    let stopWatching: (() => void) | undefined;
+    let online = false;
+    let wakeTimer: ReturnType<typeof setTimeout> | undefined;
+    function watch() {
+      if (stopWatching || AppState.currentState !== "active") return;
+      stopWatching = props.current.watch?.((signal) => {
+        if (!alive || AppState.currentState !== "active") return;
+        if (signal.event === "offline") {
+          online = false;
+          return;
+        }
+        if (signal.event !== "ready") {
+          if (
+            !("kind" in signal) ||
+            signal.kind !== props.current.target.kind ||
+            signal.id !== props.current.target.id
+          )
+            return;
+          // A socket join alone does not prove database changes are flowing.
+          online = true;
+        }
+        // A successful join (also after a reconnect) closes the gap between
+        // loading the last snapshot and subscribing to future changes.
+        unavailable = false;
+        if (!active() || wakeTimer !== undefined) return;
+        wakeTimer = setTimeout(() => {
+          wakeTimer = undefined;
+          void sync();
+        }, 35);
+      });
+    }
+    function unwatch() {
+      clearTimeout(wakeTimer);
+      wakeTimer = undefined;
+      stopWatching?.();
+      stopWatching = undefined;
+      online = false;
+    }
     let failures = 0,
       retryAt = 0,
       nextProbe = 0,
       lastStatus = 0;
+    let followUp = false;
     function checkLatest(next?: string | null) {
       if (
         !next ||
-        refreshing ||
         props.current.history?.reading ||
         props.current.messages.some((m) => m.id === next)
       )
         return;
+      if (refreshing) {
+        if (refreshing !== next) followUp = true;
+        return;
+      }
       refreshing = next;
       void props.current
         .refresh()
         .catch(() => {})
         .finally(() => {
           refreshing = "";
+          if (followUp) {
+            followUp = false;
+            void sync();
+          }
         });
     }
     // An older backend may have chat but no receipt/typing RPC. This must
@@ -100,6 +146,7 @@ export function useActivity(p: RichProps, covered: boolean) {
       } catch (e) {
         if (!valid()) return;
         if (e instanceof Error && e.message === "ACCESS") {
+          unwatch();
           pause();
           props.current.lostAccess();
           return;
@@ -181,12 +228,14 @@ export function useActivity(p: RichProps, covered: boolean) {
       } catch (error) {
         if (!valid()) return;
         if (error instanceof Error && error.message === "ACCESS") {
+          unwatch();
           pause();
           props.current.lostAccess();
         } else if (error instanceof Error && error.message === "UNAVAILABLE") {
           unavailable = true;
           await probe(valid);
         } else {
+          lastStatus = 0;
           // A temporarily unhealthy receipt service must not block reading.
           await probe(valid);
         }
@@ -244,30 +293,35 @@ export function useActivity(p: RichProps, covered: boolean) {
         void sync();
       },
     };
+    watch();
     const sub = AppState.addEventListener("change", (state) => {
       if (state !== "active") {
+        unwatch();
         pause();
         return;
       }
+      watch();
       changed();
       void sync();
     });
     const timer = setInterval(() => {
       if (
         unavailable ||
-        Date.now() - lastStatus >= 2400 ||
+        (typing && Date.now() - lastBeat >= 2200) ||
+        Date.now() - lastStatus >= (online ? 10000 : 2400) ||
         visible.some((id) => !read.has(id))
       )
         void sync();
     }, 1250);
     return () => {
       alive = false;
+      unwatch();
       pause();
       clearInterval(timer);
       sub.remove();
       actions.current = { changed: () => {}, wake: () => {}, typing: () => {} };
     };
-  }, [frames]);
+  }, [frames, p.watch, p.scope, p.target.kind, p.target.id]);
   const keys = useMemo(
     () => p.messages.map((m) => m.id).join(","),
     [p.messages],
@@ -277,7 +331,16 @@ export function useActivity(p: RichProps, covered: boolean) {
     const ids = new Set(keys.split(","));
     for (const id of frames.keys()) if (!ids.has(id)) frames.delete(id);
     actions.current.wake();
-  }, [keys, covered, p.writable, frames]);
+  }, [
+    keys,
+    covered,
+    p.writable,
+    frames,
+    p.watch,
+    p.scope,
+    p.target.kind,
+    p.target.id,
+  ]);
   return {
     label: typingLabel(who),
     receipts,

@@ -1,0 +1,12 @@
+{
+ "owner":"web-lead",
+ "outcome":"Deliver immediate, private wake-ups for messages, typing dots and truthful delivery and read ticks in the internal field app.",
+ "scope":"Foreground job, direct and group chats. Additive database migration after field_chat_status, simulated client tests and disposable hosted tests. No production access or deployment.",
+ "risks":"Leaking thread identifiers, stale actor events, reconnect gaps, false delivery, excessive refreshes and duplicate subscriptions.",
+ "recovery":"Revert the client to foreground polling. Disable only the signal triggers and publication membership if required, preserving all existing content and receipts.",
+ "acceptance":{
+  "Only authenticated participants receive content-free changes. Use real clients on a disposable hosted database to verify channel events, typing, delivery, seen and permission boundaries.":["database","guard"],
+  "Share a business-scoped socket, coalesce signals, pause in background, refetch on reconnect and fall back to polling. Never infer a tick from a socket event or show draft text.":["unit","typecheck","browser"],
+  "Keep push opt-in, current iOS and Android packages, and working legacy polling when the migration is absent.":["bundle","build","specs","changed-lint"]
+ }
+}

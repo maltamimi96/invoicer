@@ -210,6 +210,38 @@ export default function MessageAlerts(props: AlertProps) {
         }
       }
     }
+    let unlisten: (() => void) | undefined;
+    let wakeTimer: ReturnType<typeof setTimeout> | undefined;
+    let online = false;
+    function watch() {
+      if (unlisten || AppState.currentState !== "active") return;
+      unlisten = api.watch?.((signal) => {
+        if (!alive || AppState.currentState !== "active") return;
+        if (signal.event === "offline") {
+          online = false;
+          return;
+        }
+        if (signal.event === "ready") {
+          receiptsSupported.current = true;
+        } else if (signal.event === "message") {
+          online = true;
+        } else return;
+        if (wakeTimer !== undefined) return;
+        wakeTimer = setTimeout(() => {
+          wakeTimer = undefined;
+          if (reading) reloadPending = true;
+          else void load();
+        }, 50);
+      });
+    }
+    function unwatch() {
+      clearTimeout(wakeTimer);
+      wakeTimer = undefined;
+      unlisten?.();
+      unlisten = undefined;
+      online = false;
+    }
+    watch();
     void load();
     const registrationCheck = () =>
       serialize(async () => {
@@ -241,7 +273,7 @@ export default function MessageAlerts(props: AlertProps) {
     void registrationCheck();
     let timer: ReturnType<typeof setTimeout>;
     function schedule() {
-      const interval = newest.current.inbox ? 3500 : 10000;
+      const interval = online ? 15000 : newest.current.inbox ? 3500 : 10000;
       timer = setTimeout(
         async () => {
           await load();
@@ -271,13 +303,18 @@ export default function MessageAlerts(props: AlertProps) {
       .catch(() => {});
     const state = AppState.addEventListener("change", (s) => {
       if (s === "active") {
+        watch();
         if (reading) reloadPending = true;
         else void load();
         void registrationCheck();
-      } else announce(null);
+      } else {
+        unwatch();
+        announce(null);
+      }
     });
     return () => {
       alive = false;
+      unwatch();
       clearTimeout(timer);
       event.remove();
       tap.remove();

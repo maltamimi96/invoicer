@@ -38,6 +38,7 @@ export type Outgoing = {
   refs: Ref[];
 };
 export type RichProps = {
+  watch?: WatchChat;
   scope: string;
   latestId: () => Promise<string | null>;
   status: (request: ActivityRequest) => Promise<Activity>;
@@ -136,6 +137,117 @@ async function buffer(blob: Blob): Promise<ArrayBuffer> {
     reader.readAsArrayBuffer(blob);
   });
 }
+export type ChatSignal =
+  | { event: "ready" | "offline" }
+  | (Target & { event: "message" | "typing" | "receipt" });
+type Listener = (signal: ChatSignal) => void;
+export type WatchChat = (listener: Listener) => () => void;
+
+// Inbox and open thread share one authenticated subscription. Its payload
+// can only invalidate a view. Read all content and status via the normal API.
+let channelNumber = 0;
+function chatFeed(
+  client: SupabaseClient,
+  businessId: string,
+  current: () => boolean,
+): WatchChat {
+  const listeners = new Set<Listener>();
+  let channel: ReturnType<SupabaseClient["channel"]> | undefined;
+  let connected = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let failures = 0;
+  function emit(signal: ChatSignal) {
+    if (current()) listeners.forEach((fn) => fn(signal));
+  }
+  function close() {
+    const old = channel;
+    channel = undefined;
+    connected = false;
+    if (old) void client.removeChannel(old).catch(() => {});
+  }
+  function reconnect() {
+    close();
+    emit({ event: "offline" });
+    if (listeners.size && current()) {
+      retry = setTimeout(
+        connect,
+        Math.min(30000, 1000 * 2 ** Math.min(failures++, 5)),
+      );
+    }
+  }
+  function connect() {
+    retry = undefined;
+    if (!listeners.size || !current() || typeof client.channel !== "function")
+      return;
+    try {
+      // Unique across quick background / foreground transitions while an
+      // earlier channel can still be leaving on the same Supabase client.
+      const live = client.channel("field-chat-" + ++channelNumber);
+      channel = live;
+      const recent = new Set<string>();
+      const valid = () => channel === live && current();
+      live
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "field_chat_signals",
+            filter: "business_id=eq." + businessId,
+          },
+          (change) => {
+            if (
+              !valid() ||
+              (change.eventType !== "INSERT" && change.eventType !== "UPDATE")
+            )
+              return;
+            const row = change.new;
+            if (
+              !row ||
+              row.business_id !== businessId ||
+              (row.kind !== "staff" && row.kind !== "job") ||
+              !["message", "typing", "receipt"].includes(row.event) ||
+              typeof row.thread_id !== "string" ||
+              !row.thread_id ||
+              typeof row.nonce !== "string" ||
+              !row.nonce ||
+              recent.has(row.nonce)
+            )
+              return;
+            recent.add(row.nonce);
+            if (recent.size > 128) recent.delete(recent.values().next().value!);
+            emit({ kind: row.kind, id: row.thread_id, event: row.event });
+          },
+        )
+        .subscribe((state) => {
+          if (!valid()) return;
+          if (state === "SUBSCRIBED") {
+            connected = true;
+            failures = 0;
+            emit({ event: "ready" });
+          } else {
+            reconnect();
+          }
+        });
+    } catch {
+      reconnect();
+    }
+  }
+  return (fn) => {
+    listeners.add(fn);
+    if (!channel && !retry) connect();
+    else if (connected && current()) fn({ event: "ready" });
+    return () => {
+      listeners.delete(fn);
+      if (listeners.size) return;
+      clearTimeout(retry);
+      retry = undefined;
+      failures = 0;
+      close();
+    };
+  };
+}
+
 export function createMessaging(
   client: SupabaseClient,
   uid: string,
@@ -260,6 +372,7 @@ export function createMessaging(
   return {
     uid,
     businessId: bid,
+    watch: chatFeed(client, bid, current),
     requestId,
     send,
     download,
