@@ -471,3 +471,83 @@ test("iOS rotation recreates a protected item instead of triggering update authe
   await ios.clear();
   assert.equal(data.size, 0);
 });
+
+test("device session resumes without reading the legacy protected token", async () => {
+  const { sessionVault, sessionKey } = await import("./session.ts");
+  const {store,data}=setup();
+  const v=sessionVault(store);
+  await v.save("fresh",()=>true);
+  const get=store.get;
+  store.get=async k=>{assert.notEqual(k,tokenKey);return get(k);};
+  assert.equal(await v.enabled(),true);
+  assert.equal(await v.unlock(),"fresh");
+  assert.equal(data.get(sessionKey),"fresh");
+  assert.equal(data.has(markerKey),false);
+  assert.equal(data.has(tokenKey),false);
+  await v.clear();
+  assert.equal(data.size,0);
+});
+
+test("legacy consent permits one migration read and is removed only after durable refresh",async()=>{
+  const {sessionVault,sessionKey}=await import("./session.ts");
+  const {store,data}=setup();
+  data.set(tokenKey,"legacy");data.set(markerKey,"on");
+  const v=sessionVault(store);
+  assert.equal(await v.enabled(),true);
+  assert.equal(await v.unlock(),"legacy");
+  assert.equal(await v.unlock(),null);
+  assert.equal(data.get(tokenKey),"legacy");
+  const put=store.put;store.put=async()=>{throw Error("locked");};
+  await assert.rejects(v.save("new",()=>true));
+  assert.equal(data.get(tokenKey),"legacy");
+  store.put=put;
+  await v.save("new",()=>true);
+  assert.equal(await v.unlock(),"new");
+  assert.equal(data.get(sessionKey),"new");
+  assert.equal(data.has(tokenKey),false);
+});
+
+test("unconsented legacy token is never read; failed migration cannot prompt in a loop",async()=>{
+  const {sessionVault}=await import("./session.ts");
+  const {store,data}=setup();
+  data.set(tokenKey,"private");
+  let reads=0;const get=store.get;
+  store.get=async k=>{if(k===tokenKey){reads++;throw Error("cancelled");}return get(k);};
+  const v=sessionVault(store);
+  assert.equal(await v.unlock(),null);assert.equal(reads,0);
+  data.set(markerKey,"on");
+  await assert.rejects(v.unlock(),/cancelled/);
+  assert.equal(await v.unlock(),null);assert.equal(reads,1);
+});
+
+test("logout invalidates late device-token writes and clears both generations",async()=>{
+  const {sessionVault,sessionKey}=await import("./session.ts");
+  const {store,data}=setup();const v=sessionVault(store);
+  let valid=true;const put=store.put;
+  store.put=async(k,value)=>{await put(k,value);valid=false;};
+  assert.equal(await v.save("late",()=>valid),false);
+  assert.equal(data.size,0);
+  data.set(sessionKey,"current");data.set(tokenKey,"legacy");data.set(markerKey,"on");
+  await v.clear();assert.equal(data.size,0);
+});
+
+test("native sheets cannot reveal retained content during foreground session validation", async () => {
+  const {readFileSync}=await import("node:fs");
+  const {runInNewContext}=await import("node:vm");
+  const {default:ts}=await import("typescript");
+  const source=readFileSync(new URL("../src/field-preview/ScreenSafety.tsx",import.meta.url),"utf8");
+  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText;
+  let foreground=true,ready=true;
+  const React={createElement:(type,props,...children)=>({type,props,children}),createContext:initial=>({initial}),useContext:()=>ready,useSyncExternalStore:()=>foreground,useLayoutEffect:()=>{}};
+  const exports={};
+  runInNewContext(code,{exports,require:id=>id==="react"?React:{AppState:{currentState:"active"},Modal:"Modal",View:"View"},Date});
+  assert.equal(exports.PrivacyReady.initial,true);
+  const contains=(tree,value)=>tree===value || (tree&&typeof tree==="object"&&Array.isArray(tree.children)&&tree.children.some(child=>contains(child,value)));
+  assert.equal(contains(exports.PrivateSheet({visible:true,children:"private draft"}),"private draft"),true);
+  ready=false;
+  assert.equal(contains(exports.PrivateSheet({visible:true,children:"private draft"}),"private draft"),false);
+  foreground=false;ready=true;
+  assert.equal(contains(exports.PrivateSheet({visible:true,children:"private draft"}),"private draft"),false);
+  foreground=true;
+  assert.equal(contains(exports.PrivateSheet({visible:true,children:"private draft"}),"private draft"),true);
+});

@@ -1,0 +1,12 @@
+{
+ "owner":"web-lead",
+ "outcome":"Reopen an authorized Kirei chat without routine biometric prompts or another password.",
+ "scope":"Device-only SecureStore session persistence and masked foreground revalidation in the internal mobile account gate. Local synthetic checks only; no backend, alerts or deployment changes.",
+ "risks":"Late token writes after logout, legacy migration prompts, stale role or conversation access, session expiry and MFA transitions.",
+ "recovery":"Revert the local feature commit. Explicit sign-out removes both legacy and new session secrets.",
+ "acceptance":{
+  "Successful authentication saves a device-only unprotected-by-biometric refresh token with no plaintext fallback; a legacy opted-in token is read once during migration and deleted after the new token is durable.":["unit","typecheck"],
+  "Warm background hides and disables private content; foreground verifies identity, MFA, current business role and selected conversation before revealing the same mounted chat. Denial clears private UI and temporary failures provide retry.":["unit","typecheck","browser"],
+  "Sign-out clears all refresh keys and prevents stale writes, last-business selection stays scoped, and phone notifications remain opt-in.":["unit","typecheck","browser"]
+ }
+}

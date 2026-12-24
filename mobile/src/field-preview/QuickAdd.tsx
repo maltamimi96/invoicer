@@ -3,7 +3,6 @@ import {
   AppState,
   ActivityIndicator,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -12,6 +11,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { PrivateSheet as Modal } from "./ScreenSafety";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ArrowLeft,

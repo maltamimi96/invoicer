@@ -197,3 +197,41 @@ export async function retrySession<T>(
     return run();
   }
 }
+
+// Device-unlocked, device-only storage: routine resume never invokes biometrics.
+export const sessionKey = "kirei.field.v3.refresh";
+export function sessionVault(store: Store) {
+  const legacy = vault(store);
+  let pending: Promise<unknown> = Promise.resolve();
+  let migrationAttempted = false;
+  function serial<T>(run: () => Promise<T>) {
+    const next = pending.then(run, run);
+    pending = next.catch(() => undefined);
+    return next;
+  }
+  async function clear() {
+    const results = await Promise.allSettled([store.remove(sessionKey), legacy.clear()]);
+    const failed = results.find(result => result.status === "rejected");
+    if (failed?.status === "rejected") throw failed.reason;
+  }
+  return {
+    enabled: () => serial(async () => !!(await store.get(sessionKey)) || (!migrationAttempted && await legacy.enabled())),
+    unlock: () => serial(async () => {
+      const current = await store.get(sessionKey);
+      if (current) return current;
+      if (migrationAttempted || !(await legacy.enabled())) return null;
+      migrationAttempted = true;
+      // No new secret is written until the caller successfully refreshes auth.
+      return legacy.unlock();
+    }),
+    save: (token: string, valid: () => boolean) => serial(async () => {
+      if (!token || !valid()) return false;
+      await store.put(sessionKey, token);
+      if (!valid()) { await clear(); return false; }
+      await legacy.clear();
+      if (!valid()) { await clear(); return false; }
+      return true;
+    }),
+    clear: () => serial(clear),
+  };
+}

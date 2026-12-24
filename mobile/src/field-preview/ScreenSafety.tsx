@@ -1,6 +1,9 @@
-import React, { useLayoutEffect, useSyncExternalStore } from "react";
+import React, { createContext, useContext, useLayoutEffect, useSyncExternalStore } from "react";
 import { Alert, AppState, Modal, View } from "react-native";
 
+// Fixtures without an account gate remain usable. Native sheets must wait for
+// both foreground and freshly verified account access before revealing content.
+export const PrivacyReady = createContext(true);
 // Native modals render above the account screen's privacy overlay.
 function subscribe(change: () => void) {
   const sub = AppState.addEventListener("change", change);
@@ -14,7 +17,9 @@ export function PrivateSheet({
   preservePicker = false,
   ...props
 }: React.ComponentProps<typeof Modal> & { preservePicker?: boolean }) {
-  const visible = useSyncExternalStore(subscribe, active, () => false);
+  const foreground = useSyncExternalStore(subscribe, active, () => false);
+  const ready = useContext(PrivacyReady);
+  const visible = foreground && ready;
   return (
     <Modal {...props}>
       {/* Keep the profile editor mounted while the native picker has focus.
