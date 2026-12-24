@@ -287,3 +287,19 @@ test("a revoked job, removed participant, or outdated session cannot refresh a t
   release();
   await assert.rejects(request, /ACCESS/);
 });
+
+test("fast job reads ignore supplied names and reuse only the selected job's profiles", async () => {
+  const f = setup({
+    work_order_updates: [
+      { id: "a", author_user_id: "other", author_name: "Manager" },
+      { id: "b", author_user_id: "me", author_name: "Manager" },
+    ],
+  });
+  f.client.rpc = async () => ({ data: [], error: null });
+  await f.room.load("site");
+  const rows = await f.room.transcript("site");
+  assert.equal(rows.find((m) => m.id === "a").author, "Team member");
+  assert.equal(rows.find((m) => m.id === "b").author, "Test");
+  const elsewhere = await f.room.transcript("elsewhere");
+  assert.ok(elsewhere.every((m) => m.author === "Team member"));
+});

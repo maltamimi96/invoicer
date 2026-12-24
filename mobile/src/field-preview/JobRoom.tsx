@@ -259,7 +259,7 @@ function Room({
         !loading &&
         chatOpen.current
       ) {
-        const rows = await api.transcript(jobId);
+        const messages = await api.transcript(jobId);
         if (
           !alive.current ||
           version !== serial.current ||
@@ -267,15 +267,6 @@ function Room({
           AppState.currentState !== "active"
         )
           return;
-        const people = new Map(
-          data.messages.filter((m) => m.authorId).map((m) => [m.authorId, m]),
-        );
-        const messages = rows.map((m) => {
-          const known = m.authorId && people.get(m.authorId);
-          return known
-            ? { ...m, author: known.author, portrait: known.portrait }
-            : m;
-        });
         messaging?.recent?.confirm(
           { kind: "job", id: jobId },
           messages.slice(-10).map((m) => ({ id: m.id, text: m.content })),

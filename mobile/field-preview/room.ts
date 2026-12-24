@@ -124,6 +124,13 @@ export function jobRoom(
   requestId: () => string,
 ): RoomAPI {
   const bid = business.id;
+  // Reuse only the selected job's verified profile snapshot. Message rows
+  // contain a sender-supplied label which must never establish identity.
+  let authors: {
+    jobId: string;
+    names: Map<string, string>;
+    portraits: Map<string, string>;
+  } | undefined;
   function active() {
     if (!current()) denied();
   }
@@ -414,7 +421,7 @@ export function jobRoom(
         chatBusiness(client, uid, business),
         client
           .from("work_order_updates")
-          .select("id,author_user_id,author_name,content,created_at")
+          .select("id,author_user_id,content,created_at")
           .eq("business_id", bid)
           .eq("work_order_id", id)
           .order("created_at", { ascending: false })
@@ -433,10 +440,12 @@ export function jobRoom(
       if (error?.code === "42501" || error?.code === "PGRST301")
         return denied();
       if (error || !Array.isArray(data)) throw Error("LOAD");
+      const verified = authors?.jobId === id ? authors : undefined;
       return updates.data.reverse().map((m) => ({
         id: m.id,
         authorId: m.author_user_id,
-        author: m.author_name || "Team member",
+        author: verified?.names.get(m.author_user_id) || "Team member",
+        portrait: verified?.portraits.get(m.author_user_id),
         mine: m.author_user_id === uid,
         content: m.content,
         created_at: m.created_at,
@@ -462,6 +471,7 @@ export function jobRoom(
           .throwOnError(),
       ]);
       active();
+      authors = { jobId: id, names, portraits };
       const chat = {
         role,
         job,
