@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 const read = name => readFileSync(name, "utf8");
+const versions = readdirSync("supabase/migrations")
+  .filter(name => /^\d+_.*\.sql$/.test(name)).map(name => name.split("_")[0]);
+assert.equal(new Set(versions).size, versions.length, "Duplicate database migration version");
+assert.ok(read("scripts/field-chat-realtime.mjs").includes("import './require-hosted-db.mjs';"));
 const { scripts } = JSON.parse(read("package.json"));
 for (const name of ["db:local", "db:local:reset", "db:local:stop"]) {
   assert.equal(scripts[name], undefined, name + " should stay disabled");

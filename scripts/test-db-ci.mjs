@@ -85,7 +85,7 @@ try {
     throw new Error(`Refusing non-isolated Supabase target: ${apiUrl.href}`);
   }
   for (const key of ["ANON_KEY", "SERVICE_ROLE_KEY"]) if (!local[key]) throw new Error(`Local Supabase did not report ${key}.`);
-  // Rehearse only the three field migrations on the older schema in the
+  // Rehearse the standalone messaging install and realtime upgrade in the
   // disposable runner. The full reset and complete suite below still run.
   const tests = path.join(tempRoot, "supabase", "tests");
   const allTests = path.join(tempRoot, "all-tests");
@@ -151,7 +151,23 @@ try {
   renameSync(tests, allTests);
   mkdirSync(tests);
   const rehearsal = path.join(tests, "field_messaging_standalone.sql");
-  writeFileSync(rehearsal, suite.slice(0, start) + install + suite.slice(boundary + marker.length));
+  // Upgrade a populated messenger without installing unrelated feature migrations.
+  const upgradeFiles = ["20261223150000_field_chat_status.sql", "20261224130000_field_chat_signals.sql"];
+  const upgrade = upgradeFiles.map(file => readFileSync(path.join(tempRoot, "supabase", "migrations", file), "utf8")).join("\n");
+  const existing = [...tables, "staff_conversation_messages", "field_message_metadata", "field_message_alerts"];
+  const history = "SELECT jsonb_build_object(" + existing.map(t =>
+    `'${t}', (SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)) FROM public.${t} r)`
+  ).join(", ") + ") AS records";
+  const finish = "SELECT * FROM finish();";
+  if (suite.split(finish).length !== 2) throw new Error("Missing field upgrade boundary.");
+  const withUpgrade = suite.slice(boundary + marker.length).replace(finish, () => `
+    CREATE TEMP TABLE before_realtime AS ${history};
+    ${upgrade}
+    SELECT is((${history}), (SELECT records FROM before_realtime), 'upgrade preserves populated jobs, chats and alerts');
+    SELECT is((SELECT count(*) FROM public.field_chat_signals), 0::bigint, 'upgrade emits no historical notifications');
+    SELECT is((SELECT count(*) FROM public.field_message_receipts), 0::bigint, 'upgrade invents no historical receipts');
+    ${finish}`);
+  writeFileSync(rehearsal, suite.slice(0, start) + install + withUpgrade);
   command(supabaseBin, ["test", "db", "--workdir", tempRoot]);
   renameSync(tests, path.join(tempRoot, "standalone-tests"));
   renameSync(allTests, tests);
