@@ -187,11 +187,29 @@ function Chat({
     id: string | null = selectedRef.current,
     force = false,
     silent = false,
+    transcriptOnly = false,
   ) {
     if (lock.current && !force) return;
     const version = ++serial.current;
     if (!silent) setLoading(true);
     try {
+      if (transcriptOnly && id && thread?.id === id && !stale && !loading) {
+        const rows = await api.messages(id);
+        if (
+          !alive.current ||
+          version !== serial.current ||
+          selectedRef.current !== id ||
+          AppState.currentState !== "active"
+        )
+          return;
+        messaging?.recent?.confirm(
+          { kind: "staff", id },
+          rows.slice(-10).map((m) => ({ id: m.id, text: m.body })),
+        );
+        setMessages(rows);
+        setError("");
+        return;
+      }
       const [next, rows] =
         id && api.open
           ? await api.open(id)
@@ -907,7 +925,7 @@ function Chat({
               }
               loading={loading}
               stale={stale}
-              refresh={() => refresh(selectedRef.current, false, true)}
+              refresh={() => refresh(selectedRef.current, false, true, true)}
               extra={[]}
               revocation={() => fail(Error("ACCESS"))}
             />

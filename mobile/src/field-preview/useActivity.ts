@@ -60,6 +60,8 @@ export function useActivity(p: RichProps, covered: boolean) {
     };
     let stopWatching: (() => void) | undefined;
     let online = false;
+    let messagePending = false;
+    let statusPending = false;
     let wakeTimer: ReturnType<typeof setTimeout> | undefined;
     function watch() {
       if (stopWatching || AppState.currentState !== "active") return;
@@ -78,20 +80,34 @@ export function useActivity(p: RichProps, covered: boolean) {
             return;
           // A socket join alone does not prove database changes are flowing.
           online = true;
+          if (signal.event === "message") messagePending = true;
         }
         // A successful join (also after a reconnect) closes the gap between
         // loading the last snapshot and subscribing to future changes.
         unavailable = false;
+        if (signal.event !== "message") statusPending = true;
         if (!active() || wakeTimer !== undefined) return;
         wakeTimer = setTimeout(() => {
           wakeTimer = undefined;
-          void sync();
+          if (messagePending) {
+            messagePending = false;
+            // Start the scoped transcript immediately. Don't wait for a
+            // possibly unrelated slow receipt request. New rows trigger sync.
+            if (active() && !props.current.history?.reading)
+              void props.current.refresh().catch(() => {});
+          }
+          if (statusPending) {
+            statusPending = false;
+            void sync();
+          }
         }, 35);
       });
     }
     function unwatch() {
       clearTimeout(wakeTimer);
       wakeTimer = undefined;
+      messagePending = false;
+      statusPending = false;
       stopWatching?.();
       stopWatching = undefined;
       online = false;

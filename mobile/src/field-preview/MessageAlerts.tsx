@@ -24,6 +24,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 const tokenKey = "field.messaging.push.v1";
 const navy = "#162339",
   blue = "#194ac3";
+// The notifications panel can remount when moving from the inbox to a
+// thread. Verification belongs to the signed-in workspace, not the panel.
+const lastVerified = new WeakMap<Messaging, number>();
 type Registration = {
   token: string;
   business: string;
@@ -62,22 +65,54 @@ async function revoke(client?: SupabaseClient, uid?: string) {
   if (error) throw Error("REQUEST");
   await SecureStore.deleteItemAsync(tokenKey);
 }
-async function enable(api: Messaging) {
+// Native tokens can rotate while the app is open. Pass the token from
+// the listener directly to Expo to avoid requesting it again recursively.
+async function enable(
+  api: Messaging,
+  renewal?: {
+    previous: Registration;
+    native?: Notifications.DevicePushToken;
+    current: () => boolean;
+  },
+) {
   if (Platform.OS === "android")
     await Notifications.setNotificationChannelAsync("field-messages", {
       name: "Messages",
       importance: Notifications.AndroidImportance.HIGH,
       lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
     });
-  const result = await Notifications.requestPermissionsAsync();
-  if (!result.granted) throw Error("PERMISSION");
+  if (!renewal) {
+    const result = await Notifications.requestPermissionsAsync();
+    if (!result.granted) throw Error("PERMISSION");
+  }
   const projectId = Constants.expoConfig?.extra?.eas?.projectId;
   if (!projectId) throw Error("UNAVAILABLE");
   const { data: token } = await Notifications.getExpoPushTokenAsync({
     projectId,
+    devicePushToken: renewal?.native,
   });
+  if (renewal && !renewal.current()) return;
   const old = await registration();
   if (old && old.uid !== api.uid) throw Error("ACCOUNT");
+  if (renewal) {
+    if (
+      !old ||
+      old.business !== api.businessId ||
+      old.pending ||
+      old.token !== renewal.previous.token ||
+      !renewal.current()
+    )
+      return;
+    if (old.token === token) {
+      // Idempotent server refresh. A transient failure must not discard opt-in.
+      await api.device(token, true);
+      await SecureStore.setItemAsync(
+        tokenKey,
+        JSON.stringify({ ...old, registeredAt: Date.now() }),
+      );
+      return;
+    }
+  }
   if (old && old.token !== token) await api.device(old.token, false);
   // Retain cleanup information even when the server commits but we lose the response.
   await SecureStore.setItemAsync(
@@ -112,6 +147,7 @@ export default function MessageAlerts(props: AlertProps) {
     [failed, fail] = useState(false),
     [busy, wait] = useState(false),
     [on, enabled] = useState(false);
+  const [registrationFailed, setRegistrationFailed] = useState(false);
   const [checked, setChecked] = useState(false);
   const [dismissed, dismiss] = useState(false);
   const [incoming, announce] = useState<ChatAlert | null>(null);
@@ -137,6 +173,7 @@ export default function MessageAlerts(props: AlertProps) {
     // A fetched envelope reached this signed-in app. Push-provider success
     // alone says nothing about a recipient device. Never advance Seen here.
     let acknowledged = new Set<string>();
+    const foregroundPush = new Set<string>();
     let failures = 0;
     let alive = true,
       reading = false,
@@ -176,8 +213,8 @@ export default function MessageAlerts(props: AlertProps) {
           );
           const open = newest.current.activeThread;
           if (
-            previous &&
             next &&
+            (previous || foregroundPush.has(next.id)) &&
             !newest.current.hidden &&
             (open?.kind !== next.kind || open.id !== next.thread_id)
           )
@@ -190,6 +227,7 @@ export default function MessageAlerts(props: AlertProps) {
             set(data);
             newest.current.onAlerts(data);
           }
+          for (const id of ids) foregroundPush.delete(id);
           prior.current = new Set(ids);
           fail(false);
           loaded(true);
@@ -243,10 +281,11 @@ export default function MessageAlerts(props: AlertProps) {
     }
     watch();
     void load();
-    const registrationCheck = () =>
+    const registrationCheck = (native?: Notifications.DevicePushToken) =>
       serialize(async () => {
         const s = await registration();
         if (!alive) return;
+        setRegistrationFailed(false);
         if (!s || s.uid !== api.uid) {
           enabled(false);
           return;
@@ -259,18 +298,42 @@ export default function MessageAlerts(props: AlertProps) {
           enabled(false);
         } else {
           const permissions = await Notifications.getPermissionsAsync();
-          if (alive)
-            enabled(
-              permissions.granted &&
-                Date.now() - (s.registeredAt || 0) < 30 * 86400000,
-            );
+          if (!alive) return;
+          if (!permissions.granted) {
+            lastVerified.delete(api);
+            enabled(false);
+            return;
+          }
+          // Only renew the saved account and business after explicit opt-in.
+          // Reconcile with the server once per mount, daily and on rotation.
+          if (
+            native ||
+            !lastVerified.has(api) ||
+            Date.now() - (lastVerified.get(api) ?? 0) >= 86400000
+          ) {
+            await enable(api, { previous: s, native, current: () => alive });
+            if (!alive) return;
+            lastVerified.set(api, Date.now());
+          }
+          enabled(true);
         }
       })
-        .catch(() => {})
+        .catch(() => {
+          if (!alive) return;
+          lastVerified.delete(api);
+          setRegistrationFailed(true);
+          dismiss(false);
+        })
         .finally(() => {
           if (alive) setChecked(true);
         });
     void registrationCheck();
+    const rotation = Notifications.addPushTokenListener?.((native) => {
+      if (alive) void registrationCheck(native);
+    });
+    const renewal = setInterval(() => {
+      if (alive && AppState.currentState === "active") void registrationCheck();
+    }, 6 * 3600000);
     let timer: ReturnType<typeof setTimeout>;
     function schedule() {
       const interval = online ? 15000 : newest.current.inbox ? 3500 : 10000;
@@ -292,7 +355,18 @@ export default function MessageAlerts(props: AlertProps) {
         else void load();
       }
     }
-    const event = Notifications.addNotificationReceivedListener(() => {
+    const event = Notifications.addNotificationReceivedListener((note) => {
+      const alertId = note?.request?.content?.data?.fieldAlert;
+      if (
+        typeof alertId === "string" &&
+        !prior.current &&
+        AppState.currentState === "active"
+      ) {
+        // A foreground push can beat the first inbox response. Only the
+        // matching authenticated row may generate a banner.
+        if (foregroundPush.size >= 32) foregroundPush.clear();
+        foregroundPush.add(alertId);
+      }
       // A push may arrive while the previous unread snapshot is in flight.
       if (reading) reloadPending = true;
       else void load();
@@ -308,6 +382,7 @@ export default function MessageAlerts(props: AlertProps) {
         else void load();
         void registrationCheck();
       } else {
+        foregroundPush.clear();
         unwatch();
         announce(null);
       }
@@ -316,6 +391,8 @@ export default function MessageAlerts(props: AlertProps) {
       alive = false;
       unwatch();
       clearTimeout(timer);
+      clearInterval(renewal);
+      rotation?.remove();
       event.remove();
       tap.remove();
       state.remove();
@@ -360,6 +437,9 @@ export default function MessageAlerts(props: AlertProps) {
           }
         } else await enable(api);
       });
+      if (on) lastVerified.delete(api);
+      else lastVerified.set(api, Date.now());
+      setRegistrationFailed(false);
       enabled(!on);
       dismiss(true);
     } catch (e) {
@@ -387,28 +467,36 @@ export default function MessageAlerts(props: AlertProps) {
   }
   return (
     <>
-      {props.inbox && checked && !on && !dismissed && !visible && (
-        <View style={s.prompt}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={() => show(true)}
-            style={{ flex: 1, minHeight: 44, justifyContent: "center" }}
-          >
-            <Text style={{ color: "#92c4ff", fontWeight: "600", fontSize: 14 }}>
-              Enable phone alerts for this business
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss phone alert reminder"
-            style={s.icon}
-            onPress={() => dismiss(true)}
-          >
-            <X size={17} color="#b7c5d6" />
-          </Pressable>
-        </View>
-      )}
+      {props.inbox &&
+        checked &&
+        (!on || registrationFailed) &&
+        !dismissed &&
+        !visible && (
+          <View style={s.prompt}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => show(true)}
+              style={{ flex: 1, minHeight: 44, justifyContent: "center" }}
+            >
+              <Text
+                style={{ color: "#92c4ff", fontWeight: "600", fontSize: 14 }}
+              >
+                {registrationFailed
+                  ? "Check phone alert connection"
+                  : "Enable phone alerts for this business"}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss phone alert reminder"
+              style={s.icon}
+              onPress={() => dismiss(true)}
+            >
+              <X size={17} color="#b7c5d6" />
+            </Pressable>
+          </View>
+        )}
       {incoming &&
         !visible &&
         !hidden &&
@@ -470,6 +558,17 @@ export default function MessageAlerts(props: AlertProps) {
                 Phone alerts show no message text. Only one business receives
                 phone alerts per installation.
               </Text>
+              {registrationFailed && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() => reload((n) => n + 1)}
+                >
+                  <Text style={s.hint}>
+                    Couldn’t confirm phone alerts. Tap to retry.
+                  </Text>
+                </Pressable>
+              )}
               <Pressable
                 disabled={busy}
                 accessibilityRole="button"

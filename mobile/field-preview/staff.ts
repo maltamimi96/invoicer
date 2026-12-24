@@ -197,8 +197,14 @@ export function staffAPI(
       return directory(company.user_id);
     },
     async messages(id) {
-      await verify();
-      return history(id);
+      // A foreground message need not reload the directory or all businesses.
+      active();
+      const [, rows] = await Promise.all([
+        chatBusiness(client, userId, business),
+        history(id),
+      ]);
+      active();
+      return rows;
     },
     async open(id) {
       // One fresh identity/role check per opening. History still rechecks

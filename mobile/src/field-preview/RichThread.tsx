@@ -56,7 +56,7 @@ import type {
   Outgoing,
   Ref,
 } from "../../field-preview/messaging";
-import { PrivateSheet } from "./ScreenSafety";
+import { PrivateSheet, PrivacyReady } from "./ScreenSafety";
 import {
   MediaPicker,
   MediaCard,
@@ -306,9 +306,11 @@ function Thread(p: RichProps) {
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [highlight, setHighlight] = useState<string | null>(null);
+  const privacyReady = React.useContext(PrivacyReady);
   const activity = useActivity(
     p,
     !!(
+      !privacyReady ||
       tools ||
       actionId ||
       add ||
@@ -329,6 +331,7 @@ function Thread(p: RichProps) {
       media ||
       preview ||
       file?.mime === "audio/mp4" ||
+      !privacyReady ||
       tools ||
       actionId ||
       add ||
@@ -676,6 +679,7 @@ function Thread(p: RichProps) {
           setError("Send or remove a waiting message first.");
           return;
         }
+        follow.current = true;
         if (
           !(await outbox.enqueue(
             { body: draft.body, replyId: draft.replyId, refs: draft.refs },

@@ -1,0 +1,12 @@
+{
+  "owner": "web-lead",
+  "outcome": "Show outgoing text promptly, deliver incoming chats without reloading unrelated records and maintain opted-in phone alerts.",
+  "scope": "Internal mobile chat and session integration. No public release, remote updates or live database changes.",
+  "risks": "Stale sessions, lost drafts, misleading delivery ticks, missing alerts or notifications crossing accounts.",
+  "recovery": "Keep the previous internal package and device opt-out available. No schema change.",
+  "acceptance": {
+    "A queued bubble appears before local storage completes. A failed save never sends. A message signal starts an authorized thread-only read without waiting for receipts or related tools.": ["unit","browser","typecheck"],
+    "Check expiry, token replacement and consent. Only the same opted-in account and business can renew alerts. Preserve scoped reads, revocation and fallback.": ["unit","database","guard"],
+    "Integrate silent session recovery and verify both unsigned packages, changed source and tests.": ["specs","changed-lint","build","bundle"]
+  }
+}

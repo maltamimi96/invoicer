@@ -72,3 +72,6 @@ Status and phone alerts are optional signals. When status is unavailable, check 
 
 ### Realtime field chat
 Use a single active workspace channel for content-free hints. Only authorized reads can change the transcript, typing dots or ticks. Keep fallback polling, including on older servers. The signals migration depends on field_chat_status. It does not replace the background notification queue. Neither migration is authorized for a live target by development checks.
+
+### Faster chat return and delivery
+The device passcode protects the saved session. After sign-in and any required MFA, store a refresh token in device-only secure storage. A previous biometric login may require one migration read. Keep private content masked during background and foreground access checks, including sheets. Retain only a valid workspace. Message signals start an authorized transcript read without waiting for status. The queue clock can appear while storage is pending, but a send requires a durable local write. Renew only an explicitly registered business. The internal distribution channel and live schema stay unchanged until approved separately.

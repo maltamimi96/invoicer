@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { PrivacyReady } from "./ScreenSafety";
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { AppState } from "react-native";
 import type { RichProps } from "../../field-preview/messaging";
 import {
@@ -21,10 +28,15 @@ export function useTextOutbox(
   restore: (d: Draft) => void,
   sent: () => void,
 ) {
+  const verified = useContext(PrivacyReady);
+  const allowed = useRef(verified);
+  allowed.current = verified;
   const scope = [p.scope, p.target.kind, p.target.id].join(".");
   const current = useRef({ p, restore, sent });
   current.current = { p, restore, sent };
   const [queue, update] = useState<Queued[]>([]);
+  // Show a clock immediately. The sender still only drains durable items.
+  const [saving, stage] = useState<Queued | null>(null);
   const [ready, loaded] = useState(false);
   const [warning, warn] = useState("");
   const [unsaved, mark] = useState(false);
@@ -73,6 +85,7 @@ export function useTextOutbox(
     if (dirty.current && !writing.current) void persist().catch(() => {});
   }
   useLayoutEffect(() => {
+    stage(null);
     if (!p.writable) {
       void clearConversation(scope).catch(() => {});
       update([]);
@@ -160,6 +173,7 @@ export function useTextOutbox(
       created_at: new Date().toISOString(),
     };
     outstanding.current = [...before, item];
+    stage(item);
     text.current = blank();
     try {
       committing.current = persist();
@@ -174,6 +188,7 @@ export function useTextOutbox(
       dirty.current = true;
       return false;
     } finally {
+      if (epoch.current === generation) stage(null);
       writing.current = false;
       committing.current = null;
     }
@@ -193,7 +208,13 @@ export function useTextOutbox(
   }
   const head = queue[0];
   const canRun =
-    ready && active && p.writable && !p.disabled && !p.loading && !network;
+    verified &&
+    ready &&
+    active &&
+    p.writable &&
+    !p.disabled &&
+    !p.loading &&
+    !network;
   useEffect(() => {
     if (!canRun || !head || head.failed) return;
     const generation = epoch.current;
@@ -203,6 +224,7 @@ export function useTextOutbox(
         if (committing.current) await committing.current.catch(() => {});
         if (
           !valid() ||
+          !allowed.current ||
           outstanding.current[0] !== head ||
           AppState.currentState !== "active" ||
           current.current.p.disabled ||
@@ -247,7 +269,7 @@ export function useTextOutbox(
   }, [canRun, head]);
   return {
     ready,
-    queue,
+    queue: saving && !queue.includes(saving) ? [...queue, saving] : queue,
     unsaved,
     warning,
     network,

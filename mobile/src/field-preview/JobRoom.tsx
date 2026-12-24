@@ -145,12 +145,7 @@ function Room({
 }: Props) {
   const [orderText, setOrderText] = useState(initialOrder || "");
   type Section =
-    | "Chat"
-    | "Overview"
-    | "Tasks"
-    | "Materials"
-    | "Orders"
-    | "Files";
+    "Chat" | "Overview" | "Tasks" | "Materials" | "Orders" | "Files";
   const [tab, setTab] = useState<Section>(
       initial === "Task" ? "Tasks" : initial,
     ),
@@ -175,6 +170,7 @@ function Room({
   const [showPeople, setShowPeople] = useState(false);
   const alive = useRef(true),
     lock = useRef(false),
+    transcriptPending = useRef(false),
     readLock = useRef(false),
     serial = useRef(0),
     following = useRef(true);
@@ -241,12 +237,56 @@ function Room({
       "Access to this job is unavailable. Job details and drafts have been cleared.",
     );
   };
-  async function refresh(force = false, silent = false) {
-    if (readLock.current || (lock.current && !force)) return;
+  async function refresh(
+    force = false,
+    silent = false,
+    transcriptOnly = false,
+  ) {
+    if (readLock.current) {
+      if (transcriptOnly && chatOpen.current) transcriptPending.current = true;
+      return;
+    }
+    if (lock.current && !force) return;
     readLock.current = true;
     const version = ++serial.current;
     if (alive.current && !silent) setLoading(true);
     try {
+      if (
+        transcriptOnly &&
+        api.transcript &&
+        data &&
+        !stale &&
+        !loading &&
+        chatOpen.current
+      ) {
+        const rows = await api.transcript(jobId);
+        if (
+          !alive.current ||
+          version !== serial.current ||
+          !chatOpen.current ||
+          AppState.currentState !== "active"
+        )
+          return;
+        const people = new Map(
+          data.messages.filter((m) => m.authorId).map((m) => [m.authorId, m]),
+        );
+        const messages = rows.map((m) => {
+          const known = m.authorId && people.get(m.authorId);
+          return known
+            ? { ...m, author: known.author, portrait: known.portrait }
+            : m;
+        });
+        messaging?.recent?.confirm(
+          { kind: "job", id: jobId },
+          messages.slice(-10).map((m) => ({ id: m.id, text: m.content })),
+        );
+        setData((old) =>
+          old && old.role === data.role ? { ...old, messages } : old,
+        );
+        const last = messages.at(-1);
+        if (last) onUpdate?.(last.content, last.created_at);
+        return;
+      }
       const next = await api.load(
         jobId,
         !data && messaging && tab === "Chat" && !initialOrder
@@ -302,6 +342,11 @@ function Room({
     } finally {
       if (alive.current && version === serial.current) {
         readLock.current = false;
+        if (transcriptPending.current) {
+          transcriptPending.current = false;
+          if (chatOpen.current && AppState.currentState === "active")
+            void refresh(false, true, true);
+        }
         setOpeningChat(false);
         setLoading(false);
       }
@@ -546,7 +591,7 @@ function Room({
           disabled={disabled}
           onDraft={draftChange}
           revocation={revoked}
-          refresh={() => refresh(false, true)}
+          refresh={() => refresh(false, true, true)}
           openJob={showSection}
           prepareOrder={
             data.canAssign && api.purchasing

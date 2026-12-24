@@ -198,6 +198,7 @@ function BoundThread(props: BridgeProps) {
   // Never use these echoes as pagination cursors or persist them as history.
   const [sent, setSent] = useState<Message[]>([]);
   const attached = useRef(true);
+  const expected = useRef<string | null>(null);
   const syncing = useRef(false),
     repeat = useRef(false);
   React.useLayoutEffect(() => {
@@ -231,10 +232,11 @@ function BoundThread(props: BridgeProps) {
     });
     return [...rows, ...pending.values()].slice(-100);
   }, [messages, details, sent, past, props.stale]);
-  async function reconcile() {
+  async function reconcile(id?: string) {
     if (!attached.current || AppState.currentState !== "active") return;
     if (syncing.current) {
-      repeat.current = true;
+      if (id) expected.current = id;
+      else repeat.current = true;
       return;
     }
     syncing.current = true;
@@ -242,6 +244,12 @@ function BoundThread(props: BridgeProps) {
       do {
         repeat.current = false;
         await latest.current.refresh();
+        // An inbox alert or a send acknowledgement may name a message
+        // already included in the response to an earlier socket signal.
+        const wanted = expected.current;
+        expected.current = null;
+        if (wanted && !latest.current.messages.some((m) => m.id === wanted))
+          repeat.current = true;
       } while (
         repeat.current &&
         attached.current &&
@@ -275,7 +283,7 @@ function BoundThread(props: BridgeProps) {
       (!live.length ||
         Date.parse(alert.created_at) >= Date.parse(live.at(-1)!.created_at))
     )
-      void reconcile().catch(() => {});
+      void reconcile(alert.message_id).catch(() => {});
   }, [alert?.id, !!details, !!past, props.disabled, props.loading]);
   function openRef(c: Choice) {
     if (c.kind === "person") {
@@ -379,7 +387,7 @@ function BoundThread(props: BridgeProps) {
               setSent((old) =>
                 [...old.filter((m) => m.id !== id), confirmed].slice(-100),
               );
-              void reconcile().catch(() => {});
+              void reconcile(id).catch(() => {});
             }
             return id;
           }}

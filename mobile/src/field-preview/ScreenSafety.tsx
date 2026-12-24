@@ -1,4 +1,9 @@
-import React, { createContext, useContext, useLayoutEffect, useSyncExternalStore } from "react";
+import React, {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useSyncExternalStore,
+} from "react";
 import { Alert, AppState, Modal, View } from "react-native";
 
 // Fixtures without an account gate remain usable. Native sheets must wait for

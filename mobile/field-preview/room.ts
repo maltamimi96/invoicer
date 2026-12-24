@@ -64,6 +64,7 @@ export type RoomAPI = {
   purchasing?: Operation<PurchaseSnapshot>;
   dispatch?: Operation<DispatchSnapshot | true>;
   files?: Operation<FileSnapshot | { id: string } | true>;
+  transcript?: (jobId: string) => Promise<RoomData["messages"]>;
   load: (jobId: string, onChat?: (chat: RoomData) => void) => Promise<RoomData>;
   post: (jobId: string, text: string, requestId: string) => Promise<void>;
   createTask: (
@@ -404,6 +405,42 @@ export function jobRoom(
       )
         throw Error("CONFLICT");
       return job;
+    },
+    async transcript(id) {
+      active();
+      // Only the active conversation. The same authenticated role is required,
+      // and field_message_details checks live assignment even for an empty job.
+      const [, updates] = await Promise.all([
+        chatBusiness(client, uid, business),
+        client
+          .from("work_order_updates")
+          .select("id,author_user_id,author_name,content,created_at")
+          .eq("business_id", bid)
+          .eq("work_order_id", id)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .limit(100)
+          .throwOnError(),
+      ]);
+      active();
+      const { error, data } = await client.rpc("field_message_details", {
+        p_business_id: bid,
+        p_kind: "job",
+        p_thread_id: id,
+        p_message_ids: [],
+      });
+      active();
+      if (error?.code === "42501" || error?.code === "PGRST301")
+        return denied();
+      if (error || !Array.isArray(data)) throw Error("LOAD");
+      return updates.data.reverse().map((m) => ({
+        id: m.id,
+        authorId: m.author_user_id,
+        author: m.author_name || "Team member",
+        mine: m.author_user_id === uid,
+        content: m.content,
+        created_at: m.created_at,
+      }));
     },
     async load(id, onChat) {
       active();

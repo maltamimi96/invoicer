@@ -117,6 +117,7 @@ function Gate({ url, publicKey }: Config) {
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
   const resumeRequested = useRef(false);
+  const checkingResume = useRef(false);
   const resumeRef = useRef<() => Promise<void>>(async () => {});
   const loginRef = useRef(login);
   loginRef.current = login;
@@ -229,7 +230,17 @@ function Gate({ url, publicKey }: Config) {
         mask(false);
         return;
       }
-      if (backgrounded && workspaceRef.current && connection.current) {
+      // Inactive → active can occur again while a background validation is
+      // pending. Never lift the privacy cover in the middle of that check.
+      if (checkingResume.current) {
+        backgrounded = false;
+        return;
+      }
+      if (
+        (backgrounded || resumeRequested.current) &&
+        workspaceRef.current &&
+        connection.current
+      ) {
         backgrounded = false;
         void resumeRef.current();
       } else {
@@ -246,29 +257,55 @@ function Gate({ url, publicKey }: Config) {
     };
   }, []);
   async function resume() {
-    if (!mounted.current || AppState.currentState !== "active" || working.current || signingOut.current) return;
-    const c = connection.current, previous = workspaceRef.current;
+    if (
+      !mounted.current ||
+      AppState.currentState !== "active" ||
+      working.current ||
+      signingOut.current
+    )
+      return;
+    const c = connection.current,
+      previous = workspaceRef.current;
     resumeRequested.current = false;
-    if (!c || !previous) { mask(false); return; }
+    if (!c || !previous) {
+      mask(false);
+      return;
+    }
+    checkingResume.current = true;
     const valid = begin();
     try {
-      const data = await retrySession(() => accountJobs(c.client, c.uid, previous.business.id, previous.business), valid);
       const target = resumeChat.current;
-      if (target && target.uid === c.uid && target.businessId === data.business.id && target.role === data.business.role) {
-        await retrySession(async () => {
-          const result = await c.client.rpc("field_message_details", {
-            p_business_id: data.business.id, p_kind: target.target.kind,
-            p_thread_id: target.target.id, p_message_ids: [],
-          });
-          if (result.error) throw result.error;
-          if (!Array.isArray(result.data)) throw Error("ACCESS");
-        }, valid);
-      }
+      const business = previous.business;
+      const checkThread = async () => {
+        if (!target) return;
+        if (
+          target.uid !== c.uid ||
+          target.businessId !== business.id ||
+          target.role !== business.role
+        )
+          throw Error("ACCESS");
+        const result = await c.client.rpc("field_message_details", {
+          p_business_id: business.id,
+          p_kind: target.target.kind,
+          p_thread_id: target.target.id,
+          p_message_ids: [],
+        });
+        if (result.error) throw result.error;
+        if (!Array.isArray(result.data)) throw Error("ACCESS");
+      };
+      const [data] = await Promise.all([
+        retrySession(
+          () => accountJobs(c.client, c.uid, business.id, business),
+          valid,
+        ),
+        retrySession(checkThread, valid),
+      ]);
       if (!valid()) return;
       await updateToken(c, valid);
       if (!valid()) return;
       display(data);
-      if (AppState.currentState === "active" && !resumeRequested.current) mask(false);
+      if (AppState.currentState === "active" && !resumeRequested.current)
+        mask(false);
     } catch (error) {
       if (!valid()) return;
       // Keep credentials on transport failure, but never reveal the old view.
@@ -283,7 +320,10 @@ function Gate({ url, publicKey }: Config) {
         notice("Your session or access changed. Please sign in again.");
       }
       if (AppState.currentState === "active") mask(false);
-    } finally { if (valid()) ready(); }
+    } finally {
+      checkingResume.current = false;
+      if (valid()) ready();
+    }
   }
   resumeRef.current = resume;
   async function signOut() {
@@ -594,323 +634,341 @@ function Gate({ url, publicKey }: Config) {
   useEffect(() => () => room?.close(), [room]);
   return (
     <PrivacyReady.Provider value={!masked}>
-    <View style={{ flex: 1, backgroundColor: navy }}>
-      <View style={{ flex: 1, opacity: masked ? 0 : 1 }} pointerEvents={masked ? "none" : "auto"} accessibilityElementsHidden={masked} importantForAccessibility={masked ? "no-hide-descendants" : "auto"}>
-      {busy && !workspace ? (
-        <BrandLoading
-          label={remembered ? "Opening Kirei" : "Loading Kirei"}
-        />
-      ) : workspace && account && room ? (
-        <PortraitProvider
-          key={account.id + account.role + room.portraits.uid}
-          api={room.portraits}
+      <View style={{ flex: 1, backgroundColor: navy }}>
+        <View
+          style={{ flex: 1, opacity: masked ? 0 : 1 }}
+          pointerEvents={masked ? "none" : "auto"}
+          accessibilityElementsHidden={masked}
+          importantForAccessibility={masked ? "no-hide-descendants" : "auto"}
         >
-          <App
-            resumeChat={resumeChat}
-            profile={<ProfilePhoto />}
-            key={account.id + account.role}
-            snapshot={workspace}
-            account={account}
-            staff={room?.staff}
-            integration={room?.integration}
-            room={room?.api}
-            Room={JobRoom}
-            created={(job) =>
-              display((old) =>
-                old && old.business.id === account.id
-                  ? {
-                      ...old,
-                      jobs: [
-                        job,
-                        ...old.jobs.filter((j) => j.id !== job.id),
-                      ].slice(0, 200),
-                    }
-                  : old,
-              )
-            }
-            busy={busy}
-            refresh={() => void choose(account.id)}
-            close={() => void signOut()}
-            switchBusiness={
-              businesses.length > 1
-                ? () =>
-                    Alert.alert(
-                      "Switch business?",
-                      "Saved chat drafts stay with this business on this device. Unsent attachments and unfinished forms will be cleared.",
-                      [
-                        { text: "Cancel" },
-                        {
-                          text: "Switch",
-                          onPress: () => {
-                            resumeChat.current = null;
-                            void choose();
-                          },
-                        },
-                      ],
-                    )
-                : undefined
-            }
-          />
-        </PortraitProvider>
-      ) : (
-        <SafeAreaView style={{ flex: 1, backgroundColor: "#f5f7fb" }}>
-          <StatusBar barStyle="dark-content" />
-          <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : "height"}
-            style={{ flex: 1 }}
-          >
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={s.content}
+          {busy && !workspace ? (
+            <BrandLoading
+              label={remembered ? "Opening Kirei" : "Loading Kirei"}
+            />
+          ) : workspace && account && room ? (
+            <PortraitProvider
+              key={account.id + account.role + room.portraits.uid}
+              api={room.portraits}
             >
-              <View style={s.wrapper}>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 10,
-                    marginBottom: 16,
-                  }}
+              <App
+                resumeChat={resumeChat}
+                profile={<ProfilePhoto />}
+                key={account.id + account.role}
+                snapshot={workspace}
+                account={account}
+                staff={room?.staff}
+                integration={room?.integration}
+                room={room?.api}
+                Room={JobRoom}
+                created={(job) =>
+                  display((old) =>
+                    old && old.business.id === account.id
+                      ? {
+                          ...old,
+                          jobs: [
+                            job,
+                            ...old.jobs.filter((j) => j.id !== job.id),
+                          ].slice(0, 200),
+                        }
+                      : old,
+                  )
+                }
+                busy={busy}
+                refresh={() => void choose(account.id)}
+                close={() => void signOut()}
+                switchBusiness={
+                  businesses.length > 1
+                    ? () =>
+                        Alert.alert(
+                          "Switch business?",
+                          "Saved chat drafts stay with this business on this device. Unsent attachments and unfinished forms will be cleared.",
+                          [
+                            { text: "Cancel" },
+                            {
+                              text: "Switch",
+                              onPress: () => {
+                                resumeChat.current = null;
+                                void choose();
+                              },
+                            },
+                          ],
+                        )
+                    : undefined
+                }
+              />
+            </PortraitProvider>
+          ) : (
+            <SafeAreaView style={{ flex: 1, backgroundColor: "#f5f7fb" }}>
+              <StatusBar barStyle="dark-content" />
+              <KeyboardAvoidingView
+                behavior={Platform.OS === "ios" ? "padding" : "height"}
+                style={{ flex: 1 }}
+              >
+                <ScrollView
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={s.content}
                 >
-                  <Image
-                    source={require("../assets/icon.png")}
-                    style={{ height: 42, width: 42, borderRadius: 11 }}
-                  />
-                  <Text
-                    style={{ fontSize: 21, fontWeight: "700", color: navy }}
-                  >
-                    Kirei HQ
-                  </Text>
-                </View>
-                <Text accessibilityRole="header" style={s.heading}>
-                  {businesses.length
-                    ? "Choose a business"
-                    : factor
-                      ? "Verify your sign-in"
-                      : "Welcome back"}
-                </Text>
-                {cleanup ? (
-                  <>
-                    <Text style={s.hint}>
-                      {message || "Clearing your sign-in from this device…"}
-                    </Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      style={s.business}
-                      disabled={busy}
-                      onPress={() => void signOut()}
+                  <View style={s.wrapper}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 10,
+                        marginBottom: 16,
+                      }}
                     >
-                      <Text style={s.link}>Retry sign-out</Text>
-                    </Pressable>
-                  </>
-                ) : retryWorkspace ? (
-                  <>
-                    <Text style={s.hint}>{message}</Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={busy}
-                      style={s.business}
-                      onPress={() => void choose(retryId.current)}
-                    >
-                      <Text style={s.link}>Try reconnecting</Text>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={busy}
-                      style={s.secondary}
-                      onPress={() => void signOut()}
-                    >
-                      <Text style={s.link}>Sign out</Text>
-                    </Pressable>
-                  </>
-                ) : businesses.length ? (
-                  <>
-                    {businesses.map((b) => (
-                      <Pressable
-                        key={b.id}
-                        accessibilityRole="button"
-                        disabled={busy}
-                        style={s.business}
-                        onPress={() => void choose(b.id)}
+                      <Image
+                        source={require("../assets/icon.png")}
+                        style={{ height: 42, width: 42, borderRadius: 11 }}
+                      />
+                      <Text
+                        style={{ fontSize: 21, fontWeight: "700", color: navy }}
                       >
-                        <BusinessLogo business={b} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={s.label}>{b.name}</Text>
-                          <Text style={s.hint}>{b.role}</Text>
-                        </View>
-                        <ArrowRight color={blue} />
-                      </Pressable>
-                    ))}
-                    <Pressable
-                      style={s.secondary}
-                      onPress={() => void signOut()}
-                      accessibilityRole="button"
-                    >
-                      <Text style={s.link}>Sign out</Text>
-                    </Pressable>
-                  </>
-                ) : (
-                  <>
-                    {factor ? (
+                        Kirei HQ
+                      </Text>
+                    </View>
+                    <Text accessibilityRole="header" style={s.heading}>
+                      {businesses.length
+                        ? "Choose a business"
+                        : factor
+                          ? "Verify your sign-in"
+                          : "Welcome back"}
+                    </Text>
+                    {cleanup ? (
                       <>
                         <Text style={s.hint}>
-                          Enter the six-digit code from your authenticator app.
+                          {message || "Clearing your sign-in from this device…"}
                         </Text>
-                        <TextInput
-                          style={s.input}
-                          value={code}
-                          accessibilityLabel="Authenticator code"
-                          keyboardType="number-pad"
-                          maxLength={6}
-                          autoComplete="one-time-code"
-                          onChangeText={enter}
-                        />
                         <Pressable
+                          accessibilityRole="button"
+                          style={s.business}
+                          disabled={busy}
+                          onPress={() => void signOut()}
+                        >
+                          <Text style={s.link}>Retry sign-out</Text>
+                        </Pressable>
+                      </>
+                    ) : retryWorkspace ? (
+                      <>
+                        <Text style={s.hint}>{message}</Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={busy}
+                          style={s.business}
+                          onPress={() => void choose(retryId.current)}
+                        >
+                          <Text style={s.link}>Try reconnecting</Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={busy}
                           style={s.secondary}
                           onPress={() => void signOut()}
                         >
-                          <Text style={s.link}>Cancel</Text>
+                          <Text style={s.link}>Sign out</Text>
+                        </Pressable>
+                      </>
+                    ) : businesses.length ? (
+                      <>
+                        {businesses.map((b) => (
+                          <Pressable
+                            key={b.id}
+                            accessibilityRole="button"
+                            disabled={busy}
+                            style={s.business}
+                            onPress={() => void choose(b.id)}
+                          >
+                            <BusinessLogo business={b} />
+                            <View style={{ flex: 1 }}>
+                              <Text style={s.label}>{b.name}</Text>
+                              <Text style={s.hint}>{b.role}</Text>
+                            </View>
+                            <ArrowRight color={blue} />
+                          </Pressable>
+                        ))}
+                        <Pressable
+                          style={s.secondary}
+                          onPress={() => void signOut()}
+                          accessibilityRole="button"
+                        >
+                          <Text style={s.link}>Sign out</Text>
                         </Pressable>
                       </>
                     ) : (
                       <>
-                        <Text style={s.hint}>
-                          Sign in with your existing Kirei account.
-                        </Text>
-                        {remembered && (
+                        {factor ? (
                           <>
-                          <Pressable accessibilityRole="button" style={s.secondary} disabled={busy} onPress={() => void login("saved")}><Text style={s.link}>Try reconnecting</Text></Pressable>
-                          <Pressable
-                            accessibilityRole="button"
-                            style={s.secondary}
-                            disabled={busy}
-                            onPress={() => void signOut()}
-                          >
-                            <Text style={s.link}>Forget this device</Text>
-                          </Pressable>
+                            <Text style={s.hint}>
+                              Enter the six-digit code from your authenticator
+                              app.
+                            </Text>
+                            <TextInput
+                              style={s.input}
+                              value={code}
+                              accessibilityLabel="Authenticator code"
+                              keyboardType="number-pad"
+                              maxLength={6}
+                              autoComplete="one-time-code"
+                              onChangeText={enter}
+                            />
+                            <Pressable
+                              style={s.secondary}
+                              onPress={() => void signOut()}
+                            >
+                              <Text style={s.link}>Cancel</Text>
+                            </Pressable>
+                          </>
+                        ) : (
+                          <>
+                            <Text style={s.hint}>
+                              Sign in with your existing Kirei account.
+                            </Text>
+                            {remembered && (
+                              <>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  style={s.secondary}
+                                  disabled={busy}
+                                  onPress={() => void login("saved")}
+                                >
+                                  <Text style={s.link}>Try reconnecting</Text>
+                                </Pressable>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  style={s.secondary}
+                                  disabled={busy}
+                                  onPress={() => void signOut()}
+                                >
+                                  <Text style={s.link}>Forget this device</Text>
+                                </Pressable>
+                              </>
+                            )}
+                            <Text style={s.label}>Email</Text>
+                            <TextInput
+                              accessibilityLabel="Email"
+                              style={s.input}
+                              keyboardType="email-address"
+                              autoCapitalize="none"
+                              autoCorrect={false}
+                              autoComplete="username"
+                              value={email}
+                              onChangeText={emailChange}
+                              editable={!busy}
+                            />
+                            <Text style={s.label}>Password</Text>
+                            <View
+                              style={[
+                                s.input,
+                                { flexDirection: "row", paddingRight: 0 },
+                              ]}
+                            >
+                              <TextInput
+                                style={{ flex: 1, fontSize: 17, color: navy }}
+                                accessibilityLabel="Password"
+                                autoCapitalize="none"
+                                autoCorrect={false}
+                                autoComplete="current-password"
+                                secureTextEntry={!show}
+                                value={password}
+                                onChangeText={passwordChange}
+                                editable={!busy}
+                                onSubmitEditing={() => {
+                                  if (email.trim() && password)
+                                    void login("password");
+                                }}
+                              />
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={
+                                  show ? "Hide password" : "Show password"
+                                }
+                                style={{
+                                  width: 50,
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                }}
+                                onPress={() => reveal(!show)}
+                              >
+                                {show ? (
+                                  <EyeOff color={navy} />
+                                ) : (
+                                  <Eye color={navy} />
+                                )}
+                              </Pressable>
+                            </View>
+                            <Text style={s.hint}>
+                              You’ll stay signed in on this device until you
+                              sign out.
+                            </Text>
                           </>
                         )}
-                        <Text style={s.label}>Email</Text>
-                        <TextInput
-                          accessibilityLabel="Email"
-                          style={s.input}
-                          keyboardType="email-address"
-                          autoCapitalize="none"
-                          autoCorrect={false}
-                          autoComplete="username"
-                          value={email}
-                          onChangeText={emailChange}
-                          editable={!busy}
-                        />
-                        <Text style={s.label}>Password</Text>
-                        <View
-                          style={[
-                            s.input,
-                            { flexDirection: "row", paddingRight: 0 },
-                          ]}
-                        >
-                          <TextInput
-                            style={{ flex: 1, fontSize: 17, color: navy }}
-                            accessibilityLabel="Password"
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                            autoComplete="current-password"
-                            secureTextEntry={!show}
-                            value={password}
-                            onChangeText={passwordChange}
-                            editable={!busy}
-                            onSubmitEditing={() => {
-                              if (email.trim() && password)
-                                void login("password");
-                            }}
-                          />
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={
-                              show ? "Hide password" : "Show password"
-                            }
-                            style={{
-                              width: 50,
-                              alignItems: "center",
-                              justifyContent: "center",
-                            }}
-                            onPress={() => reveal(!show)}
+                        {message && (
+                          <Text
+                            accessibilityRole="alert"
+                            style={{ color: "#aa2c1a", fontSize: 15 }}
                           >
-                            {show ? (
-                              <EyeOff color={navy} />
-                            ) : (
-                              <Eye color={navy} />
-                            )}
-                          </Pressable>
-                        </View>
-                        <Text style={s.hint}>You’ll stay signed in on this device until you sign out.</Text>
+                            {message}
+                          </Text>
+                        )}
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={
+                            busy ||
+                            (factor
+                              ? code.length !== 6
+                              : !email.trim() || !password)
+                          }
+                          style={[
+                            s.primary,
+                            (busy ||
+                              (factor
+                                ? code.length !== 6
+                                : !email.trim() || !password)) && {
+                              backgroundColor: "#516682",
+                            },
+                          ]}
+                          onPress={() =>
+                            void login(factor ? "totp" : "password")
+                          }
+                        >
+                          {busy ? (
+                            <ActivityIndicator color="white" />
+                          ) : (
+                            <Text
+                              style={{
+                                fontSize: 17,
+                                fontWeight: "700",
+                                color: "white",
+                              }}
+                            >
+                              {factor ? "Verify" : "Sign in"}
+                            </Text>
+                          )}
+                        </Pressable>
                       </>
                     )}
-                    {message && (
-                      <Text
-                        accessibilityRole="alert"
-                        style={{ color: "#aa2c1a", fontSize: 15 }}
-                      >
-                        {message}
-                      </Text>
-                    )}
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={
-                        busy ||
-                        (factor
-                          ? code.length !== 6
-                          : !email.trim() || !password)
-                      }
-                      style={[
-                        s.primary,
-                        (busy ||
-                          (factor
-                            ? code.length !== 6
-                            : !email.trim() || !password)) && {
-                          backgroundColor: "#516682",
-                        },
-                      ]}
-                      onPress={() => void login(factor ? "totp" : "password")}
-                    >
-                      {busy ? (
-                        <ActivityIndicator color="white" />
-                      ) : (
-                        <Text
-                          style={{
-                            fontSize: 17,
-                            fontWeight: "700",
-                            color: "white",
-                          }}
-                        >
-                          {factor ? "Verify" : "Sign in"}
-                        </Text>
-                      )}
-                    </Pressable>
-                  </>
-                )}
-              </View>
-            </ScrollView>
-          </KeyboardAvoidingView>
-        </SafeAreaView>
-      )}
-      </View>
-      {masked && (
-        <View
-          accessibilityViewIsModal
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              backgroundColor: navy,
-              justifyContent: "center",
-              alignItems: "center",
-            },
-          ]}
-        >
-          <BrandLoading label="Opening Kirei" />
+                  </View>
+                </ScrollView>
+              </KeyboardAvoidingView>
+            </SafeAreaView>
+          )}
         </View>
-      )}
-    </View>
+        {masked && (
+          <View
+            accessibilityViewIsModal
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                backgroundColor: navy,
+                justifyContent: "center",
+                alignItems: "center",
+              },
+            ]}
+          >
+            <BrandLoading label="Opening Kirei" />
+          </View>
+        )}
+      </View>
     </PrivacyReady.Provider>
   );
 }

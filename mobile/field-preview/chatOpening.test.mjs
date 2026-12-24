@@ -236,3 +236,54 @@ test("scoped chat reads overlap verification but never display until access is c
     await assert.rejects(work, /ACCESS/);
   }
 });
+
+test("chat refresh skips workspace tools and staff directory and rechecks the selected thread", async () => {
+  const f = setup();
+  const checks = [];
+  f.client.rpc = async (name, args) => {
+    checks.push([name, args]);
+    return { data: [], error: null };
+  };
+  const [job, staff] = await Promise.all([
+    f.room.transcript("site"),
+    f.staff.messages("group"),
+  ]);
+  assert.equal(job[0].content, "Private");
+  assert.equal(staff[0].body, "Private");
+  assert.deepEqual(checks, [
+    [
+      "field_message_details",
+      {
+        p_business_id: "biz",
+        p_thread_id: "site",
+        p_kind: "job",
+        p_message_ids: [],
+      },
+    ],
+  ]);
+  assert.ok(f.calls.includes("visible"));
+  assert.equal(f.calls.filter((v) => v === "identity").length, 2);
+  for (const table of [
+    "tasks",
+    "job_materials",
+    "member_profiles",
+    "staff_conversation_participants",
+    "staff_conversations",
+  ]) {
+    assert.ok(!f.calls.includes(table), table);
+  }
+});
+
+test("a revoked job, removed participant, or outdated session cannot refresh a transcript", async () => {
+  const f = setup({ visible: null });
+  f.client.rpc = async () => ({ error: { code: "42501" } });
+  await assert.rejects(f.room.transcript("site"), /ACCESS/);
+  await assert.rejects(f.staff.messages("group"), /ACCESS/);
+  const g = setup();
+  const release = g.hold("work_order_updates");
+  const request = g.room.transcript("site");
+  await tick();
+  g.close();
+  release();
+  await assert.rejects(request, /ACCESS/);
+});
