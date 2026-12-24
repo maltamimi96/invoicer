@@ -51,7 +51,12 @@ async function user(label) {
 }
 async function subscribe(person, business) {
   const feed = { events: [], errors: [], channel: null, client: person.client };
-  feed.channel = person.client.channel(`socket-contract-${randomUUID()}`).on('postgres_changes', {
+  feed.channel = person.client.channel(`socket-contract-${randomUUID()}`).on('system', {}, notice => {
+    if (notice?.extension === 'postgres_changes') {
+      feed.listening = notice.status === 'ok';
+      if (!feed.listening) feed.errors.push('Database subscription failed');
+    }
+  }).on('postgres_changes', {
     event: '*', schema: 'public', table: 'field_chat_signals', filter: `business_id=eq.${business}`,
   }, payload => {
     const row = payload.new;
@@ -71,6 +76,9 @@ async function subscribe(person, business) {
       if (['CHANNEL_ERROR', 'TIMED_OUT'].includes(status)) { clearTimeout(timer); feed.errors.push('Socket failed'); reject(new Error('Socket subscription failed')); }
     });
   });
+  stage = 'database listener readiness';
+  await until(() => feed.listening, 'Database listener not ready');
+  stage = 'authenticated subscriptions';
   return feed;
 }
 const matches = (feed, thread, event, offset = 0) => feed.events.slice(offset).filter(entry => entry.row.thread_id === thread.id && entry.row.kind === thread.kind && entry.row.event === event);
@@ -116,23 +124,34 @@ try {
   const foreignControl = await subscribe(outsider, other.id);
   const mobile = createMessaging(worker.client, worker.id, { id: business.id, role: 'worker' }, () => true, randomUUID, {});
   const hints = [];
+  stage = 'mobile database listener readiness';
   stopMobile = mobile.watch(event => hints.push(event));
   await until(() => hints.some(h => h.event === 'ready'), 'Mobile feed never joined');
   stage = 'job direct and group live delivery';
-  for (const thread of [job, direct, group]) {
+  for (const [kind,thread] of Object.entries({job,direct,group})) {
+    stage = kind + ' first send';
     let offset = crew.events.length;
     const first = await send(owner, thread);
+    stage = kind + ' persisted signal and recipient permissions';
+    const row = await result(worker.client.from('field_chat_signals').select('nonce')
+      .eq('business_id', business.id).eq('kind', thread.kind).eq('thread_id', thread.id).eq('event', 'message').single());
+    assert.ok(row.nonce);
+    stage = kind + ' first INSERT on recipient socket';
     await signal(crew, thread, 'message', offset, 'INSERT');
+    stage = kind + ' mobile listener wake-up';
     await until(() => hints.some(h => h.event === 'message' && h.kind === thread.kind && h.id === thread.id), 'No mobile wake-up');
+    stage = kind + ' mobile catch-up';
     const loaded = await mobile.status(thread, { mine: [], delivered: [], seen: [], typing: null });
     assert.equal(loaded.latest_id, first);
     const firstNonce = matches(crew, thread, 'message', offset)[0].row.nonce;
     offset = crew.events.length;
+    stage = kind + ' second send and UPDATE';
     const second = await send(owner, thread);
     await signal(crew, thread, 'message', offset, 'UPDATE');
     assert.notEqual(matches(crew, thread, 'message', offset).at(-1).row.nonce, firstNonce);
     assert.equal((await status(worker, thread)).latest_id, second);
   }
+  stage = 'nonparticipant checks';
   assert.equal(matches(peerFeed, direct, 'message').length, 0, 'nonparticipant receives no direct wake-ups');
   await denied(peer, direct);
   await denied(outsider, job);
@@ -213,6 +232,9 @@ try {
   console.log('Realtime socket contract passed: job/direct/group, typing, receipts, concurrency, reconnect and isolation.');
 } catch {
   // Never emit provider errors, payloads, access tokens or fixture credentials.
+  console.error('Synthetic listener counters', channels.map(feed => ({
+    listening: !!feed.listening, received: feed.events.length, errors: feed.errors.length,
+  })));
   console.error(`Realtime socket contract failed at ${stage}`);
   process.exitCode = 1;
 } finally {

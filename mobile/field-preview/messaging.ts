@@ -186,7 +186,26 @@ function chatFeed(
       channel = live;
       const recent = new Set<string>();
       const valid = () => channel === live && current();
+      // Joining the channel can precede the database listener. Catch up
+      // after both are ready, including when only the listener recovers.
+      let joined = false;
+      let listening = false;
+      function ready() {
+        if (!joined || !listening || connected || !valid()) return;
+        connected = true;
+        failures = 0;
+        emit({ event: "ready" });
+      }
       live
+        .on("system", {}, (notice) => {
+          if (!valid() || notice?.extension !== "postgres_changes") return;
+          listening = notice.status === "ok";
+          if (listening) ready();
+          else if (connected) {
+            connected = false;
+            emit({ event: "offline" });
+          }
+        })
         .on(
           "postgres_changes",
           {
@@ -222,9 +241,8 @@ function chatFeed(
         .subscribe((state) => {
           if (!valid()) return;
           if (state === "SUBSCRIBED") {
-            connected = true;
-            failures = 0;
-            emit({ event: "ready" });
+            joined = true;
+            ready();
           } else {
             reconnect();
           }

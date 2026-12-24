@@ -611,7 +611,8 @@ function simulatedFeed() {
         const live = {
           name,
           on(type, filter, receive) {
-            Object.assign(this, { type, filter, receive });
+            if (type === "system") this.notice = receive;
+            else Object.assign(this, { type, filter, receive });
             return this;
           },
           subscribe(report) {
@@ -656,6 +657,9 @@ test("one signed-in signal feed routes scoped invalidations without payloads, wi
     filter: "business_id=eq.business",
   });
   live.report("SUBSCRIBED");
+  live.notice({ extension: "broadcast", status: "ok" });
+  assert.deepEqual(inbox, []);
+  live.notice({ extension: "postgres_changes", status: "ok" });
   const closeThread = watch((e) => thread.push(e));
   assert.equal(channels.length, 1);
   const row = {
@@ -703,6 +707,7 @@ test("socket failures trigger a bounded rejoin, resync on ready, and cancellatio
   const states = [];
   const close = watch((e) => states.push(e.event));
   channels[0].report("SUBSCRIBED");
+  channels[0].notice({ extension: "postgres_changes", status: "ok" });
   channels[0].report("CHANNEL_ERROR");
   assert.equal(channels[0].removed, true);
   channels[0].report("SUBSCRIBED");
@@ -710,10 +715,24 @@ test("socket failures trigger a bounded rejoin, resync on ready, and cancellatio
   await new Promise((resolve) => setTimeout(resolve, 1100));
   assert.equal(channels.length, 2);
   assert.notEqual(channels[0].name, channels[1].name);
+  channels[1].notice({ extension: "postgres_changes", status: "ok" });
   channels[1].report("SUBSCRIBED");
   assert.deepEqual(states, ["ready", "offline", "ready"]);
   channels[1].report("TIMED_OUT");
   close();
   await new Promise((resolve) => setTimeout(resolve, 1100));
   assert.equal(channels.length, 2);
+});
+
+test("a database listener can recover after join without reconnecting the whole socket", () => {
+  const { watch, channels } = simulatedFeed();
+  const events = [];
+  const close = watch((e) => events.push(e.event));
+  const live = channels[0];
+  live.report("SUBSCRIBED");
+  for (const status of ["ok", "ok", "error", "error", "ok"])
+    live.notice({ extension: "postgres_changes", status });
+  assert.deepEqual(events, ["ready", "offline", "ready"]);
+  assert.equal(channels.length, 1);
+  close();
 });
