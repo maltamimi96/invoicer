@@ -6,7 +6,7 @@
  "recovery":"Revert the client to foreground polling. Disable only the signal triggers and publication membership if required, preserving all existing content and receipts.",
  "acceptance":{
   "Only authenticated participants receive content-free changes. Use real clients on a disposable hosted database to verify channel events, typing, delivery, seen and permission boundaries.":["database","guard"],
-  "Share a business-scoped socket, coalesce signals, pause in background, refetch on reconnect and fall back to polling. Never infer a tick from a socket event or show draft text.":["unit","typecheck","browser"],
+  "Share a business-scoped socket, coalesce signals, pause in background, confirm database listener readiness independently from socket join, refetch on reconnect and listener recovery and fall back to polling. Never infer a tick from a socket event or show draft text.":["unit","typecheck","browser"],
   "Keep push opt-in, current iOS and Android packages, and working legacy polling when the migration is absent.":["bundle","build","specs","changed-lint"]
  }
 }
